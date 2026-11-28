@@ -23,8 +23,12 @@ commands, output formats, and APIs may change between minor releases.
   before auditing was turned on) are reported together in one INFO finding
   instead of one MEDIUM finding each, and the unmatched runs for a Prefetch
   file are grouped into one finding.
+- The Prefetch filename-hash mismatch finding no longer says the file
+  "suggests tampering": it states the file was renamed or copied under
+  another name, which collection tools can also do, and asks the examiner
+  to check how it was collected.
 
-## [0.2.0] - 2026-10-24
+## [0.2.0] - 2026-10-27
 
 ### Added
 

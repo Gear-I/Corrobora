@@ -9,10 +9,11 @@ run" artifacts on Windows: each ``.pf`` file records an executable's
 name, run count, up to eight most-recent run timestamps, the files
 and DLLs it referenced, and the volumes it ran from. Cross-referencing
 this against EVTX process-creation events (Security 4688,
-Sysmon Event ID 1) or registry persistence keys is a classic
-anti-forensic detection pattern: a program with Prefetch evidence of
-execution but no corresponding EVTX event (or vice versa) is a strong
-signal worth investigating.
+Sysmon Event ID 1) or registry persistence keys is a common way to
+corroborate execution: a program with Prefetch evidence of execution
+but no corresponding EVTX event (or vice versa) is worth reviewing,
+though the usual causes are benign (auditing off by default, logs
+rolling over).
 
 This module is self-contained: exceptions, data models, extraction
 logic, and file-level orchestration all live here so the parser can
@@ -164,9 +165,10 @@ class PrefetchRecord:  # pylint: disable=too-many-instance-attributes
             own binary structure. ``None`` if the filename doesn't
             match the expected ``NAME-HHHHHHHH.pf`` pattern or the
             embedded hash is unavailable, in which case no comparison
-            could be made. A mismatch is a strong anti-forensic
-            indicator: it suggests the file was renamed or its
-            contents were tampered with after creation.
+            could be made. A mismatch means the file no longer has
+            the name Windows gave it: it was renamed or copied under
+            another name after creation, which collection tools can
+            also do.
         format_version: The Prefetch file format version (identifies
             which Windows version generated the file).
         run_count: The number of times the executable has been run,
@@ -197,10 +199,10 @@ class PrefetchRecord:  # pylint: disable=too-many-instance-attributes
 class ParseFailure:
     """Details about a field group that failed extraction within a Prefetch file.
 
-    Retaining failure details supports anti-forensic detection: a
-    Prefetch file that opens but has a damaged sub-structure (e.g.
-    volume information) can indicate partial corruption or tampering,
-    distinct from a file that is entirely unreadable.
+    Retaining failure details lets an examiner tell partial damage from
+    total failure: a Prefetch file that opens but has a damaged
+    sub-structure (e.g. volume information) is distinct from a file
+    that is entirely unreadable.
 
     Attributes:
         field_group: The name of the field group that failed to
@@ -492,11 +494,11 @@ class PrefetchExtractor:  # pylint: disable=too-few-public-methods
     def _check_filename_hash(source_path: str, embedded_hash: str | None) -> bool | None:
         """Compare the hash encoded in the filename to the embedded hash.
 
-        A mismatch is a strong anti-forensic indicator: it suggests
-        the ``.pf`` file was renamed, or that its contents were
-        modified after the filename was set (the OS names Prefetch
-        files ``EXECUTABLE.EXE-HHHHHHHH.pf`` where ``HHHHHHHH`` is
-        the hash of the executable's original path).
+        A mismatch means the ``.pf`` file no longer has the name
+        Windows gave it (the OS names Prefetch files
+        ``EXECUTABLE.EXE-HHHHHHHH.pf`` where ``HHHHHHHH`` is the hash
+        of the executable's original path): it was renamed or copied
+        under another name, by a user or by a collection tool.
 
         Args:
             source_path: The path of the ``.pf`` file.
@@ -762,7 +764,7 @@ def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
         if record.filename_hash_matches is False:
             logger.warning(
                 "'%s': filename hash does not match embedded hash "
-                "(possible rename/tampering).",
+                "(file renamed or copied under another name).",
                 pf_file.name,
             )
 
