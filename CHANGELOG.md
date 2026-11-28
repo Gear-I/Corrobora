@@ -7,6 +7,8 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 
 - **Chronoscope plugin** (`src/corrobora/chronoscope_plugin.py`): with
@@ -18,11 +20,13 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Changed
 
-- The Prefetch-vs-EVTX rule only checks Prefetch runs inside the period the
-  loaded process-creation events cover. Runs outside it (for example, from
-  before auditing was turned on) are reported together in one INFO finding
-  instead of one MEDIUM finding each, and the unmatched runs for a Prefetch
-  file are grouped into one finding.
+- **Far fewer Prefetch-vs-EVTX findings.** A Prefetch run with no matching
+  process-creation event is only flagged if it falls between the first and
+  last loaded 4688 or Sysmon 1 event. Unmatched runs outside that period (for
+  example, from before auditing was turned on) are reported together in one
+  INFO finding instead of one MEDIUM finding each, and the unmatched runs for
+  a Prefetch file are grouped into one finding. On a real test case with
+  auditing on for nine minutes, this took the rule from 1,877 findings to 1.
 - The Prefetch filename-hash mismatch finding no longer says the file
   "suggests tampering": it states the file was renamed or copied under
   another name, which collection tools can also do, and asks the examiner
@@ -129,6 +133,7 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.1.0
