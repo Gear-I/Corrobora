@@ -37,6 +37,7 @@ from PyQt5.QtCore import QModelIndex, QObject, QRect, Qt, QThread, QUrl, pyqtSig
 from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -85,6 +86,7 @@ from .correlation_engine import (  # pylint: disable=wrong-import-position
 from ..correlation.context import (  # pylint: disable=wrong-import-position
     evidence_from_context,
 )
+from ..correlation.paths import CasePathDisplay  # pylint: disable=wrong-import-position
 from ..correlation.program_execution import (  # pylint: disable=wrong-import-position
     CorroborationStatus,
     ProgramExecutionFinding,
@@ -1500,6 +1502,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._worker: AnalysisWorker | None = None
         self._thread: QThread | None = None
         self._log_handler: QtLogHandler | None = None
+        self._case_path: str | None = None
+        self._path_display: CasePathDisplay | None = None
+        self._detail_raw = ""
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
@@ -1836,6 +1841,20 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             self._modules_list.blockSignals(False)
         self._update_module_count()
 
+    def _add_relative_paths_check(self, row: QHBoxLayout) -> QCheckBox:
+        """Add the "Relative paths" checkbox (off by default, like the CLI)
+        to ``row`` and return it."""
+        check = QCheckBox("Relative paths")
+        check.setToolTip(
+            "Show file paths relative to the case, hiding the folder it was "
+            "loaded from (which often includes your user name). Applies to the "
+            "evidence source field, the detail pane and the log."
+        )
+        check.toggled.connect(self._refresh_path_display)
+        row.addSpacing(16)
+        row.addWidget(check)
+        return check
+
     def _build_run_controls(self, layout: QVBoxLayout) -> None:
         """Build the secondary-actions row and the Process/Close/Case Data bar."""
         secondary_bar = QWidget()
@@ -1903,6 +1922,8 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             "Program Execution Corroboration."
         )
         primary_layout.addWidget(self._window_edit)
+
+        self._relative_paths_check = self._add_relative_paths_check(primary_layout)
 
         primary_layout.addStretch(1)
 
@@ -2090,6 +2111,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             return
 
         self._discovered = artifacts
+        self._case_path = path
+        self._path_display = CasePathDisplay(path, artifacts)
+        self._refresh_path_display()
         self._update_category_labels()
         self._status_label.setText(f"Loaded case: {artifacts.total_count} artifact(s) found.")
         logger.info(
@@ -2458,9 +2482,28 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         """Replace the contents of the detail pane.
 
         Args:
-            text: The text to display.
+            text: The text to display, with full paths; they are shown
+                relative to the case if "Relative paths" is checked.
         """
-        self._detail_text.setPlainText(text)
+        self._detail_raw = text
+        self._detail_text.setPlainText(self._display_paths(text))
+
+    def _display_paths(self, text: str) -> str:
+        """Return ``text`` with the case folder removed from its paths, if
+        "Relative paths" is checked and a case is loaded."""
+        if self._path_display is None or not self._relative_paths_check.isChecked():
+            return text
+        return self._path_display.scrub(text)
+
+    def _refresh_path_display(self) -> None:
+        """Re-show the evidence source and detail pane after the
+        "Relative paths" setting or the loaded case changes."""
+        if self._case_path is not None:
+            shown = self._case_path
+            if self._relative_paths_check.isChecked():
+                shown = Path(self._case_path).name
+            self._evidence_path_edit.setText(shown)
+        self._detail_text.setPlainText(self._display_paths(self._detail_raw))
 
     # -- log panel ----------------------------------------------------------
 
@@ -2470,7 +2513,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         Args:
             message: The formatted log line to append.
         """
-        self._log_text.appendPlainText(message)
+        self._log_text.appendPlainText(self._display_paths(message))
 
     # -- export / sample data -------------------------------------------------
 
@@ -2548,7 +2591,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
 
     def _generate_sample_mft(self) -> None:
         """Generate a synthetic sample $MFT file and offer to re-scan the evidence source."""
-        initial_dir = self._evidence_path_edit.text()
+        initial_dir = self._case_path or ""
         initial_path = str(Path(initial_dir) / "sample_MFT") if initial_dir else "sample_MFT"
         target, _selected_filter = QFileDialog.getSaveFileName(
             self, "Save sample $MFT file as", initial_path
@@ -2565,7 +2608,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             "A synthetic $MFT file was created with one ordinary file, one "
             "directory, and one deliberately timestomped file."
         )
-        if self._evidence_path_edit.text():
+        if self._case_path:
             reply = QMessageBox.question(
                 self,
                 "Sample data generated",
@@ -2573,7 +2616,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                 QMessageBox.Yes | QMessageBox.No,
             )
             if reply == QMessageBox.Yes:
-                self._scan_evidence(self._evidence_path_edit.text())
+                self._scan_evidence(self._case_path)
         else:
             QMessageBox.information(self, "Sample data generated", message)
 

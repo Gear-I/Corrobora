@@ -7,6 +7,15 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Added
+
+- **Relative paths in the GUI.** A "Relative paths" checkbox next to the
+  correlation window shows the evidence source, detail pane, and new log
+  lines without the folder the case was loaded or extracted to, which often
+  includes the examiner's user name. It is off by default, like the CLI's
+  `--relative-paths`, and can be switched at any time. HTML reports still
+  use full paths.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
