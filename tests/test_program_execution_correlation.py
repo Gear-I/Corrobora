@@ -201,6 +201,22 @@ class TestExitTimes:
         prefetch = next(s for s in finding.sources if s.artifact_type is PREFETCH)
         assert prefetch.representative.record_ref == "run[0]"
 
+    def test_repeated_runs_closer_than_the_window_are_not_mixed(self):
+        # The measured test on build 26300: the same three runs, but with
+        # the 300 s window, which spans neighbouring runs. Every source in
+        # the group must come from the last run, not Prefetch from run 2
+        # paired with 4688 and BAM from run 3.
+        records = []
+        for index, start in enumerate((0, 181.277, 362.059)):
+            records.append(_ev(PREFETCH, start + 0.054, ref=f"run[{2 - index}]"))
+            records.append(_ev(EVTX, start, ref=f"record[{index}]"))
+        records.append(_ev(REGISTRY, 422.711))
+        finding = _correlate(records)
+        assert finding.status is CorroborationStatus.CORROBORATED
+        refs = {s.artifact_type: s.representative.record_ref for s in finding.sources}
+        assert refs[PREFETCH] == "run[0]"
+        assert refs[EVTX] == "record[2]"
+
     def test_exit_does_not_skip_over_a_later_start(self):
         # Run A (Prefetch + EVTX) at 0, run B (Prefetch only) at 600, BAM at
         # 700: BAM records run B's exit, not run A's.

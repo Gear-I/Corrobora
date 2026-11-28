@@ -271,10 +271,13 @@ def _best_group(records: list[EvidenceRecord], window: timedelta) -> list[Eviden
 
     Slides over the start-anchored records in time order, considering
     every run of records whose spread is within ``window``. Each run keeps
-    one record per source (the one closest to the run's midpoint), then
-    gains one end-anchored record per source that records the exit of
-    that run (see the module docstring). The best group covers the most
-    distinct sources; ties go to the most recent run, then the tightest.
+    one record per source: the one closest to the run's latest start, so
+    that when a program ran repeatedly at intervals shorter than the
+    window, the group is built from one execution rather than records of
+    neighbouring executions. It then gains one end-anchored record per
+    source that records the exit of that latest start (see the module
+    docstring). The best group covers the most distinct sources; ties go
+    to the most recent run, then the tightest.
 
     Returns:
         One record per source in the best group, or an empty list if
@@ -298,7 +301,8 @@ def _best_group(records: list[EvidenceRecord], window: timedelta) -> list[Eviden
         next_start = next(
             (r.timestamp for r in starts[last + 1 :] if r.timestamp > record.timestamp), None
         )
-        group = _one_per_source(run)
+        group = _one_per_source(run, record.timestamp)
+        spread = _spread(group.values())
         for end_record in ends:
             if end_record.artifact_type in group:
                 continue
@@ -306,21 +310,28 @@ def _best_group(records: list[EvidenceRecord], window: timedelta) -> list[Eviden
                 next_start is None or end_record.timestamp < next_start
             ):
                 group[end_record.artifact_type] = end_record
-        key = (len(group), record.timestamp, -(record.timestamp - run[0].timestamp))
+        key = (len(group), record.timestamp, -spread)
         if best_key is None or key > best_key:
             best_key, best = key, list(group.values())
     return best
 
 
-def _one_per_source(run: list[EvidenceRecord]) -> dict[ArtifactType, EvidenceRecord]:
-    """Keep, per source, the record in ``run`` closest to the run's midpoint."""
-    midpoint = _midpoint(run)
+def _one_per_source(
+    run: list[EvidenceRecord], anchor: datetime
+) -> dict[ArtifactType, EvidenceRecord]:
+    """Keep, per source, the record in ``run`` closest to ``anchor``."""
     chosen: dict[ArtifactType, EvidenceRecord] = {}
     for record in run:
         current = chosen.get(record.artifact_type)
-        if current is None or _distance(record, midpoint) < _distance(current, midpoint):
+        if current is None or _distance(record, anchor) < _distance(current, anchor):
             chosen[record.artifact_type] = record
     return chosen
+
+
+def _spread(records: Iterable[EvidenceRecord]) -> timedelta:
+    """Time between the earliest and latest of ``records`` (all timed)."""
+    times = [r.timestamp for r in records]
+    return max(times) - min(times)
 
 
 def _midpoint(records: list[EvidenceRecord]) -> datetime | None:
