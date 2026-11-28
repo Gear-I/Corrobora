@@ -16,6 +16,17 @@ commands, output formats, and APIs may change between minor releases.
   `--relative-paths`, and can be switched at any time. HTML reports still
   use full paths.
 
+### Fixed
+
+- Program-execution corroboration no longer mixes records from different
+  runs when a program ran repeatedly at intervals shorter than the
+  correlation window. Each source's record in the agreeing group is now the
+  one closest to the latest start, so the report shows Prefetch, 4688, and
+  BAM for the same execution. Previously, with three runs 3 minutes apart
+  and a 300 s window, the report could show Prefetch from the second run
+  next to 4688 and BAM from the third. The result (Corroborated, Partially
+  Corroborated, or Needs Review) was not affected in that case.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
