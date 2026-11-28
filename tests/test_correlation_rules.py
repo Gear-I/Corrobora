@@ -166,11 +166,11 @@ class TestPrefetchExecutionWithoutEvtxRule:
     def test_flags_execution_with_no_matching_evtx_event(self) -> None:
         run_time = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
         prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=(run_time,))
-        # A decoy EVTX event for a different process at an unrelated time, so
-        # EVTX data genuinely was checked -- just didn't contain a match.
+        # A decoy EVTX event for a different process near the run, so the
+        # logs cover that time and were checked -- just didn't contain a match.
         decoy_event = _make_event(
             event_id=4688,
-            timestamp=datetime(2020, 1, 1, tzinfo=UTC),
+            timestamp=run_time + timedelta(minutes=2),
             message="notepad.exe",
         )
         context = CorrelationContext(
@@ -233,6 +233,83 @@ class TestPrefetchExecutionWithoutEvtxRule:
             timestamp=run_time + timedelta(hours=2),  # well outside default 5-min window
             message="malware.exe",
         )
+        # An earlier unrelated event, so the logs cover the run's time.
+        earlier = _make_event(event_id=4688, timestamp=run_time - timedelta(hours=1))
+        context = CorrelationContext(
+            evtx_entries=(EvtxEntry("Security.evtx", earlier), EvtxEntry("Security.evtx", event)),
+            registry_value_entries=(),
+            prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),),
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
+
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.MEDIUM
+
+    def test_runs_outside_covered_period_give_one_info_finding(self) -> None:
+        # Regression test: with auditing on for only part of the time, every
+        # Prefetch run from before the first 4688 event was flagged MEDIUM
+        # (1,800+ findings on a real test case). Those runs could not have
+        # had a matching event, so they are now reported together, at INFO.
+        covered = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+        old_runs = tuple(covered - timedelta(days=day) for day in (1, 2, 3))
+        prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=old_runs)
+        other = _make_prefetch(executable_name="CALC.EXE", last_run_times=old_runs[:1])
+        event = _make_event(event_id=4688, timestamp=covered, message="notepad.exe")
+        context = CorrelationContext(
+            evtx_entries=(EvtxEntry("Security.evtx", event),),
+            registry_value_entries=(),
+            prefetch_entries=(
+                PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),
+                PrefetchEntry("CALC.EXE-11111111.pf", other),
+            ),
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
+
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.INFO
+        assert findings[0].score == 10
+        assert findings[0].description.startswith(
+            "4 Prefetch-recorded execution(s) were not checked"
+        )
+        assert "not an indication of tampering" in findings[0].description
+        assert findings[0].source_paths == ("Security.evtx",)
+
+    def test_unmatched_runs_are_grouped_per_prefetch_file(self) -> None:
+        start = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+        runs = (start + timedelta(minutes=20), start, start + timedelta(minutes=10))
+        prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=runs)
+        events = tuple(
+            EvtxEntry(
+                "Security.evtx",
+                _make_event(event_id=4688, timestamp=start + timedelta(minutes=minutes)),
+            )
+            for minutes in (0, 20)
+        )
+        context = CorrelationContext(
+            evtx_entries=events,
+            registry_value_entries=(),
+            prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),),
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
+
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.MEDIUM
+        assert "executed 3 times between" in findings[0].description
+        assert findings[0].evidence == (
+            "Prefetch source: MALWARE.EXE-3EA9C6F2.pf",
+            f"Run timestamp: {start.isoformat()}",
+            f"Run timestamp: {(start + timedelta(minutes=10)).isoformat()}",
+            f"Run timestamp: {(start + timedelta(minutes=20)).isoformat()}",
+        )
+
+    def test_covered_and_uncovered_runs_are_reported_separately(self) -> None:
+        covered = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+        runs = (covered, covered - timedelta(days=1))
+        prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=runs)
+        event = _make_event(event_id=4688, timestamp=covered, message="notepad.exe")
         context = CorrelationContext(
             evtx_entries=(EvtxEntry("Security.evtx", event),),
             registry_value_entries=(),
@@ -241,7 +318,9 @@ class TestPrefetchExecutionWithoutEvtxRule:
 
         findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
 
-        assert len(findings) == 1
+        assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
+        assert covered.isoformat() in findings[0].description
+        assert findings[1].description.startswith("1 Prefetch-recorded execution(s)")
 
     def test_does_not_match_wrong_event_id(self) -> None:
         run_time = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)

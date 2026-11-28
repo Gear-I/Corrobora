@@ -16,6 +16,14 @@ commands, output formats, and APIs may change between minor releases.
   timeline, using Corrobora's parsers. Execution events carry Corrobora's
   timestamp semantics.
 
+### Changed
+
+- The Prefetch-vs-EVTX rule only checks Prefetch runs inside the period the
+  loaded process-creation events cover. Runs outside it (for example, from
+  before auditing was turned on) are reported together in one INFO finding
+  instead of one MEDIUM finding each, and the unmatched runs for a Prefetch
+  file are grouped into one finding.
+
 ## [0.2.0] - 2026-10-24
 
 ### Added

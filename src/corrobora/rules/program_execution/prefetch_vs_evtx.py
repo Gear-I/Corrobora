@@ -6,7 +6,14 @@ from datetime import datetime, timedelta
 
 from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER, SYSMON_PROVIDER
 
-from ..base import CorrelationContext, CorrelationFinding, CorrelationRule, EvtxEntry, Severity
+from ..base import (
+    CorrelationContext,
+    CorrelationFinding,
+    CorrelationRule,
+    EvtxEntry,
+    PrefetchEntry,
+    Severity,
+)
 
 # (provider, Event ID) pairs that represent process creation, used to
 # look for corroborating evidence of a Prefetch-recorded execution.
@@ -22,8 +29,8 @@ _DEFAULT_PROCESS_CREATION_EVENTS = frozenset(
 # positive tamper indicator -- see the rule's own docstring.
 _SCORE = 45
 
-# Score for the single coverage finding emitted when the loaded EVTX data
-# contains no process-creation events at all: it records a limit of the
+# Score for the coverage findings (no process-creation events at all, or
+# runs outside the period they cover): they record a limit of the
 # evidence, not anything about any particular execution.
 _NO_COVERAGE_SCORE = 10
 
@@ -38,12 +45,20 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
     process-creation event (by default, Security Event ID 4688 or Sysmon
     Event ID 1, each from its own provider) within a configurable time window whose message text
     references the executable's name. If none is found, the
-    execution is flagged for examiner review. The most common causes
+    execution is flagged for examiner review, with one finding per
+    Prefetch file listing every unmatched run. The most common causes
     are benign: process-creation auditing is disabled by default on
     Windows, the Security log may have rolled over since the run, and
     the executable name may not appear in the event text this rule
     searches. Cleared or altered logs are one possible explanation, but
     this absence alone does not establish it.
+
+    Only runs inside the period the process-creation events cover (the
+    earliest to the latest event, widened by the time window) are
+    checked. Prefetch keeps run times from before the log's oldest
+    event, and auditing may have been enabled only for part of the
+    time, so a run outside that period could not have had a matching
+    event. Those runs are reported together in one ``INFO`` finding.
 
     If EVTX data was loaded but contains no process-creation events at
     all, there is nothing to compare against: every run would be
@@ -103,36 +118,114 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             # once instead of flagging each execution.
             return self._no_coverage_finding(context)
 
+        timestamps = [entry.record.timestamp for entry in candidate_events]
+        covered_from = min(timestamps) - self._time_window
+        covered_to = max(timestamps) + self._time_window
+
         findings: list[CorrelationFinding] = []
+        uncovered_runs = 0
         for prefetch_entry in context.prefetch_entries:
             record = prefetch_entry.record
             if not record.executable_name:
                 continue
+            unmatched: list[datetime] = []
             for run_time in record.last_run_times:
-                if self._has_matching_event(record.executable_name, run_time, candidate_events):
-                    continue
-                findings.append(
-                    CorrelationFinding(
-                        rule_name=self.rule_name,
-                        severity=Severity.MEDIUM,
-                        description=(
-                            f"Prefetch shows '{record.executable_name}' executed at "
-                            f"{run_time.isoformat()}, but no matching EVTX "
-                            f"process-creation event was found within "
-                            f"{self._time_window}. This absence alone does not "
-                            f"establish log clearing: process-creation auditing "
-                            f"is off by default and logs roll over. Examiner "
-                            f"review is required."
-                        ),
-                        evidence=(
-                            f"Prefetch source: {prefetch_entry.source_path}",
-                            f"Run timestamp: {run_time.isoformat()}",
-                        ),
-                        source_paths=(prefetch_entry.source_path,),
-                        score=_SCORE,
-                    )
+                if not covered_from <= run_time <= covered_to:
+                    uncovered_runs += 1
+                elif not self._has_matching_event(
+                    record.executable_name, run_time, candidate_events
+                ):
+                    unmatched.append(run_time)
+            if unmatched:
+                findings.append(self._unmatched_finding(prefetch_entry, unmatched))
+
+        if uncovered_runs:
+            findings.append(
+                self._outside_coverage_finding(
+                    uncovered_runs, covered_from, covered_to, candidate_events
                 )
+            )
         return findings
+
+    def _unmatched_finding(
+        self, prefetch_entry: PrefetchEntry, unmatched: list[datetime]
+    ) -> CorrelationFinding:
+        """Build the finding for one Prefetch file's unmatched runs.
+
+        Args:
+            prefetch_entry: The Prefetch file whose runs had no match.
+            unmatched: Its run times with no matching EVTX event, all
+                inside the period the process-creation events cover.
+
+        Returns:
+            One ``MEDIUM`` finding listing every unmatched run.
+        """
+        name = prefetch_entry.record.executable_name
+        unmatched = sorted(unmatched)
+        if len(unmatched) == 1:
+            what = f"Prefetch shows '{name}' executed at {unmatched[0].isoformat()}"
+        else:
+            what = (
+                f"Prefetch shows '{name}' executed {len(unmatched)} times between "
+                f"{unmatched[0].isoformat()} and {unmatched[-1].isoformat()}"
+            )
+        return CorrelationFinding(
+            rule_name=self.rule_name,
+            severity=Severity.MEDIUM,
+            description=(
+                f"{what}, but no matching EVTX process-creation event was found "
+                f"within {self._time_window}, although the loaded event logs cover "
+                f"that time. This absence alone does not establish log clearing: "
+                f"process-creation auditing may have been off at the time, and the "
+                f"executable name may not appear in the event text. Examiner review "
+                f"is required."
+            ),
+            evidence=(f"Prefetch source: {prefetch_entry.source_path}",)
+            + tuple(f"Run timestamp: {run.isoformat()}" for run in unmatched),
+            source_paths=(prefetch_entry.source_path,),
+            score=_SCORE,
+        )
+
+    def _outside_coverage_finding(
+        self,
+        run_count: int,
+        covered_from: datetime,
+        covered_to: datetime,
+        candidate_events: list[EvtxEntry],
+    ) -> CorrelationFinding:
+        """Build the single finding for runs outside the covered period.
+
+        Args:
+            run_count: How many Prefetch runs fell outside the period.
+            covered_from: Start of the covered period.
+            covered_to: End of the covered period.
+            candidate_events: The process-creation events that define
+                the period.
+
+        Returns:
+            One ``INFO`` finding.
+        """
+        sources = sorted({entry.source_path for entry in candidate_events})
+        return CorrelationFinding(
+            rule_name=self.rule_name,
+            severity=Severity.INFO,
+            description=(
+                f"{run_count} Prefetch-recorded execution(s) were not checked against "
+                f"EVTX: they fall outside the period covered by the loaded "
+                f"process-creation events ({covered_from.isoformat()} to "
+                f"{covered_to.isoformat()}, including the {self._time_window} window). "
+                f"Prefetch keeps run times from before the oldest logged event, and "
+                f"process-creation auditing is off by default on Windows. This is a "
+                f"limit of the available evidence, not an indication of tampering."
+            ),
+            evidence=(
+                f"Covered period: {covered_from.isoformat()} to {covered_to.isoformat()}",
+                f"Process-creation events: {len(candidate_events)}",
+            )
+            + tuple(f"EVTX source: {path}" for path in sources[:_MAX_LISTED_SOURCES]),
+            source_paths=tuple(sources),
+            score=_NO_COVERAGE_SCORE,
+        )
 
     def _has_matching_event(
         self,
