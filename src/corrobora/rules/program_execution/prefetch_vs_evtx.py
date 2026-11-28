@@ -53,12 +53,14 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
     searches. Cleared or altered logs are one possible explanation, but
     this absence alone does not establish it.
 
-    Only runs inside the period the process-creation events cover (the
-    earliest to the latest event, widened by the time window) are
-    checked. Prefetch keeps run times from before the log's oldest
-    event, and auditing may have been enabled only for part of the
-    time, so a run outside that period could not have had a matching
-    event. Those runs are reported together in one ``INFO`` finding.
+    An unmatched run is only flagged if it falls inside the period the
+    process-creation events cover, from the earliest to the latest
+    event. Prefetch keeps run times from before the log's oldest event,
+    and auditing may have been enabled only for part of the time, so an
+    unmatched run outside that period says nothing about the logs.
+    Those runs are reported together in one ``INFO`` finding. The period
+    is not widened by the time window: before the first event there is
+    no evidence that anything was being logged.
 
     If EVTX data was loaded but contains no process-creation events at
     all, there is nothing to compare against: every run would be
@@ -119,8 +121,8 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             return self._no_coverage_finding(context)
 
         timestamps = [entry.record.timestamp for entry in candidate_events]
-        covered_from = min(timestamps) - self._time_window
-        covered_to = max(timestamps) + self._time_window
+        covered_from = min(timestamps)
+        covered_to = max(timestamps)
 
         findings: list[CorrelationFinding] = []
         uncovered_runs = 0
@@ -130,12 +132,12 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
                 continue
             unmatched: list[datetime] = []
             for run_time in record.last_run_times:
-                if not covered_from <= run_time <= covered_to:
-                    uncovered_runs += 1
-                elif not self._has_matching_event(
-                    record.executable_name, run_time, candidate_events
-                ):
+                if self._has_matching_event(record.executable_name, run_time, candidate_events):
+                    continue
+                if covered_from <= run_time <= covered_to:
                     unmatched.append(run_time)
+                else:
+                    uncovered_runs += 1
             if unmatched:
                 findings.append(self._unmatched_finding(prefetch_entry, unmatched))
 
@@ -210,11 +212,11 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             rule_name=self.rule_name,
             severity=Severity.INFO,
             description=(
-                f"{run_count} Prefetch-recorded execution(s) were not checked against "
-                f"EVTX: they fall outside the period covered by the loaded "
+                f"{run_count} Prefetch-recorded execution(s) have no matching EVTX "
+                f"event but fall outside the period covered by the loaded "
                 f"process-creation events ({covered_from.isoformat()} to "
-                f"{covered_to.isoformat()}, including the {self._time_window} window). "
-                f"Prefetch keeps run times from before the oldest logged event, and "
+                f"{covered_to.isoformat()}), so the logs cannot confirm or contradict "
+                f"them. Prefetch keeps run times from before the oldest logged event, and "
                 f"process-creation auditing is off by default on Windows. This is a "
                 f"limit of the available evidence, not an indication of tampering."
             ),
