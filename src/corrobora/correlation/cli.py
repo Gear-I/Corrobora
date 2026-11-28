@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -50,6 +49,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from corrobora.correlation.context import is_process_creation_log, is_system_hive
+from corrobora.correlation.paths import CasePathDisplay
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
     ProgramExecutionFinding,
@@ -406,42 +406,8 @@ def _build_parser() -> argparse.ArgumentParser:
 # --------------------------------------------------------------------------
 
 
-class _PathDisplay:  # pylint: disable=too-few-public-methods
-    """Maps real file paths to case-relative, ``/``-separated display paths.
-
-    Note:
-        ``too-few-public-methods`` is suppressed: this is a small callable
-        holding the case root.
-    """
-
-    def __init__(self, case: str, artifacts: DiscoveredArtifacts) -> None:
-        """Pick the case root: the case folder itself, or for a zip or disk
-        image (extracted to a temporary folder) the folder all its
-        artifacts share."""
-        case_path = Path(case)
-        if case_path.is_dir():
-            self.root = str(case_path)
-        else:
-            paths = [
-                *artifacts.evtx_paths,
-                *artifacts.registry_paths,
-                *artifacts.prefetch_paths,
-                *artifacts.mft_paths,
-            ]
-            parents = [str(Path(path).parent) for path in paths]
-            self.root = os.path.commonpath(parents) if parents else str(case_path.parent)
-
-    def __call__(self, path: str) -> str:
-        """Return ``path`` relative to the case root, with ``/`` separators."""
-        return Path(os.path.relpath(path, self.root)).as_posix()
-
-    def scrub(self, text: str) -> str:
-        """Remove the case root from free text such as parse-failure reasons."""
-        return text.replace(self.root + os.sep, "").replace(self.root, ".")
-
-
 def _sorted_for_display(
-    artifacts: DiscoveredArtifacts, display: _PathDisplay
+    artifacts: DiscoveredArtifacts, display: CasePathDisplay
 ) -> DiscoveredArtifacts:
     """Order every artifact list by display path, so processing order (and
     therefore output order) doesn't depend on the OS's path separator."""
@@ -454,7 +420,7 @@ def _sorted_for_display(
     )
 
 
-def _relativize(collection: CollectionResult, display: _PathDisplay) -> CollectionResult:
+def _relativize(collection: CollectionResult, display: CasePathDisplay) -> CollectionResult:
     """Rewrite every path in a collection result as a display path."""
     result = CollectionResult(
         records=[replace(r, source_path=display(r.source_path)) for r in collection.records]
@@ -495,9 +461,9 @@ def _main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     case_label = args.case
-    display: _PathDisplay | None = None
+    display: CasePathDisplay | None = None
     if args.relative_paths:
-        display = _PathDisplay(args.case, artifacts)
+        display = CasePathDisplay(args.case, artifacts)
         artifacts = _sorted_for_display(artifacts, display)
         case_label = Path(args.case).name
 
