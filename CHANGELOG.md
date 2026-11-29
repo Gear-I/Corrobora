@@ -16,6 +16,23 @@ commands, output formats, and APIs may change between minor releases.
   `--relative-paths`, and can be switched at any time. HTML reports still
   use full paths.
 
+### Changed
+
+- **Prefetch vs EVTX uses audit policy changes for its covered period.**
+  When the Security log holds Event ID 4719 ("System audit policy was
+  changed") for the Process Creation subcategory, the rule now treats
+  process-creation auditing as on from each Success addition (`%%8449`) to
+  the next removal (`%%8448`), instead of from the first to the last loaded
+  4688 or Sysmon 1 event. An unmatched Prefetch run is flagged MEDIUM only
+  while auditing was known to be on. Runs while it was off, or before the
+  first change, go into the single INFO finding, which now says whether the
+  period came from 4719 or from the first and last event. If the first change
+  removes auditing, the 4688 events before it count as showing it was on.
+  Sysmon Event ID 1 is still covered over its own span. Without 4719 events
+  for Process Creation (they can roll out of the log, and are only logged
+  when Audit Policy Change auditing is on) the rule works as before, apart
+  from the extra wording in the INFO finding.
+
 ### Fixed
 
 - Program-execution corroboration no longer mixes records from different

@@ -9,6 +9,8 @@ functions of in-memory data.
 # pylint: disable=missing-function-docstring
 # Test function names are self-descriptive; per-test docstrings would
 # just restate the name.
+# pylint: disable=too-many-lines
+# One module keeps every rule's tests side by side.
 
 from __future__ import annotations
 
@@ -484,6 +486,212 @@ class TestPrefetchExecutionWithoutEvtxRule:
         assert len(findings[0].evidence) == 11
         assert findings[0].evidence[-1] == "... and 2 more EVTX source(s)"
         assert len(findings[0].source_paths) == 12
+
+    def test_fallback_info_finding_names_first_and_last_event_method(self) -> None:
+        covered = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+        prefetch = _make_prefetch(
+            executable_name="MALWARE.EXE", last_run_times=(covered - timedelta(days=1),)
+        )
+        event = _make_event(event_id=4688, timestamp=covered, message="notepad.exe")
+        context = CorrelationContext(
+            evtx_entries=(EvtxEntry("Security.evtx", event),),
+            registry_value_entries=(),
+            prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),),
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
+
+        assert [f.severity for f in findings] == [Severity.INFO]
+        assert "first and last loaded process-creation event" in findings[0].description
+        assert findings[0].evidence[:2] == (
+            "Covered period set from: first and last process-creation event",
+            f"Covered period: {covered.isoformat()} to {covered.isoformat()}",
+        )
+
+
+def _make_audit_policy_change(
+    timestamp: datetime,
+    changes: str,
+    subcategory_guid: str = "{0CCE922B-69AE-11D9-BED3-505054503030}",
+    record_number: int = 100,
+) -> EvtxEntry:
+    """Build a Security Event ID 4719 entry with the given EventData."""
+    raw_xml = (
+        '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+        "<EventData>"
+        '<Data Name="SubjectUserName">examiner</Data>'
+        f'<Data Name="SubcategoryGuid">{subcategory_guid}</Data>'
+        f'<Data Name="AuditPolicyChanges">{changes}</Data>'
+        "</EventData></Event>"
+    )
+    record = EventRecord(
+        record_number=record_number,
+        event_id=4719,
+        timestamp=timestamp,
+        provider_name="Microsoft-Windows-Security-Auditing",
+        computer_name="HOST01",
+        channel="Security",
+        level=0,
+        message=f"examiner {subcategory_guid} {changes}",
+        raw_xml=raw_xml,
+    )
+    return EvtxEntry("Security.evtx", record)
+
+
+class TestPrefetchVsEvtxAuditPolicyCoverage:
+    """Tests for setting the covered periods from Security Event ID 4719."""
+
+    START = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+
+    def _context(
+        self, evtx: tuple[EvtxEntry, ...], runs: tuple[datetime, ...]
+    ) -> CorrelationContext:
+        prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=runs)
+        return CorrelationContext(
+            evtx_entries=evtx,
+            registry_value_entries=(),
+            prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),),
+        )
+
+    def _process_event(self, hours: float) -> EvtxEntry:
+        return EvtxEntry(
+            "Security.evtx",
+            _make_event(
+                event_id=4688,
+                timestamp=self.START + timedelta(hours=hours),
+                message="notepad.exe",
+            ),
+        )
+
+    def test_on_off_on_intervals(self) -> None:
+        # Auditing on at 0h, off at 2h, on again at 4h; 4688 events at 1h
+        # and 6h. Before the change, the 1h-6h span covered the 3h run.
+        evtx = (
+            _make_audit_policy_change(self.START, "%%8449"),
+            self._process_event(1),
+            _make_audit_policy_change(self.START + timedelta(hours=2), "%%8448"),
+            _make_audit_policy_change(self.START + timedelta(hours=4), "%%8449"),
+            self._process_event(6),
+        )
+        hour = timedelta(hours=1)
+        runs = (
+            self.START - hour,  # before the first 4719: INFO
+            self.START + 0.5 * hour,  # on: MEDIUM
+            self.START + 3 * hour,  # off: INFO
+            self.START + 5 * hour,  # on again: MEDIUM
+            self.START + 7 * hour,  # after the last event: INFO
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
+        assert findings[0].evidence[1:] == (
+            f"Run timestamp: {(self.START + 0.5 * hour).isoformat()}",
+            f"Run timestamp: {(self.START + 5 * hour).isoformat()}",
+        )
+        info = findings[1]
+        assert info.description.startswith("3 Prefetch-recorded execution(s)")
+        assert "Security Event ID 4719" in info.description
+        assert "not an indication of tampering" in info.description
+        assert info.evidence[:3] == (
+            "Covered periods set from: Security Event ID 4719",
+            f"Covered period: {self.START.isoformat()} to {(self.START + 2 * hour).isoformat()}",
+            f"Covered period: {(self.START + 4 * hour).isoformat()} to "
+            f"{(self.START + 6 * hour).isoformat()}",
+        )
+
+    def test_4719_for_another_subcategory_is_ignored(self) -> None:
+        # A Logon (0cce9215) change is not about process creation, so the
+        # first-to-last span (1h to 6h) still sets the period.
+        evtx = (
+            _make_audit_policy_change(
+                self.START + timedelta(hours=2),
+                "%%8448",
+                subcategory_guid="{0CCE9215-69AE-11D9-BED3-505054503030}",
+            ),
+            self._process_event(1),
+            self._process_event(6),
+        )
+        runs = (self.START + timedelta(hours=3),)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM]
+
+    def test_multi_code_audit_policy_changes(self) -> None:
+        # "%%8448, %%8451": Success removed, Failure added. A Failure-only
+        # change ("%%8451") does not affect Success auditing at all.
+        evtx = (
+            _make_audit_policy_change(self.START, "%%8449, %%8451"),
+            self._process_event(1),
+            _make_audit_policy_change(self.START + timedelta(hours=2), "%%8451"),
+            _make_audit_policy_change(self.START + timedelta(hours=3), "%%8448, %%8451"),
+            self._process_event(4),
+        )
+        runs = (
+            self.START + timedelta(hours=2.5),  # still on: MEDIUM
+            self.START + timedelta(hours=3.5),  # off: INFO
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
+        assert (self.START + timedelta(hours=2.5)).isoformat() in findings[0].description
+
+    def test_failure_only_changes_fall_back_to_event_span(self) -> None:
+        evtx = (
+            _make_audit_policy_change(self.START + timedelta(hours=2), "%%8451"),
+            self._process_event(1),
+            self._process_event(6),
+        )
+        runs = (self.START + timedelta(hours=3),)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM]
+
+    def test_4688_before_first_removal_shows_auditing_was_on(self) -> None:
+        # The log starts with auditing already on, and it is turned off at
+        # 2h: the 4688 at 1h shows it was on from then.
+        evtx = (
+            self._process_event(1),
+            _make_audit_policy_change(self.START + timedelta(hours=2), "%%8448"),
+        )
+        runs = (
+            self.START + timedelta(hours=1.5),  # MEDIUM
+            self.START + timedelta(hours=0.5),  # before the first 4688: INFO
+            self.START + timedelta(hours=3),  # off: INFO
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
+        assert findings[1].description.startswith("2 Prefetch-recorded execution(s)")
+
+    def test_sysmon_span_is_covered_independently(self) -> None:
+        # Security auditing is off from 0h, but Sysmon logged from 1h to
+        # 3h, so a 2h run with no Sysmon match is still flagged.
+        sysmon = tuple(
+            EvtxEntry(
+                "Sysmon.evtx",
+                _make_event(
+                    event_id=1,
+                    timestamp=self.START + timedelta(hours=hours),
+                    message="notepad.exe",
+                    provider_name="Microsoft-Windows-Sysmon",
+                ),
+            )
+            for hours in (1, 3)
+        )
+        evtx = (_make_audit_policy_change(self.START, "%%8448"),) + sysmon
+        runs = (
+            self.START + timedelta(hours=2),  # Sysmon span: MEDIUM
+            self.START + timedelta(hours=4),  # neither: INFO
+        )
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
 
 
 class TestRegistryPersistenceWithoutExecutionRule:
