@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER, SYSMON_PROVIDER
+from corrobora.extractors.evtx import (
+    SECURITY_AUDITING_PROVIDER,
+    SYSMON_PROVIDER,
+    parse_event_data,
+)
 
 from ..base import (
     CorrelationContext,
@@ -37,6 +43,41 @@ _NO_COVERAGE_SCORE = 10
 # How many EVTX source paths to list as evidence on the coverage finding.
 _MAX_LISTED_SOURCES = 10
 
+# How many covered periods to list as evidence on the coverage finding.
+_MAX_LISTED_PERIODS = 10
+
+# Security Event ID 4719, "System audit policy was changed".
+_AUDIT_POLICY_CHANGE_EVENT = (SECURITY_AUDITING_PROVIDER, 4719)
+
+# The Process Creation audit subcategory, which controls Event ID 4688.
+_PROCESS_CREATION_SUBCATEGORY_GUID = "{0cce922b-69ae-11d9-bed3-505054503030}"
+
+# Codes in a 4719 event's ``AuditPolicyChanges`` field. The field can
+# hold several comma-separated codes (e.g. "%%8449, %%8451"); only the
+# Success codes matter, since 4688 is a Success event.
+_SUCCESS_ADDED = "%%8449"
+_SUCCESS_REMOVED = "%%8448"
+
+
+@dataclass(frozen=True)
+class _Coverage:
+    """The periods in which a missing process-creation event is meaningful.
+
+    Attributes:
+        periods: Closed ``(start, end)`` intervals.
+        from_audit_policy: ``True`` if the Security log's periods were
+            set from Event ID 4719 audit policy changes, ``False`` if
+            the single period is the first-to-last span of the loaded
+            process-creation events.
+    """
+
+    periods: tuple[tuple[datetime, datetime], ...]
+    from_audit_policy: bool
+
+    def contains(self, moment: datetime) -> bool:
+        """Return whether ``moment`` falls inside any covered period."""
+        return any(start <= moment <= end for start, end in self.periods)
+
 
 class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-few-public-methods
     """Flags Prefetch-recorded executions with no corresponding EVTX event.
@@ -53,14 +94,31 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
     searches. Cleared or altered logs are one possible explanation, but
     this absence alone does not establish it.
 
-    An unmatched run is only flagged if it falls inside the period the
-    process-creation events cover, from the earliest to the latest
-    event. Prefetch keeps run times from before the log's oldest event,
-    and auditing may have been enabled only for part of the time, so an
-    unmatched run outside that period says nothing about the logs.
-    Those runs are reported together in one ``INFO`` finding. The period
-    is not widened by the time window: before the first event there is
-    no evidence that anything was being logged.
+    An unmatched run is only flagged if it falls inside a period in
+    which process-creation events were being logged. Prefetch keeps run
+    times from before the log's oldest event, and auditing may have been
+    enabled only for part of the time, so an unmatched run outside those
+    periods says nothing about the logs. Those runs are reported
+    together in one ``INFO`` finding, which says how the periods were
+    set:
+
+    - From Security Event ID 4719 ("System audit policy was changed")
+      for the Process Creation subcategory, when the loaded logs hold
+      any that add or remove Success auditing. Auditing counts as on
+      from each addition to the next removal; the last open period ends
+      at the latest loaded 4688 or 4719 event. Runs before the first
+      change are not covered, except that when the first change is a
+      removal, the 4688 events logged before it show auditing was on
+      from the first of them.
+    - Otherwise, from the earliest to the latest process-creation event,
+      as 4719 can roll out of the log and is only logged when Audit
+      Policy Change auditing is on.
+
+    Other process-creation sources, such as Sysmon Event ID 1, do not
+    depend on the Security audit policy: with 4719 in use, their own
+    first-to-last span is covered as well. No period is widened by the
+    time window: before the first event there is no evidence that
+    anything was being logged.
 
     If EVTX data was loaded but contains no process-creation events at
     all, there is nothing to compare against: every run would be
@@ -120,9 +178,7 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             # once instead of flagging each execution.
             return self._no_coverage_finding(context)
 
-        timestamps = [entry.record.timestamp for entry in candidate_events]
-        covered_from = min(timestamps)
-        covered_to = max(timestamps)
+        coverage = self._coverage(context.evtx_entries, candidate_events)
 
         findings: list[CorrelationFinding] = []
         uncovered_runs = 0
@@ -134,7 +190,7 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             for run_time in record.last_run_times:
                 if self._has_matching_event(record.executable_name, run_time, candidate_events):
                     continue
-                if covered_from <= run_time <= covered_to:
+                if coverage.contains(run_time):
                     unmatched.append(run_time)
                 else:
                     uncovered_runs += 1
@@ -143,11 +199,59 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
 
         if uncovered_runs:
             findings.append(
-                self._outside_coverage_finding(
-                    uncovered_runs, covered_from, covered_to, candidate_events
-                )
+                self._outside_coverage_finding(uncovered_runs, coverage, candidate_events)
             )
         return findings
+
+    @staticmethod
+    def _coverage(
+        evtx_entries: Iterable[EvtxEntry], candidate_events: Sequence[EvtxEntry]
+    ) -> _Coverage:
+        """Work out the periods in which process creation was being logged.
+
+        Args:
+            evtx_entries: Every loaded EVTX entry, searched for 4719
+                audit policy changes.
+            candidate_events: The process-creation events, all with a
+                timestamp. Must not be empty.
+
+        Returns:
+            The covered periods and how they were set.
+        """
+        changes = _process_creation_policy_changes(evtx_entries)
+        if not changes:
+            timestamps = [entry.record.timestamp for entry in candidate_events]
+            return _Coverage(((min(timestamps), max(timestamps)),), from_audit_policy=False)
+
+        security_times = sorted(
+            entry.record.timestamp
+            for entry in candidate_events
+            if entry.record.provider_name == SECURITY_AUDITING_PROVIDER
+        )
+        other_times = [
+            entry.record.timestamp
+            for entry in candidate_events
+            if entry.record.provider_name != SECURITY_AUDITING_PROVIDER
+        ]
+
+        periods: list[tuple[datetime, datetime]] = []
+        on_since: datetime | None = None
+        first_change_time, first_change_on = changes[0]
+        if not first_change_on and security_times and security_times[0] <= first_change_time:
+            # Auditing was being removed, and the 4688 events before the
+            # removal show it was on from at least the first of them.
+            on_since = security_times[0]
+        for change_time, turned_on in changes:
+            if turned_on and on_since is None:
+                on_since = change_time
+            elif not turned_on and on_since is not None:
+                periods.append((on_since, change_time))
+                on_since = None
+        if on_since is not None:
+            periods.append((on_since, max([changes[-1][0], *security_times])))
+        if other_times:
+            periods.append((min(other_times), max(other_times)))
+        return _Coverage(tuple(periods), from_audit_policy=True)
 
     def _unmatched_finding(
         self, prefetch_entry: PrefetchEntry, unmatched: list[datetime]
@@ -191,39 +295,61 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
     def _outside_coverage_finding(
         self,
         run_count: int,
-        covered_from: datetime,
-        covered_to: datetime,
+        coverage: _Coverage,
         candidate_events: list[EvtxEntry],
     ) -> CorrelationFinding:
-        """Build the single finding for runs outside the covered period.
+        """Build the single finding for runs outside the covered periods.
 
         Args:
-            run_count: How many Prefetch runs fell outside the period.
-            covered_from: Start of the covered period.
-            covered_to: End of the covered period.
-            candidate_events: The process-creation events that define
-                the period.
+            run_count: How many Prefetch runs fell outside the periods.
+            coverage: The covered periods and how they were set.
+            candidate_events: The process-creation events.
 
         Returns:
             One ``INFO`` finding.
         """
         sources = sorted({entry.source_path for entry in candidate_events})
+        periods = [f"{start.isoformat()} to {end.isoformat()}" for start, end in coverage.periods]
+        if coverage.from_audit_policy:
+            when = (
+                "fall outside the periods in which the loaded event logs show "
+                "process creation was being logged"
+            )
+            method = (
+                "The periods were set from Security Event ID 4719 (system audit policy "
+                "changes) for the Process Creation subcategory, plus the span of any "
+                "other process-creation events such as Sysmon Event ID 1. Executions "
+                "before the first recorded change, or while auditing was off, would not "
+                "have been logged."
+            )
+            method_evidence = "Covered periods set from: Security Event ID 4719"
+        else:
+            when = (
+                f"fall outside the period covered by the loaded process-creation events "
+                f"({periods[0]})"
+            )
+            method = (
+                "The period was set from the first and last loaded process-creation "
+                "event, as no Security Event ID 4719 audit policy change for Process "
+                "Creation was found. Prefetch keeps run times from before the oldest "
+                "logged event, and process-creation auditing is off by default on Windows."
+            )
+            method_evidence = "Covered period set from: first and last process-creation event"
+        listed = periods[:_MAX_LISTED_PERIODS]
+        evidence = (method_evidence,) + tuple(f"Covered period: {period}" for period in listed)
+        if len(periods) > len(listed):
+            evidence += (f"... and {len(periods) - len(listed)} more covered period(s)",)
         return CorrelationFinding(
             rule_name=self.rule_name,
             severity=Severity.INFO,
             description=(
                 f"{run_count} Prefetch-recorded execution(s) have no matching EVTX "
-                f"event but fall outside the period covered by the loaded "
-                f"process-creation events ({covered_from.isoformat()} to "
-                f"{covered_to.isoformat()}), so the logs cannot confirm or contradict "
-                f"them. Prefetch keeps run times from before the oldest logged event, and "
-                f"process-creation auditing is off by default on Windows. This is a "
-                f"limit of the available evidence, not an indication of tampering."
+                f"event but {when}, so the logs cannot confirm or contradict them. "
+                f"{method} This is a limit of the available evidence, not an "
+                f"indication of tampering."
             ),
-            evidence=(
-                f"Covered period: {covered_from.isoformat()} to {covered_to.isoformat()}",
-                f"Process-creation events: {len(candidate_events)}",
-            )
+            evidence=evidence
+            + (f"Process-creation events: {len(candidate_events)}",)
             + tuple(f"EVTX source: {path}" for path in sources[:_MAX_LISTED_SOURCES]),
             source_paths=tuple(sources),
             score=_NO_COVERAGE_SCORE,
@@ -299,3 +425,36 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
                 score=_NO_COVERAGE_SCORE,
             )
         ]
+
+
+def _process_creation_policy_changes(
+    evtx_entries: Iterable[EvtxEntry],
+) -> list[tuple[datetime, bool]]:
+    """Find the Success auditing changes for the Process Creation subcategory.
+
+    Args:
+        evtx_entries: The loaded EVTX entries.
+
+    Returns:
+        ``(timestamp, turned_on)`` for each Security Event ID 4719 for
+        the Process Creation subcategory that adds or removes Success
+        auditing, in time order. Changes to Failure auditing alone are
+        left out, as they do not affect Event ID 4688.
+    """
+    changes: list[tuple[datetime, bool]] = []
+    for entry in evtx_entries:
+        record = entry.record
+        if (record.provider_name, record.event_id) != _AUDIT_POLICY_CHANGE_EVENT:
+            continue
+        if record.timestamp is None:
+            continue
+        event_data = parse_event_data(record)
+        if event_data.get("SubcategoryGuid", "").lower() != _PROCESS_CREATION_SUBCATEGORY_GUID:
+            continue
+        codes = {code.strip() for code in event_data.get("AuditPolicyChanges", "").split(",")}
+        if _SUCCESS_ADDED in codes:
+            changes.append((record.timestamp, True))
+        elif _SUCCESS_REMOVED in codes:
+            changes.append((record.timestamp, False))
+    changes.sort(key=lambda change: change[0])
+    return changes

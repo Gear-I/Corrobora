@@ -103,7 +103,7 @@ def extract_evtx_evidence(record: EventRecord, source_path: str) -> list[Evidenc
     if image_field is None:
         return []
 
-    event_data = _parse_event_data(record)
+    event_data = parse_event_data(record)
     image = event_data.get(image_field)
     if not image:
         return []
@@ -137,7 +137,7 @@ def extract_evtx_evidence(record: EventRecord, source_path: str) -> list[Evidenc
     ]
 
 
-def _parse_event_data(record: EventRecord) -> dict[str, str]:
+def parse_event_data(record: EventRecord) -> dict[str, str]:
     """Read the named ``EventData`` fields from a record's raw XML.
 
     Args:
