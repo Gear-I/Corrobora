@@ -53,7 +53,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from corrobora.correlation.context import is_process_creation_log, is_system_hive
-from corrobora.correlation.json_report import render_json_report
+from corrobora.correlation.json_report import build_json_document, dump_json_document
 from corrobora.correlation.paths import CasePathDisplay
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
@@ -449,6 +449,92 @@ def _relativize(collection: CollectionResult, display: CasePathDisplay) -> Colle
     return result
 
 
+@dataclass(frozen=True)
+class LoadedCase:
+    """A case's evidence, collected and ready to correlate.
+
+    Attributes:
+        label: The case as shown in output: the path given, or only its
+            last component with relative paths.
+        collection: The evidence and what was examined. With relative
+            paths, every path in it is relative to the case.
+        mft_count: Number of MFT files discovered (not used by this
+            analysis, but reported).
+    """
+
+    label: str
+    collection: CollectionResult
+    mft_count: int
+
+
+def load_case_evidence(
+    case: str, *, relative_paths: bool = False, all_evtx: bool = False
+) -> LoadedCase:
+    """Discover a case's artifacts and collect program-execution evidence.
+
+    The same steps the command runs before correlating.
+
+    Args:
+        case: A case folder, a ``.zip`` of one, or a disk image.
+        relative_paths: Show paths relative to the case, with ``/``
+            separators, and process files in that order (see the
+            module docstring).
+        all_evtx: Parse every ``.evtx`` file, not only Security and
+            Sysmon logs.
+
+    Returns:
+        The collected evidence.
+
+    Raises:
+        InvalidCasePathError: If the case cannot be loaded.
+    """
+    artifacts = load_case(case)
+    label = case
+    display: CasePathDisplay | None = None
+    if relative_paths:
+        display = CasePathDisplay(case, artifacts)
+        artifacts = _sorted_for_display(artifacts, display)
+        label = Path(case).name
+    collection = collect_evidence(artifacts, all_evtx=all_evtx)
+    if display is not None:
+        collection = _relativize(collection, display)
+    return LoadedCase(label=label, collection=collection, mft_count=len(artifacts.mft_paths))
+
+
+def correlate_subjects(
+    collection: CollectionResult, window: timedelta, subjects: Sequence[str] | None = None
+) -> tuple[list[ProgramExecutionFinding], list[str]]:
+    """Correlate every program, or only the named ones.
+
+    Args:
+        collection: The collected evidence.
+        window: The correlation window.
+        subjects: Programs to assess, as given (normalized here), or
+            ``None`` (or empty) for every program with execution evidence.
+
+    Returns:
+        The findings, and the normalized subjects that had no execution
+        evidence (always empty when every program is assessed).
+    """
+    if not subjects:
+        findings = correlate_all_program_execution(
+            collection.records, collection.examined, window
+        )
+        return findings, []
+    found: list[ProgramExecutionFinding] = []
+    missing: list[str] = []
+    for raw_subject in subjects:
+        subject = normalize_executable_name(raw_subject)
+        finding = correlate_program_execution(
+            collection.records, subject, collection.examined, window
+        )
+        if finding is None:
+            missing.append(subject)
+        else:
+            found.append(finding)
+    return found, missing
+
+
 def _main(argv: Sequence[str] | None = None) -> int:
     """Run program-execution corroboration from the command line.
 
@@ -470,26 +556,17 @@ def _main(argv: Sequence[str] | None = None) -> int:
     )
 
     try:
-        artifacts = load_case(args.case)
+        case = load_case_evidence(
+            args.case, relative_paths=args.relative_paths, all_evtx=args.all_evtx
+        )
     except InvalidCasePathError as exc:
         logger.error("Could not load case: %s", exc)
         return 1
 
-    case_label = args.case
-    display: CasePathDisplay | None = None
-    if args.relative_paths:
-        display = CasePathDisplay(args.case, artifacts)
-        artifacts = _sorted_for_display(artifacts, display)
-        case_label = Path(args.case).name
-
-    collection = collect_evidence(artifacts, all_evtx=args.all_evtx)
-    if display is not None:
-        collection = _relativize(collection, display)
-
     if args.format == "json":
-        text = _json_output(args, case_label, collection, len(artifacts.mft_paths))
+        text = _json_output(args, case.label, case.collection, case.mft_count)
     else:
-        text = _text_output(args, case_label, collection, len(artifacts.mft_paths))
+        text = _text_output(args, case.label, case.collection, case.mft_count)
     if args.output:
         with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
@@ -502,30 +579,16 @@ def _json_output(
     args: argparse.Namespace, case_label: str, collection: CollectionResult, mft_count: int
 ) -> str:
     """Build the ``--format json`` output."""
-    if not args.subject:
-        findings = correlate_all_program_execution(
-            collection.records, collection.examined, args.window
+    findings, missing = correlate_subjects(collection, args.window, args.subject)
+    return dump_json_document(
+        build_json_document(
+            case_label,
+            args.window,
+            collection,
+            mft_count,
+            findings=findings,
+            subjects_without_evidence=missing,
         )
-        missing: list[str] = []
-    else:
-        findings = []
-        missing = []
-        for raw_subject in args.subject:
-            subject = normalize_executable_name(raw_subject)
-            finding = correlate_program_execution(
-                collection.records, subject, collection.examined, args.window
-            )
-            if finding is None:
-                missing.append(subject)
-            else:
-                findings.append(finding)
-    return render_json_report(
-        case_label,
-        args.window,
-        collection,
-        mft_count,
-        findings=findings,
-        subjects_without_evidence=missing,
     )
 
 

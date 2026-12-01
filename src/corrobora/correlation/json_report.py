@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 FORMAT_VERSION = 1
 
 
-def render_json_report(  # pylint: disable=too-many-arguments
+def build_json_document(  # pylint: disable=too-many-arguments
     case: str,
     window: timedelta,
     collection: CollectionResult,
@@ -69,8 +69,8 @@ def render_json_report(  # pylint: disable=too-many-arguments
     *,
     findings: Sequence[ProgramExecutionFinding],
     subjects_without_evidence: Sequence[str] = (),
-) -> str:
-    """Render corroboration results as JSON.
+) -> dict[str, Any]:
+    """Build the JSON document for corroboration results.
 
     Args:
         case: The case label, as shown in the text report.
@@ -83,9 +83,10 @@ def render_json_report(  # pylint: disable=too-many-arguments
             evidence in the examined sources.
 
     Returns:
-        The JSON text, indented, ending with a newline.
+        The document, made only of JSON types (dicts, lists, strings,
+        numbers, booleans, ``None``), in output order.
     """
-    document = {
+    return {
         "format_version": FORMAT_VERSION,
         "case": case,
         "window_seconds": int(window.total_seconds()),
@@ -105,6 +106,16 @@ def render_json_report(  # pylint: disable=too-many-arguments
         "findings": [_finding(finding) for finding in findings],
         "subjects_without_evidence": list(subjects_without_evidence),
     }
+
+
+def dump_json_document(document: Mapping[str, Any]) -> str:
+    """Write a document from :func:`build_json_document` as JSON text.
+
+    This is exactly what ``--format json`` writes.
+
+    Returns:
+        The JSON text, indented, ending with a newline.
+    """
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
