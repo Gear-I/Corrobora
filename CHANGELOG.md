@@ -23,6 +23,13 @@ commands, output formats, and APIs may change between minor releases.
   `--relative-paths` the same case gives the same bytes anywhere. The
   reference case now pins a JSON run as well; the two text outputs are
   unchanged.
+- **Public API for corroboration.**
+  `corrobora.correlation.api.corroborate_case(case, window)` returns the
+  same document as `--format json`, as Python data, for programs that use
+  Corrobora as a library. It doesn't print, write files, exit, or
+  configure logging, and gives paths relative to the case by default. The
+  window is required. A test checks it against the reference case's
+  pinned JSON byte for byte.
 
 ### Changed
 

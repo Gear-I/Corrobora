@@ -13,9 +13,12 @@ import hashlib
 import importlib.util
 import json
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from corrobora.correlation import cli
+from corrobora.correlation.api import corroborate_case
+from corrobora.correlation.json_report import dump_json_document
 from corrobora.parsers.case_ingest import load_case
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -72,3 +75,13 @@ def test_expected_outputs_match_manifest_hashes():
         data = (_MANIFEST.parent / run["expected_output"]).read_bytes()
         assert b"\r" not in data, run["expected_output"]
         assert hashlib.sha256(data).hexdigest() == run["expected_output_sha256"], run["name"]
+
+
+def test_public_api_matches_pinned_json(tmp_path):
+    # corroborate_case() is documented as giving the same document as
+    # --format json; json.dumps of it must equal the pinned output.
+    run = next(r for r in _manifest()["runs"] if r["name"] == "json")
+    assert run["args"] == ["--window", "30", "--relative-paths", "--format", "json"]
+    document = corroborate_case(_build(tmp_path), timedelta(seconds=30))
+    expected = (_MANIFEST.parent / run["expected_output"]).read_text(encoding="utf-8")
+    assert dump_json_document(document) == expected

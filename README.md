@@ -240,6 +240,25 @@ Corrobora-corroborate "C:\triage\case001" --window 300 --format json --output re
 Corrobora-gui
 ```
 
+### From Python
+
+Programs that use Corrobora as a library can get the same results
+without running the command:
+
+```python
+from datetime import timedelta
+from corrobora.correlation.api import corroborate_case
+
+document = corroborate_case(r"C:\triage\case001", timedelta(seconds=300))
+for finding in document["findings"]:
+    print(finding["subject"], finding["status"])
+```
+
+`corroborate_case` returns the document `--format json` writes, as
+Python data. Paths are relative to the case by default. It doesn't print,
+write files, exit, or configure logging. The window is required, as on
+the command line.
+
 ## Using Corrobora with Chronoscope
 
 [Chronoscope](https://github.com/Gear-I/Chronoscope) builds a single,

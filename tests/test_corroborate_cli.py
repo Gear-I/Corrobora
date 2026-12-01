@@ -10,12 +10,15 @@ without needing real artifact files.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from corrobora.correlation import cli
+from corrobora.correlation.api import InvalidCasePathError, corroborate_case
+from corrobora.correlation.json_report import dump_json_document
 from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts
@@ -446,3 +449,66 @@ class TestJsonOutput:
         case = _case(tmp_path, self._NAMES)
         cli._main([str(case), "--window", "30"])  # pylint: disable=protected-access
         assert capsys.readouterr().out.startswith("CORROBORA\n")
+
+
+class TestPublicApi:
+    """corrobora.correlation.api.corroborate_case, the library entry point."""
+
+    _NAMES = ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM"]
+
+    def _case(self, tmp_path: Path) -> Path:
+        case = tmp_path / "demo-case"
+        case.mkdir()
+        return _case(case, self._NAMES)
+
+    def test_same_document_as_the_command(self, tmp_path):
+        case = self._case(tmp_path)
+        out_file = tmp_path / "out.json"
+        cli._main(  # pylint: disable=protected-access
+            [
+                str(case),
+                "--window",
+                "30",
+                "--relative-paths",
+                "--format",
+                "json",
+                "--subject",
+                "powershell.exe",
+                "--subject",
+                "cmd.exe",
+                "--output",
+                str(out_file),
+            ]
+        )
+        document = corroborate_case(
+            case, timedelta(seconds=30), subjects=["powershell.exe", "cmd.exe"]
+        )
+        assert dump_json_document(document) == out_file.read_text(encoding="utf-8")
+        assert document["subjects_without_evidence"] == ["cmd.exe"]
+
+    def test_relative_paths_by_default(self, tmp_path):
+        document = corroborate_case(self._case(tmp_path), timedelta(seconds=30))
+        assert document["case"] == "demo-case"
+        assert document["sources"][0]["parsed"] == ["POWERSHELL.EXE-12345678.pf"]
+
+    def test_absolute_paths_when_asked(self, tmp_path):
+        case = self._case(tmp_path)
+        document = corroborate_case(str(case), timedelta(seconds=30), relative_paths=False)
+        assert document["case"] == str(case)
+
+    def test_no_output_and_no_logging_setup(self, tmp_path, capsys):
+        root = logging.getLogger()
+        handlers, level = list(root.handlers), root.level
+        corroborate_case(self._case(tmp_path), timedelta(seconds=30))
+        assert capsys.readouterr().out == ""
+        assert root.handlers == handlers
+        assert root.level == level
+
+    @pytest.mark.parametrize("seconds", [0, -5, 1.5])
+    def test_invalid_window(self, tmp_path, seconds):
+        with pytest.raises(ValueError, match="positive whole number of seconds"):
+            corroborate_case(tmp_path, timedelta(seconds=seconds))
+
+    def test_missing_case(self, tmp_path):
+        with pytest.raises(InvalidCasePathError):
+            corroborate_case(tmp_path / "nope", timedelta(seconds=30))
