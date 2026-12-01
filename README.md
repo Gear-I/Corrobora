@@ -52,7 +52,7 @@ interpretation to the examiner.
   sortable/filterable, scored results with automatic HTML export.
   Enter a correlation window next to **Process** to also run
   program-execution corroboration; selecting a program shows its full
-  report and every evidence record.
+  report and every evidence record. Requires `pip install corrobora[gui]`.
 - **Chronoscope plugin** -- with
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its
   timeline builder uses Corrobora's Prefetch and Registry parsers too.
@@ -121,7 +121,11 @@ every platform.
 
    This installs Corrobora's dependencies (`python-evtx`,
    `python-registry`, `libscca-python`) and registers the commands
-   listed below.
+   listed below. The desktop GUI also needs PyQt5, which is optional:
+
+   ```powershell
+   pip install -e ".[gui]"
+   ```
 
 5. Verify it installed correctly:
 
@@ -142,9 +146,10 @@ every platform.
 | `Corrobora-correlate` | Run the full cross-artifact correlation engine |
 | `Corrobora-case` | Auto-discover artifacts in a case folder, `.zip`, or disk image |
 | `Corrobora-corroborate` | Check whether Prefetch, EVTX, and Registry (BAM/DAM) corroborate program execution |
-| `Corrobora-gui` | Launch the desktop GUI |
+| `Corrobora-gui` | Launch the desktop GUI (needs the `gui` extra) |
 
-For development (running the test suite and linters):
+For development (running the test suite and linters; includes PyQt5 for
+the GUI tests):
 
 ```powershell
 pip install -e ".[dev]"
@@ -227,6 +232,9 @@ Corrobora-corroborate "C:\triage\case001" --window 300 --subject powershell.exe
 
 # Or summarize every program with execution evidence
 Corrobora-corroborate "C:\triage\case001" --window 300
+
+# The same results as JSON, for other tools to read
+Corrobora-corroborate "C:\triage\case001" --window 300 --format json --output results.json
 
 # Launch the GUI
 Corrobora-gui

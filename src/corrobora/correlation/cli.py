@@ -12,6 +12,10 @@ millisecond timestamps, so each recorded run can be checked individually.
 Without it, a one-line summary is printed for every program that has
 execution evidence.
 
+``--format json`` writes the same results as JSON instead, for other
+programs to read (see :mod:`corrobora.correlation.json_report`). It
+always includes every execution record behind each finding.
+
 Reproducible output:
     With ``--relative-paths``, every path is shown relative to the case
     folder with ``/`` separators, and files are processed in that order,
@@ -49,6 +53,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from corrobora.correlation.context import is_process_creation_log, is_system_hive
+from corrobora.correlation.json_report import render_json_report
 from corrobora.correlation.paths import CasePathDisplay
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
@@ -390,6 +395,16 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help=(
+            "Output format (default: text). JSON holds the same results plus every "
+            "execution record behind each finding; --list-evidence and --list-files "
+            "only affect text output."
+        ),
+    )
+    parser.add_argument(
         "--output",
         metavar="FILE",
         help=(
@@ -471,12 +486,59 @@ def _main(argv: Sequence[str] | None = None) -> int:
     if display is not None:
         collection = _relativize(collection, display)
 
+    if args.format == "json":
+        text = _json_output(args, case_label, collection, len(artifacts.mft_paths))
+    else:
+        text = _text_output(args, case_label, collection, len(artifacts.mft_paths))
+    if args.output:
+        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def _json_output(
+    args: argparse.Namespace, case_label: str, collection: CollectionResult, mft_count: int
+) -> str:
+    """Build the ``--format json`` output."""
+    if not args.subject:
+        findings = correlate_all_program_execution(
+            collection.records, collection.examined, args.window
+        )
+        missing: list[str] = []
+    else:
+        findings = []
+        missing = []
+        for raw_subject in args.subject:
+            subject = normalize_executable_name(raw_subject)
+            finding = correlate_program_execution(
+                collection.records, subject, collection.examined, args.window
+            )
+            if finding is None:
+                missing.append(subject)
+            else:
+                findings.append(finding)
+    return render_json_report(
+        case_label,
+        args.window,
+        collection,
+        mft_count,
+        findings=findings,
+        subjects_without_evidence=missing,
+    )
+
+
+def _text_output(
+    args: argparse.Namespace, case_label: str, collection: CollectionResult, mft_count: int
+) -> str:
+    """Build the plain-text output."""
     out: list[str] = [
         render_collection_summary(
             case_label,
             args.window,
             collection,
-            len(artifacts.mft_paths),
+            mft_count,
             list_all_files=args.list_files,
         )
         + "\n"
@@ -503,14 +565,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
             out.append("\n" + render_program_execution_report(finding) + "\n")
             if args.list_evidence:
                 out.append(render_evidence_list(collection.records, finding) + "\n")
-
-    text = "".join(out)
-    if args.output:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-    else:
-        sys.stdout.write(text)
-    return 0
+    return "".join(out)
 
 
 if __name__ == "__main__":

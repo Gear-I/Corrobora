@@ -9,6 +9,7 @@ without needing real artifact files.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -365,3 +366,83 @@ class TestReproducibleOutput:
             [str(case), "--window", "30", "--output", str(out_file)]
         )
         assert str(case) in out_file.read_text(encoding="utf-8")
+
+
+class TestJsonOutput:
+    """--format json gives the same results as the text report, as JSON."""
+
+    _NAMES = ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM", "CORRUPT.EXE-0.pf"]
+
+    def _run(self, tmp_path: Path, *extra: str) -> dict:
+        case = tmp_path / "demo-case"
+        case.mkdir(exist_ok=True)
+        _case(case, self._NAMES)
+        out_file = tmp_path / "out.json"
+        code = cli._main(  # pylint: disable=protected-access
+            [
+                str(case),
+                "--window",
+                "30",
+                "--format",
+                "json",
+                "--relative-paths",
+                "--output",
+                str(out_file),
+                *extra,
+            ]
+        )
+        assert code == 0
+        data = out_file.read_bytes()
+        assert b"\r\n" not in data
+        assert data.endswith(b"\n")
+        return json.loads(data.decode("utf-8"))
+
+    def test_summary_document(self, tmp_path):
+        doc = self._run(tmp_path)
+        assert doc["format_version"] == 1
+        assert doc["case"] == "demo-case"
+        assert doc["window_seconds"] == 30
+        prefetch = doc["sources"][0]
+        assert prefetch["source"] == "prefetch"
+        assert prefetch["examined"] is True
+        assert prefetch["parsed"] == ["POWERSHELL.EXE-12345678.pf"]
+        assert prefetch["failed"] == [{"path": "CORRUPT.EXE-0.pf", "reason": "bad signature"}]
+        assert [finding["subject"] for finding in doc["findings"]] == ["powershell.exe"]
+        assert doc["subjects_without_evidence"] == []
+
+    def test_finding_sources_and_evidence(self, tmp_path):
+        finding = self._run(tmp_path, "--subject", "powershell.exe")["findings"][0]
+        assert finding["status"] == "corroborated"
+        assert finding["status_label"] == "CORROBORATED"
+        assert [s["label"] for s in finding["sources"]] == ["Prefetch", "EVTX", "Registry"]
+        assert all(s["in_window"] and s["representative_index"] == 0 for s in finding["sources"])
+        evtx = finding["sources"][1]["evidence"][0]
+        assert evtx["timestamp"] == (BASE + timedelta(seconds=5)).isoformat()
+        assert evtx["anchor"] == "process_start"
+        assert evtx["source_path"] == "Security.evtx"
+        assert evtx["metadata"]["event_id"] == 4688
+        bam = finding["sources"][2]["evidence"][0]
+        assert bam["anchor"] == "process_end"
+        # Raw registry bytes are written as hex.
+        assert bam["metadata"]["raw_data"] == _bam_bytes().hex()
+        assert finding["explanation"]
+
+    def test_subject_without_evidence(self, tmp_path):
+        doc = self._run(tmp_path, "--subject", "cmd.exe", "--subject", "powershell.exe")
+        assert doc["subjects_without_evidence"] == ["cmd.exe"]
+        assert [finding["subject"] for finding in doc["findings"]] == ["powershell.exe"]
+
+    def test_same_bytes_from_different_locations(self, tmp_path):
+        first = tmp_path / "one"
+        second = tmp_path / "two" / "deeper"
+        first.mkdir()
+        second.mkdir(parents=True)
+        assert self._run(first, "--subject", "powershell.exe") == self._run(
+            second, "--subject", "powershell.exe"
+        )
+        assert (first / "out.json").read_bytes() == (second / "out.json").read_bytes()
+
+    def test_text_is_still_the_default(self, tmp_path, capsys):
+        case = _case(tmp_path, self._NAMES)
+        cli._main([str(case), "--window", "30"])  # pylint: disable=protected-access
+        assert capsys.readouterr().out.startswith("CORROBORA\n")
