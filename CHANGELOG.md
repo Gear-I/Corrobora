@@ -15,8 +15,23 @@ commands, output formats, and APIs may change between minor releases.
   includes the examiner's user name. It is off by default, like the CLI's
   `--relative-paths`, and can be switched at any time. HTML reports still
   use full paths.
+- **JSON output for `corrobora-corroborate`.** `--format json` writes the
+  same results as the text report for other programs to read: what was
+  examined, each program's result and explanation, and every execution
+  record behind it (timestamp, what it records, source file, record
+  reference, metadata). The output is deterministic, so with
+  `--relative-paths` the same case gives the same bytes anywhere. The
+  reference case now pins a JSON run as well; the two text outputs are
+  unchanged.
 
 ### Changed
+
+- **PyQt5 is now optional.** It moved from the required dependencies to a
+  `gui` extra, so the command-line tools, the Chronoscope plugin, and
+  programs that use Corrobora as a library don't install Qt. To use the
+  GUI, install `corrobora[gui]` (`pip install -e ".[gui]"` from a
+  checkout). `corrobora-gui` without PyQt5 now explains this instead of
+  failing with a traceback. The `dev` extra still includes PyQt5.
 
 - **Prefetch vs EVTX uses audit policy changes for its covered period.**
   When the Security log holds Event ID 4719 ("System audit policy was
