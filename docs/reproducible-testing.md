@@ -126,12 +126,13 @@ include them when reporting a difference.
 
 ## 4. Run it yourself
 
-These are the two commands the verification runs, so you can see and keep
+These are the three commands the verification runs, so you can see and keep
 the output:
 
 ```bash
 corrobora-corroborate build/corrobora-reference-case-1.zip --window 30 --relative-paths --list-files --output summary.txt
 corrobora-corroborate build/corrobora-reference-case-1.zip --window 30 --relative-paths --subject powershell.exe --subject whoami.exe --subject notepad.exe --subject ping.exe --list-evidence --output reports.txt
+corrobora-corroborate build/corrobora-reference-case-1.zip --window 30 --relative-paths --format json --output summary.json
 ```
 
 Each file's SHA-256 should equal the matching `expected_output_sha256` in

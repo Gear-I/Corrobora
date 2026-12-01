@@ -33,6 +33,18 @@
       ],
       "expected_output": "expected-reports.txt",
       "expected_output_sha256": "b7c9cfb7d2e6e582ad510ab10994a5e740d0c61ebf5c8b2d58e5f6779a754cc5"
+    },
+    {
+      "name": "json",
+      "args": [
+        "--window",
+        "30",
+        "--relative-paths",
+        "--format",
+        "json"
+      ],
+      "expected_output": "expected-summary.json",
+      "expected_output_sha256": "8573dea389ee1919ab39668784f30d1d3197ae37e70d3c4e00ed0331b37b6788"
     }
   ]
 }

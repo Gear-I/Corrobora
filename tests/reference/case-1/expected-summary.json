@@ -1,0 +1,939 @@
+{
+  "format_version": 1,
+  "case": "corrobora-reference-case-1.zip",
+  "window_seconds": 30,
+  "window_note": "configured; not a validated forensic threshold",
+  "sources": [
+    {
+      "source": "prefetch",
+      "label": "Prefetch",
+      "examined": true,
+      "parsed": [
+        "CERTUTIL.EXE-2B3C4D5E.pf",
+        "CMD.EXE-3C4D5E6F.pf",
+        "MSPAINT.EXE-708192A3.pf",
+        "NOTEPAD.EXE-5E6F7081.pf",
+        "PING.EXE-6F708192.pf",
+        "POWERSHELL.EXE-1A2B3C4D.pf",
+        "WHOAMI.EXE-4D5E6F70.pf"
+      ],
+      "failed": [],
+      "skipped_count": 0
+    },
+    {
+      "source": "evtx",
+      "label": "EVTX",
+      "examined": true,
+      "parsed": [
+        "Security.evtx"
+      ],
+      "failed": [],
+      "skipped_count": 0
+    },
+    {
+      "source": "registry",
+      "label": "Registry",
+      "examined": true,
+      "parsed": [
+        "SYSTEM"
+      ],
+      "failed": [],
+      "skipped_count": 0
+    }
+  ],
+  "mft_files_found": 0,
+  "findings": [
+    {
+      "subject": "certutil.exe",
+      "status": "corroborated",
+      "status_label": "CORROBORATED",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "CERTUTIL.EXE",
+              "timestamp": "2026-09-20T14:09:12.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "CERTUTIL.EXE-2B3C4D5E.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 1,
+                "run_times_recorded": 1,
+                "prefetch_hash": "2B3C4D5E",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\CERTUTIL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "C:\\Windows\\System32\\certutil.exe",
+              "timestamp": "2026-09-20T14:09:12+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18204]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18204,
+                "process_id": "0x1a10",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                "command_line": "certutil.exe -hashfile C:\\Users\\analyst\\Downloads\\tool.zip SHA256",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a10",
+                  "NewProcessName": "C:\\Windows\\System32\\certutil.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "certutil.exe -hashfile C:\\Users\\analyst\\Downloads\\tool.zip SHA256",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "\\Device\\HarddiskVolume3\\Windows\\System32\\certutil.exe",
+              "timestamp": "2026-09-20T14:09:13.402000+00:00",
+              "timestamp_semantics": "registry_bam_last_execution",
+              "anchor": "process_end",
+              "source_path": "SYSTEM",
+              "record_ref": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001\\\\Device\\HarddiskVolume3\\Windows\\System32\\certutil.exe",
+              "metadata": {
+                "moderator": "bam",
+                "control_set": "ControlSet001",
+                "user_sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "key_path": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "raw_data": "a0a1539d0949dd0100000000000000000000000000000000"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": [
+        "3 independent artifact sources contain evidence consistent with certutil.exe execution within the configured correlation window.",
+        "Registry records the program's exit after these start times, consistent with the same run.",
+        "Examiner review is recommended."
+      ]
+    },
+    {
+      "subject": "cmd.exe",
+      "status": "partially_corroborated",
+      "status_label": "PARTIALLY CORROBORATED",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "CMD.EXE",
+              "timestamp": "2026-09-20T14:08:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "CMD.EXE-3C4D5E6F.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 41,
+                "run_times_recorded": 1,
+                "prefetch_hash": "3C4D5E6F",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\CMD.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "C:\\Windows\\System32\\cmd.exe",
+              "timestamp": "2026-09-20T14:08:00+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18203]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18203,
+                "process_id": "0x1a0c",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\explorer.exe",
+                "command_line": "cmd.exe /c dir",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a0c",
+                  "NewProcessName": "C:\\Windows\\System32\\cmd.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "cmd.exe /c dir",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\explorer.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        }
+      ],
+      "explanation": [
+        "Prefetch and EVTX contain consistent evidence.",
+        "No corresponding Registry evidence was identified.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    },
+    {
+      "subject": "mspaint.exe",
+      "status": "needs_review",
+      "status_label": "NEEDS REVIEW",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": false,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "MSPAINT.EXE",
+              "timestamp": "2026-09-20T12:00:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "MSPAINT.EXE-708192A3.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 1,
+                "run_times_recorded": 1,
+                "prefetch_hash": "708192A3",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\MSPAINT.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        }
+      ],
+      "explanation": [
+        "Only Prefetch contains evidence of mspaint.exe execution. No other examined source corroborates it.",
+        "No corresponding EVTX evidence was identified.",
+        "No corresponding Registry evidence was identified.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    },
+    {
+      "subject": "notepad.exe",
+      "status": "partially_corroborated",
+      "status_label": "PARTIALLY CORROBORATED",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "NOTEPAD.EXE",
+              "timestamp": "2026-09-20T13:15:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "NOTEPAD.EXE-5E6F7081.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 7,
+                "run_times_recorded": 1,
+                "prefetch_hash": "5E6F7081",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\NOTEPAD.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "\\Device\\HarddiskVolume3\\Windows\\System32\\notepad.exe",
+              "timestamp": "2026-09-20T13:27:00.002000+00:00",
+              "timestamp_semantics": "registry_bam_last_execution",
+              "anchor": "process_end",
+              "source_path": "SYSTEM",
+              "record_ref": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001\\\\Device\\HarddiskVolume3\\Windows\\System32\\notepad.exe",
+              "metadata": {
+                "moderator": "bam",
+                "control_set": "ControlSet001",
+                "user_sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "key_path": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "raw_data": "20784db70349dd0100000000000000000000000000000000"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": [
+        "Prefetch and Registry contain consistent evidence.",
+        "Registry records the program's exit after these start times, consistent with the same run.",
+        "No corresponding EVTX evidence was identified.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    },
+    {
+      "subject": "ping.exe",
+      "status": "needs_review",
+      "status_label": "NEEDS REVIEW",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": false,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "PING.EXE",
+              "timestamp": "2026-09-20T14:11:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "PING.EXE-6F708192.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 3,
+                "run_times_recorded": 1,
+                "prefetch_hash": "6F708192",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\PING.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": true,
+          "in_window": false,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "C:\\Windows\\System32\\PING.EXE",
+              "timestamp": "2026-09-20T14:10:15+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18206]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18206,
+                "process_id": "0x1a18",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\explorer.exe",
+                "command_line": "PING.EXE 192.0.2.10",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a18",
+                  "NewProcessName": "C:\\Windows\\System32\\PING.EXE",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "PING.EXE 192.0.2.10",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\explorer.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        }
+      ],
+      "explanation": [
+        "Evidence of ping.exe execution exists in Prefetch and EVTX, but no two sources are consistent with the same run within the configured correlation window.",
+        "No corresponding Registry evidence was identified.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    },
+    {
+      "subject": "powershell.exe",
+      "status": "corroborated",
+      "status_label": "CORROBORATED",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "POWERSHELL.EXE",
+              "timestamp": "2026-09-20T14:06:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "POWERSHELL.EXE-1A2B3C4D.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 12,
+                "run_times_recorded": 5,
+                "prefetch_hash": "1A2B3C4D",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WINDOWSPOWERSHELL\\V1.0\\POWERSHELL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            },
+            {
+              "subject_raw": "POWERSHELL.EXE",
+              "timestamp": "2026-09-20T14:03:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "POWERSHELL.EXE-1A2B3C4D.pf",
+              "record_ref": "run[1]",
+              "metadata": {
+                "run_count": 12,
+                "run_times_recorded": 5,
+                "prefetch_hash": "1A2B3C4D",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WINDOWSPOWERSHELL\\V1.0\\POWERSHELL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 1
+              }
+            },
+            {
+              "subject_raw": "POWERSHELL.EXE",
+              "timestamp": "2026-09-20T14:00:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "POWERSHELL.EXE-1A2B3C4D.pf",
+              "record_ref": "run[2]",
+              "metadata": {
+                "run_count": 12,
+                "run_times_recorded": 5,
+                "prefetch_hash": "1A2B3C4D",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WINDOWSPOWERSHELL\\V1.0\\POWERSHELL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 2
+              }
+            },
+            {
+              "subject_raw": "POWERSHELL.EXE",
+              "timestamp": "2026-09-19T14:00:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "POWERSHELL.EXE-1A2B3C4D.pf",
+              "record_ref": "run[3]",
+              "metadata": {
+                "run_count": 12,
+                "run_times_recorded": 5,
+                "prefetch_hash": "1A2B3C4D",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WINDOWSPOWERSHELL\\V1.0\\POWERSHELL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 3
+              }
+            },
+            {
+              "subject_raw": "POWERSHELL.EXE",
+              "timestamp": "2026-09-18T14:00:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "POWERSHELL.EXE-1A2B3C4D.pf",
+              "record_ref": "run[4]",
+              "metadata": {
+                "run_count": 12,
+                "run_times_recorded": 5,
+                "prefetch_hash": "1A2B3C4D",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WINDOWSPOWERSHELL\\V1.0\\POWERSHELL.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 4
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 2,
+          "evidence": [
+            {
+              "subject_raw": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "timestamp": "2026-09-20T14:00:00+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18200]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18200,
+                "process_id": "0x1a00",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\explorer.exe",
+                "command_line": "powershell.exe -NoProfile",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a00",
+                  "NewProcessName": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "powershell.exe -NoProfile",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\explorer.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            },
+            {
+              "subject_raw": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "timestamp": "2026-09-20T14:03:00+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18201]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18201,
+                "process_id": "0x1a04",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\explorer.exe",
+                "command_line": "powershell.exe -NoProfile",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a04",
+                  "NewProcessName": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "powershell.exe -NoProfile",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\explorer.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            },
+            {
+              "subject_raw": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "timestamp": "2026-09-20T14:06:00+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18202]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18202,
+                "process_id": "0x1a08",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\explorer.exe",
+                "command_line": "powershell.exe -NoProfile",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a08",
+                  "NewProcessName": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "powershell.exe -NoProfile",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\explorer.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "timestamp": "2026-09-20T14:07:01.002000+00:00",
+              "timestamp_semantics": "registry_bam_last_execution",
+              "anchor": "process_end",
+              "source_path": "SYSTEM",
+              "record_ref": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001\\\\Device\\HarddiskVolume3\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "metadata": {
+                "moderator": "bam",
+                "control_set": "ControlSet001",
+                "user_sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "key_path": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "raw_data": "a0fe684e0949dd0100000000000000000000000000000000"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": [
+        "3 independent artifact sources contain evidence consistent with powershell.exe execution within the configured correlation window.",
+        "Registry records the program's exit after these start times, consistent with the same run.",
+        "Examiner review is recommended."
+      ]
+    },
+    {
+      "subject": "whoami.exe",
+      "status": "partially_corroborated",
+      "status_label": "PARTIALLY CORROBORATED",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "WHOAMI.EXE",
+              "timestamp": "2026-09-20T14:09:42.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "WHOAMI.EXE-4D5E6F70.pf",
+              "record_ref": "run[0]",
+              "metadata": {
+                "run_count": 2,
+                "run_times_recorded": 2,
+                "prefetch_hash": "4D5E6F70",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WHOAMI.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 0
+              }
+            },
+            {
+              "subject_raw": "WHOAMI.EXE",
+              "timestamp": "2026-09-20T09:00:00.030000+00:00",
+              "timestamp_semantics": "prefetch_last_run",
+              "anchor": "process_start",
+              "source_path": "WHOAMI.EXE-4D5E6F70.pf",
+              "record_ref": "run[1]",
+              "metadata": {
+                "run_count": 2,
+                "run_times_recorded": 2,
+                "prefetch_hash": "4D5E6F70",
+                "filename_hash_matches": true,
+                "format_version": 26,
+                "subject_possibly_truncated": false,
+                "executable_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}\\WINDOWS\\SYSTEM32\\WHOAMI.EXE",
+                "volumes": [
+                  {
+                    "device_path": "\\VOLUME{01dc1f2e3d4c5b6a-5a4b3c2d}",
+                    "serial_number": "5A4B3C2D"
+                  }
+                ],
+                "run_index": 1
+              }
+            }
+          ]
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "C:\\Windows\\System32\\whoami.exe",
+              "timestamp": "2026-09-20T14:09:42+00:00",
+              "timestamp_semantics": "evtx_time_created",
+              "anchor": "process_start",
+              "source_path": "Security.evtx",
+              "record_ref": "record[18205]",
+              "metadata": {
+                "event_id": 4688,
+                "provider_name": "Microsoft-Windows-Security-Auditing",
+                "channel": "Security",
+                "computer_name": "DEMO-WS01",
+                "record_number": 18205,
+                "process_id": "0x1a14",
+                "parent_process_id": "0xf10",
+                "parent_image": "C:\\Windows\\System32\\cmd.exe",
+                "command_line": "whoami.exe",
+                "user": "analyst",
+                "user_domain": "DEMO-WS01",
+                "logon_id": "0x3e7a1",
+                "event_data": {
+                  "SubjectUserSid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                  "SubjectUserName": "analyst",
+                  "SubjectDomainName": "DEMO-WS01",
+                  "SubjectLogonId": "0x3e7a1",
+                  "NewProcessId": "0x1a14",
+                  "NewProcessName": "C:\\Windows\\System32\\whoami.exe",
+                  "TokenElevationType": "%%1938",
+                  "ProcessId": "0xf10",
+                  "CommandLine": "whoami.exe",
+                  "TargetUserSid": "S-1-0-0",
+                  "TargetUserName": "-",
+                  "TargetDomainName": "-",
+                  "TargetLogonId": "0x0",
+                  "ParentProcessName": "C:\\Windows\\System32\\cmd.exe",
+                  "MandatoryLabel": "S-1-16-8192"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": true,
+          "in_window": false,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "\\Device\\HarddiskVolume3\\Windows\\System32\\whoami.exe",
+              "timestamp": "2026-09-20T09:00:00.402000+00:00",
+              "timestamp_semantics": "registry_bam_last_execution",
+              "anchor": "process_end",
+              "source_path": "SYSTEM",
+              "record_ref": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001\\\\Device\\HarddiskVolume3\\Windows\\System32\\whoami.exe",
+              "metadata": {
+                "moderator": "bam",
+                "control_set": "ControlSet001",
+                "user_sid": "S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "key_path": "ROOT\\ControlSet001\\Services\\bam\\State\\UserSettings\\S-1-5-21-1111111111-2222222222-3333333333-1001",
+                "raw_data": "207fe06ade48dd0100000000000000000000000000000000"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": [
+        "Prefetch and EVTX contain consistent evidence.",
+        "Registry evidence was identified, but the exit time it records does not follow the other sources' most recent start. This is expected if the program was still running when the evidence was collected.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    }
+  ],
+  "subjects_without_evidence": []
+}
