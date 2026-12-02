@@ -25,6 +25,10 @@ Please:
 - Keep pull requests focused on a single change whenever possible.
 - Follow the project's coding standards.
 
+New to the project? Issues labelled
+[good first issue](https://github.com/Gear-I/Corrobora/labels/good%20first%20issue)
+are small, well-scoped changes with the relevant files and tests named.
+
 ---
 
 ## Development Environment
@@ -44,16 +48,28 @@ git clone https://github.com/Gear-I/Corrobora.git
 cd Corrobora
 ```
 
-Install in editable mode, with the development extras (test runner and linters):
+Install in editable mode, with the development extras:
 
 ```bash
 pip install -e ".[dev]"
 ```
 
-Two more optional extras exist for specific capabilities you may not need for every
-change: `pip install -e ".[progress]"` (progress bars for large EVTX parses) and
-`pip install -e ".[images]"` (disk image ingestion -- E01/EWF, VHD/VHDX, VMDK, raw/dd).
-See the README's Installation section for details.
+The `dev` extra includes the test runner, the linters, PyQt5 (for the GUI tests), and
+Chronoscope (for the Chronoscope plugin tests). Without Chronoscope, those tests are
+skipped rather than failed, so a change that affects them can pass locally and fail in CI.
+Install `dev` before running the full suite.
+
+The other extras, for capabilities you may not need for every change:
+
+| Extra | For |
+|---|---|
+| `gui` | The desktop GUI (`corrobora-gui`). PyQt5 is not a required dependency, so the command-line tools and the library don't need Qt. |
+| `chronoscope` | The Chronoscope plugin (`src/corrobora/chronoscope_plugin.py`). |
+| `progress` | Progress bars for large EVTX parses. |
+| `images` | Disk image ingestion (E01/EWF, VHD/VHDX, VMDK, raw/dd). |
+
+Install one with, for example, `pip install -e ".[gui]"`. See the README's Installation
+section for details.
 
 ---
 
@@ -123,26 +139,50 @@ suppression):
 pylint $(git ls-files '*.py')
 ```
 
-Pull requests should pass all GitHub Actions workflows.
+Pull requests should pass all GitHub Actions workflows. CI runs the tests on Windows,
+macOS, and Linux with Python 3.11-3.13.
+
+### The reference case
+
+`tests/reference/case-1/` pins Corrobora's output on a synthetic case byte for byte
+(see [docs/reproducible-testing.md](docs/reproducible-testing.md)). If your change alters
+any output on purpose (wording, ordering, a new field, a new finding), regenerate the
+pinned outputs, review the diff, and commit them with your change:
+
+```bash
+python scripts/build_reference_case.py build
+python scripts/verify_reference_case.py build/corrobora-reference-case-1.zip --update
+CORROBORA_UPDATE_REFERENCE=1 pytest tests/test_reference_case.py
+git diff tests/reference/
+```
+
+If you change the scenario in `scripts/build_reference_case.py`, also update
+`case_sha256` in `tests/reference/case-1/manifest.json`, and check tests that count the
+case's files or records (such as `tests/test_chronoscope_plugin.py`).
+
+An unexpected diff here means your change affected output you didn't intend to change.
+
+---
+
+## Changelog
+
+Add an entry under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for any change a user
+would notice: new features, changed output or behaviour, and bug fixes. Say what changed
+and what it means for the user, not how the code changed. Internal refactors and
+test-only changes don't need an entry.
 
 ---
 
 ## Branch Naming
 
-Please use descriptive branch names.
+Please use short, descriptive branch names that say what the change does.
 
-Examples:
+Examples, matching this project's history:
 
 ```
-feature/registry-parser
-feature/prefetch-parser
-feature/html-report
-
-bugfix/event-log-parser
-
-docs/readme-update
-
-test/registry-tests
+corroborate-json-output
+corrobora-public-api
+reference-case-audit-policy
 ```
 
 ---
@@ -230,7 +270,7 @@ Please describe:
 
 ## Project Goals
 
-Version 1 currently supports:
+Corrobora currently supports:
 
 - Windows Event Logs (EVTX)
 - Windows Registry
@@ -241,14 +281,20 @@ Version 1 currently supports:
 - Program-execution corroboration across Prefetch, EVTX (Security 4688 / Sysmon 1), and
   Registry BAM/DAM, built on a normalized evidence model (see `src/corrobora/models/`,
   `src/corrobora/extractors/`, and `src/corrobora/correlation/`), with the
-  `corrobora-corroborate` command
+  `corrobora-corroborate` command, with text or JSON output (`--format json`)
+- A public Python API for program-execution corroboration
+  (`corrobora.correlation.api.corroborate_case`), for programs that use Corrobora as a
+  library
 - Disk image ingestion (E01/EWF, VHD/VHDX, VMDK, raw/dd) as an alternative to an
   already-extracted evidence folder -- see the optional `images` extra
-- A PyQt5 desktop GUI
+- A Chronoscope plugin that puts Prefetch, registry, and BAM/DAM times on a Chronoscope
+  timeline -- see the optional `chronoscope` extra
+- A PyQt5 desktop GUI (optional `gui` extra)
 - HTML reporting
 
-JSON reporting has been discussed but is not implemented yet -- it's a reasonable
-first contribution if you're looking for one. Future releases may include support for
+The rules engine (`corrobora-case --analyze` and `corrobora-correlate`) only prints
+text so far; JSON output for it would follow the format of `corrobora-corroborate
+--format json`. Future releases may include support for
 additional Windows forensic artifacts (e.g. Amcache, UserAssist, SRUM, Jump Lists), ideally as
 additional evidence sources for the existing program-execution corroboration.
 
@@ -260,9 +306,11 @@ how far apart related timestamps can be (see `TimestampSemantics` in
 
 ## Security
 
-If you discover a security issue within Corrobora itself, please do not publicly disclose it immediately.
+If you discover a security issue within Corrobora itself (for example, a crafted artifact
+that makes a parser write outside its folder or run code), please don't open a public
+Issue with the details.
 
-Instead, open a private discussion or contact the project maintainer.
+Instead, contact the project maintainer privately through their GitHub profile.
 
 ---
 
