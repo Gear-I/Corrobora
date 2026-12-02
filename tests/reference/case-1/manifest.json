@@ -1,6 +1,6 @@
 {
   "case_file": "corrobora-reference-case-1.zip",
-  "case_sha256": "4121485f5d077b77e2f5197f1d8b461ca38619b52fa30f133228b4fe680e2890",
+  "case_sha256": "26e54b6c78fd1ec8329d5e0e591e9c8f6140a78c1710ae1a42f80bac9574df64",
   "case_generator": "scripts/build_reference_case.py",
   "corrobora_version": "0.3.0",
   "runs": [
@@ -13,7 +13,7 @@
         "--list-files"
       ],
       "expected_output": "expected-summary.txt",
-      "expected_output_sha256": "b0327283c054f453eedd1c1b7d7852aa9be0601c41529c1ced5e109eda6963bb"
+      "expected_output_sha256": "dd22134bb86c1acc3872890a00f40b1d7a6e93092e5afe105217a7cd39b32530"
     },
     {
       "name": "reports",
@@ -32,7 +32,7 @@
         "--list-evidence"
       ],
       "expected_output": "expected-reports.txt",
-      "expected_output_sha256": "b7c9cfb7d2e6e582ad510ab10994a5e740d0c61ebf5c8b2d58e5f6779a754cc5"
+      "expected_output_sha256": "f505c31e32749c5081e28e125f8f2cab73dccdfd541715c6c503d8a13a71a868"
     },
     {
       "name": "json",
@@ -44,7 +44,7 @@
         "json"
       ],
       "expected_output": "expected-summary.json",
-      "expected_output_sha256": "8573dea389ee1919ab39668784f30d1d3197ae37e70d3c4e00ed0331b37b6788"
+      "expected_output_sha256": "07b1808443df252e1f40e6025b97a13327cda9879e6817b8cb71aabc2519f7c9"
     }
   ]
 }

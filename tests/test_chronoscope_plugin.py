@@ -89,10 +89,10 @@ def test_reference_case_zip(case, tmp_path):
     result = ingest(case, archive, label="WS01")
 
     assert not result.errors
-    # 12 run times and one volume per file for the 7 Prefetch files.
-    assert result.per_parser["prefetch"] == 19
-    # 8 keys plus 4 BAM entries.
-    assert result.per_parser["registry"] == 12
+    # 14 run times and one volume per file for the 9 Prefetch files.
+    assert result.per_parser["prefetch"] == 23
+    # 8 keys plus 5 BAM entries.
+    assert result.per_parser["registry"] == 13
 
     runs = {
         (e.message.split(" ")[0], e.timestamp_desc, e.datetime)
@@ -129,7 +129,7 @@ def test_reference_case_zip(case, tmp_path):
         for e in _events(case, "registry")
         if e.timestamp_desc == "Last Execution (BAM)"
     }
-    assert len(bam) == 4
+    assert len(bam) == 5
     ps = bam[f"{build.DEVICE}{build._PS[2:]} (user {build.SID})"]  # pylint: disable=protected-access
     exited = build.PROGRAMS[0].bam_exit
     assert ps.datetime == _iso(exited)

@@ -12,7 +12,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import sys
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,6 +22,8 @@ from corrobora.correlation import cli
 from corrobora.correlation.api import corroborate_case
 from corrobora.correlation.json_report import dump_json_document
 from corrobora.parsers.case_ingest import load_case
+from corrobora.parsers.correlation_engine import build_context
+from corrobora.rules.program_execution.prefetch_vs_evtx import PrefetchExecutionWithoutEvtxRule
 
 _ROOT = Path(__file__).resolve().parent.parent
 _MANIFEST = _ROOT / "tests" / "reference" / "case-1" / "manifest.json"
@@ -85,3 +89,52 @@ def test_public_api_matches_pinned_json(tmp_path):
     document = corroborate_case(_build(tmp_path), timedelta(seconds=30))
     expected = (_MANIFEST.parent / run["expected_output"]).read_text(encoding="utf-8")
     assert dump_json_document(document) == expected
+
+
+# The Prefetch-vs-EVTX rule's findings on the reference case, rendered with
+# paths relative to the case. Regenerate after an intended change with
+# CORROBORA_UPDATE_REFERENCE=1 (see docs/reproducible-testing.md).
+_PREFETCH_VS_EVTX = _MANIFEST.parent / "expected-prefetch-vs-evtx.txt"
+
+
+def _render_findings(findings, case_dir: Path) -> str:
+    prefix = str(case_dir) + os.sep
+
+    def relative(text: str) -> str:
+        if prefix not in text:
+            return text
+        head, tail = text.split(prefix, 1)
+        return head + tail.replace(os.sep, "/")
+
+    lines = []
+    for finding in findings:
+        severity = finding.severity.value.upper()
+        lines.append(f"[{severity}] {finding.rule_name} (score {finding.score})")
+        lines.append(finding.description)
+        lines.extend(f"  evidence: {relative(item)}" for item in finding.evidence)
+        lines.extend(f"  source: {relative(path)}" for path in finding.source_paths)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def test_prefetch_vs_evtx_findings_match_pinned(tmp_path):
+    # The case turns process-creation auditing on and off with Event ID
+    # 4719, so the rule gives one MEDIUM finding (net.exe, run while
+    # auditing was on) and one INFO finding (runs before it was turned on
+    # or after it was turned off).
+    with zipfile.ZipFile(_build(tmp_path)) as archive:
+        archive.extractall(tmp_path / "case")
+    case_dir = (tmp_path / "case" / build.CASE_NAME).resolve()
+    artifacts = load_case(case_dir)
+    context = build_context(
+        evtx_paths=list(artifacts.evtx_paths),
+        registry_paths=list(artifacts.registry_paths),
+        prefetch_paths=list(artifacts.prefetch_paths),
+    )
+    findings = PrefetchExecutionWithoutEvtxRule().evaluate(context)
+    actual = _render_findings(findings, case_dir)
+    if os.environ.get("CORROBORA_UPDATE_REFERENCE"):
+        _PREFETCH_VS_EVTX.write_bytes(actual.encode("utf-8"))
+    expected = _PREFETCH_VS_EVTX.read_bytes().decode("utf-8")
+    assert actual == expected
+    assert [f.severity.value for f in findings] == ["medium", "info"]
