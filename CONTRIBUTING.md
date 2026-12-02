@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **Corrobora**!
 
 Corrobora is an open-source Windows digital forensics framework that checks whether independent artifacts (Prefetch, EVTX, Registry, MFT) corroborate each other. The goal of the project is to support investigators by improving confidence in digital evidence through transparent, explainable, and repeatable forensic analysis. Missing or disagreeing artifacts are reported as discrepancies for examiner review, not as proof of tampering.
 
-At this stage, Corrobora is being developed as part of a master's capstone project (originally under the name VeriTrace -- see the README's Project History section). Contributions are welcome as the project matures.
+Contributions are welcome as the project matures.
 
 ---
 
