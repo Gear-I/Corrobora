@@ -7,6 +7,8 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 
 - **Relative paths in the GUI.** A "Relative paths" checkbox next to the
@@ -46,7 +48,7 @@ commands, output formats, and APIs may change between minor releases.
   GUI, install `corrobora[gui]` (`pip install -e ".[gui]"` from a
   checkout). `corrobora-gui` without PyQt5 now explains this instead of
   failing with a traceback. The `dev` extra still includes PyQt5.
-
+  **If you use the GUI, reinstall with the `gui` extra after upgrading.**
 - **Prefetch vs EVTX uses audit policy changes for its covered period.**
   When the Security log holds Event ID 4719 ("System audit policy was
   changed") for the Process Creation subcategory, the rule now treats
@@ -199,7 +201,8 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.1.0
