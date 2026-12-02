@@ -222,31 +222,13 @@ def security_4688_event(  # pylint: disable=too-many-arguments
     parent_pid: int,
 ) -> XmlElement:
     """A Security 4688 (process creation) event with typical fields."""
-    stamp = written.strftime("%Y-%m-%dT%H:%M:%S.") + f"{written.microsecond:06d}0Z"
-    system = XmlElement(
-        "System",
-        children=(
-            XmlElement(
-                "Provider",
-                attributes=(
-                    ("Name", "Microsoft-Windows-Security-Auditing"),
-                    ("Guid", "{54849625-5478-4994-a5ba-3e3b0328c30d}"),
-                ),
-            ),
-            XmlElement("EventID", text="4688"),
-            XmlElement("Version", text="2"),
-            XmlElement("Level", text="0"),
-            XmlElement("Task", text="13312"),
-            XmlElement("Opcode", text="0"),
-            XmlElement("Keywords", text="0x8020000000000000"),
-            XmlElement("TimeCreated", attributes=(("SystemTime", stamp),)),
-            XmlElement("EventRecordID", text=str(record_id)),
-            XmlElement("Correlation"),
-            XmlElement("Execution", attributes=(("ProcessID", "4"), ("ThreadID", "212"))),
-            XmlElement("Channel", text="Security"),
-            XmlElement("Computer", text=computer),
-            XmlElement("Security"),
-        ),
+    system = _security_system(
+        event_id=4688,
+        version=2,
+        task=13312,
+        record_id=record_id,
+        written=written,
+        computer=computer,
     )
     fields = (
         ("SubjectUserSid", sid),
@@ -265,6 +247,82 @@ def security_4688_event(  # pylint: disable=too-many-arguments
         ("ParentProcessName", parent_image),
         ("MandatoryLabel", "S-1-16-8192"),
     )
+    return _security_event(system, fields)
+
+
+# The Process Creation audit subcategory, and the AuditPolicyChanges codes
+# for adding and removing Success auditing.
+PROCESS_CREATION_SUBCATEGORY_GUID = "{0CCE922B-69AE-11D9-BED3-505054503030}"
+SUCCESS_ADDED = "%%8449"
+SUCCESS_REMOVED = "%%8448"
+
+
+def security_4719_event(  # pylint: disable=too-many-arguments
+    *,
+    record_id: int,
+    written: datetime,
+    computer: str,
+    user: str,
+    domain: str,
+    sid: str,
+    changes: str,
+    subcategory_guid: str = PROCESS_CREATION_SUBCATEGORY_GUID,
+) -> XmlElement:
+    """A Security 4719 (system audit policy was changed) event."""
+    system = _security_system(
+        event_id=4719,
+        version=0,
+        task=13568,
+        record_id=record_id,
+        written=written,
+        computer=computer,
+    )
+    fields = (
+        ("SubjectUserSid", sid),
+        ("SubjectUserName", user),
+        ("SubjectDomainName", domain),
+        ("SubjectLogonId", "0x3e7a1"),
+        ("CategoryId", "%%8274"),
+        ("SubcategoryId", "%%13312"),
+        ("SubcategoryGuid", subcategory_guid),
+        ("AuditPolicyChanges", changes),
+    )
+    return _security_event(system, fields)
+
+
+def _security_system(  # pylint: disable=too-many-arguments
+    *, event_id: int, version: int, task: int, record_id: int, written: datetime, computer: str
+) -> XmlElement:
+    """The System element of a Security-Auditing event."""
+    stamp = written.strftime("%Y-%m-%dT%H:%M:%S.") + f"{written.microsecond:06d}0Z"
+    return XmlElement(
+        "System",
+        children=(
+            XmlElement(
+                "Provider",
+                attributes=(
+                    ("Name", "Microsoft-Windows-Security-Auditing"),
+                    ("Guid", "{54849625-5478-4994-a5ba-3e3b0328c30d}"),
+                ),
+            ),
+            XmlElement("EventID", text=str(event_id)),
+            XmlElement("Version", text=str(version)),
+            XmlElement("Level", text="0"),
+            XmlElement("Task", text=str(task)),
+            XmlElement("Opcode", text="0"),
+            XmlElement("Keywords", text="0x8020000000000000"),
+            XmlElement("TimeCreated", attributes=(("SystemTime", stamp),)),
+            XmlElement("EventRecordID", text=str(record_id)),
+            XmlElement("Correlation"),
+            XmlElement("Execution", attributes=(("ProcessID", "4"), ("ThreadID", "212"))),
+            XmlElement("Channel", text="Security"),
+            XmlElement("Computer", text=computer),
+            XmlElement("Security"),
+        ),
+    )
+
+
+def _security_event(system: XmlElement, fields: tuple[tuple[str, str], ...]) -> XmlElement:
     event_data = XmlElement(
         "EventData",
         children=tuple(
@@ -576,7 +634,11 @@ def _at(minutes: float) -> datetime:
     return T0 + timedelta(minutes=minutes)
 
 
-# Auditing (4688) is "enabled" from T0 onward; earlier runs have no event.
+# Process-creation auditing is turned on (4719, Success added) a minute
+# before T0 and off again (4719, Success removed) at T0 + 12 min. Runs
+# before it was turned on or after it was turned off have no 4688 event.
+AUDIT_ON = _at(-1)
+AUDIT_OFF = _at(12)
 _PS = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 _PS_RUNS = (_at(0), _at(3), _at(6))
 PROGRAMS: tuple[Program, ...] = (
@@ -634,6 +696,19 @@ PROGRAMS: tuple[Program, ...] = (
     ),
     # Prefetch only.
     Program(r"C:\Windows\System32\mspaint.exe", 0x708192A3, 1, (_at(-120),)),
+    # Prefetch only, while auditing was on: no 4688 although one was expected.
+    Program(
+        r"C:\Windows\System32\net.exe", 0x8192A3B4, 1, (_at(5),), parent=_PS, arguments=" user"
+    ),
+    # Prefetch and BAM, after auditing was turned off.
+    Program(
+        r"C:\Windows\System32\tasklist.exe",
+        0x92A3B4C5,
+        1,
+        (_at(13),),
+        bam_exit=_at(13) + timedelta(seconds=0.8) + _BAM_DELAY,
+        parent=r"C:\Windows\System32\cmd.exe",
+    ),
 )
 
 
@@ -664,8 +739,26 @@ def _security_log() -> bytes:
         key=lambda pair: pair[0],
     )
     first_id = 18200
+    policy_changes = ((AUDIT_ON, SUCCESS_ADDED), (AUDIT_OFF, SUCCESS_REMOVED))
+    entries: list[tuple[datetime, Program | str]] = sorted(
+        [*starts, *policy_changes], key=lambda pair: pair[0]
+    )
     events = []
-    for index, (start, program) in enumerate(starts):
+    processes: list[Program] = []  # 4688 events so far, for their process IDs
+    for index, (start, item) in enumerate(entries):
+        if isinstance(item, str):
+            change = security_4719_event(
+                record_id=first_id + index,
+                written=start,
+                computer=COMPUTER,
+                user=USER,
+                domain=COMPUTER,
+                sid=SID,
+                changes=item,
+            )
+            events.append((start, change))
+            continue
+        program = item
         event = security_4688_event(
             record_id=first_id + index,
             written=start,
@@ -676,10 +769,11 @@ def _security_log() -> bytes:
             image=program.image,
             command_line=program.image.rsplit("\\", 1)[-1] + program.arguments,
             parent_image=program.parent,
-            new_pid=0x1A00 + 4 * index,
+            new_pid=0x1A00 + 4 * len(processes),
             parent_pid=0x0F10,
         )
         events.append((start, event))
+        processes.append(program)
     return build_evtx(events, first_record_id=first_id)
 
 
@@ -735,8 +829,12 @@ Corrobora repository. The computer (DEMO-WS01), account (analyst), SID,
 programs, and times are fictional. No real system's data is included.
 
 The files are minimal but valid instances of the real formats: Prefetch
-version 26, EVTX 3.1 (Security, Event ID 4688 only), and a SYSTEM registry
-hive containing only the Select and BAM keys.
+version 26, EVTX 3.1 (Security, Event IDs 4688 and 4719), and a SYSTEM
+registry hive containing only the Select and BAM keys.
+
+Process-creation auditing is turned on (Event ID 4719) at 13:59 UTC and
+off again at 14:12 UTC. net.exe ran while it was on but has no 4688
+event; tasklist.exe ran after it was turned off.
 
 runs.csv gives the ground-truth start and exit times of the three
 powershell.exe runs. See docs/reproducible-testing.md for how to use this

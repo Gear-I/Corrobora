@@ -30,6 +30,13 @@ commands, output formats, and APIs may change between minor releases.
   configure logging, and gives paths relative to the case by default. The
   window is required. A test checks it against the reference case's
   pinned JSON byte for byte.
+- **The reference case covers audit policy changes.** Its Security log now
+  turns process-creation auditing on and off with Event ID 4719, and it has
+  two more programs: `net.exe`, run while auditing was on with no 4688
+  event, and `tasklist.exe`, run after it was turned off. A test pins the
+  Prefetch-vs-EVTX rule's findings on the case (one MEDIUM, one INFO)
+  byte for byte. The case's SHA-256 and expected outputs change: the two
+  programs are added, and 4688 record numbers move up by one.
 
 ### Changed
 

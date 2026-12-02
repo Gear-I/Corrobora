@@ -5,13 +5,13 @@ Case: corrobora-reference-case-1.zip
 Correlation window: 30 seconds (configured; not a validated forensic threshold)
 
 Sources
-  Prefetch: examined -- 7 file(s) parsed, 0 failed
+  Prefetch: examined -- 9 file(s) parsed, 0 failed
       parsed: CERTUTIL.EXE-2B3C4D5E.pf
       parsed: CMD.EXE-3C4D5E6F.pf
       parsed: MSPAINT.EXE-708192A3.pf
+      parsed: NET.EXE-8192A3B4.pf
       parsed: NOTEPAD.EXE-5E6F7081.pf
-      parsed: PING.EXE-6F708192.pf
-      ... and 2 more (use --list-files to show all)
+      ... and 4 more (use --list-files to show all)
   EVTX: examined -- 1 file(s) parsed, 0 failed
       parsed: Security.evtx
   Registry: examined -- 1 file(s) parsed, 0 failed
@@ -40,7 +40,7 @@ EVTX
 Observed: Yes
 Timestamp: 2026-09-20 14:06:00 UTC
 Event ID: 4688
-Source: Security.evtx (record[18202])
+Source: Security.evtx (record[18203])
 Records for this subject: 3
 
 Registry
@@ -63,11 +63,11 @@ All execution evidence for powershell.exe (5 Prefetch, 3 EVTX, 1 Registry)
    Time (UTC)               Source    Marks  Record             Detail
    2026-09-18 14:00:00.030  Prefetch  start  run[4]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
    2026-09-19 14:00:00.030  Prefetch  start  run[3]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-   2026-09-20 14:00:00.000  EVTX      start  record[18200]      Security.evtx, Event ID 4688
+   2026-09-20 14:00:00.000  EVTX      start  record[18201]      Security.evtx, Event ID 4688
    2026-09-20 14:00:00.030  Prefetch  start  run[2]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-   2026-09-20 14:03:00.000  EVTX      start  record[18201]      Security.evtx, Event ID 4688
+   2026-09-20 14:03:00.000  EVTX      start  record[18202]      Security.evtx, Event ID 4688
    2026-09-20 14:03:00.030  Prefetch  start  run[1]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-*  2026-09-20 14:06:00.000  EVTX      start  record[18202]      Security.evtx, Event ID 4688
+*  2026-09-20 14:06:00.000  EVTX      start  record[18203]      Security.evtx, Event ID 4688
 *  2026-09-20 14:06:00.030  Prefetch  start  run[0]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
 *  2026-09-20 14:07:01.002  Registry  exit   BAM ControlSet001  SYSTEM
 ------------------------------------------------
@@ -96,7 +96,7 @@ EVTX
 Observed: Yes
 Timestamp: 2026-09-20 14:09:42 UTC
 Event ID: 4688
-Source: Security.evtx (record[18205])
+Source: Security.evtx (record[18206])
 
 Registry
 Observed: Yes
@@ -118,7 +118,7 @@ All execution evidence for whoami.exe (2 Prefetch, 1 Registry, 1 EVTX)
    Time (UTC)               Source    Marks  Record             Detail
    2026-09-20 09:00:00.030  Prefetch  start  run[1]             WHOAMI.EXE-4D5E6F70.pf, run count 2
    2026-09-20 09:00:00.402  Registry  exit   BAM ControlSet001  SYSTEM
-*  2026-09-20 14:09:42.000  EVTX      start  record[18205]      Security.evtx, Event ID 4688
+*  2026-09-20 14:09:42.000  EVTX      start  record[18206]      Security.evtx, Event ID 4688
 *  2026-09-20 14:09:42.030  Prefetch  start  run[0]             WHOAMI.EXE-4D5E6F70.pf, run count 2
 ------------------------------------------------
 * = part of the agreeing group in the report above. Marks: start = process start, exit = process exit.
@@ -190,7 +190,7 @@ EVTX
 Observed: Yes
 Timestamp: 2026-09-20 14:10:15 UTC
 Event ID: 4688
-Source: Security.evtx (record[18206])
+Source: Security.evtx (record[18207])
 
 Registry
 Observed: No
@@ -206,7 +206,7 @@ This discrepancy does not establish deletion or anti-forensic activity. Examiner
 All execution evidence for ping.exe (1 EVTX, 1 Prefetch)
 ------------------------------------------------
   Time (UTC)               Source    Marks  Record         Detail
-  2026-09-20 14:10:15.000  EVTX      start  record[18206]  Security.evtx, Event ID 4688
+  2026-09-20 14:10:15.000  EVTX      start  record[18207]  Security.evtx, Event ID 4688
   2026-09-20 14:11:00.030  Prefetch  start  run[0]         PING.EXE-6F708192.pf, run count 3
 ------------------------------------------------
 * = part of the agreeing group in the report above. Marks: start = process start, exit = process exit.
