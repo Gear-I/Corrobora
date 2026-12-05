@@ -86,12 +86,11 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-On Linux, the PyQt5 dependency needs a few system libraries even though
-this procedure doesn't open the GUI. On Debian or Ubuntu:
-
-```bash
-sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
-```
+This installs only the command-line tools; the procedure doesn't need the
+GUI or PyQt5. (If you also install the GUI on Linux with
+`pip install -e ".[gui]"`, PyQt5 needs a few system libraries. On Debian or
+Ubuntu: `sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+libdbus-1-3`.)
 
 The manifest's `corrobora_version` names the version the expected output
 was made with; the manifest and expected outputs in a given commit always
