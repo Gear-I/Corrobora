@@ -1,0 +1,198 @@
+"""JSON rendering of the correlation rules' findings.
+
+The findings ``corrobora-case --analyze`` logs as text, for other programs
+to read (for example a crush-analyze module). This is a different report
+from program-execution corroboration (:mod:`corrobora.correlation.json_report`),
+so it says which report it is in ``report``.
+
+Shape (``format_version`` 1)::
+
+    {
+      "format_version": 1,
+      "report": "rule_findings",
+      "case": "...",
+      "artifacts": {"evtx": [...], "registry": [...], "prefetch": [...], "mft": [...]},
+      "unclassified_files": 0,
+      "rules": [ {rule, category} ],
+      "rule_errors": [ {rule, error} ],
+      "findings": [ {rule, category, severity, score, description, evidence, source_paths} ]
+    }
+
+``artifacts`` lists the files discovered in the case and passed to the
+parsers. A file that fails to parse is logged and skipped, not listed
+separately. ``rules`` lists every rule that was run, and ``rule_errors``
+any that raised and were skipped, so "no findings" can be told apart from
+"the rule did not run".
+
+Findings are ordered by severity, highest first (``high``, ``medium``,
+``low``, ``info``), then in the order the rules ran. ``score`` is the
+rule's 0-100 corroboration-strength score, separate from severity. A
+finding describes what was compared and what was found: a missing
+artifact is never reported as proof of deletion or tampering.
+
+The output is deterministic: keys and lists keep a fixed order, and no
+run time or tool version is included. With relative paths, every path,
+including paths inside ``description`` and ``evidence`` text, is relative
+to the case with ``/`` separators, so the same case gives the same bytes
+on any machine.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from corrobora.rules.base import CorrelationFinding, CorrelationRule
+
+if TYPE_CHECKING:
+    from corrobora.correlation.paths import CasePathDisplay
+    from corrobora.parsers.case_ingest import DiscoveredArtifacts
+
+FORMAT_VERSION = 1
+REPORT = "rule_findings"
+
+
+def sorted_for_display(
+    artifacts: DiscoveredArtifacts, display: CasePathDisplay
+) -> DiscoveredArtifacts:
+    """Order every artifact list by display path, so processing order (and
+    therefore output order) doesn't depend on the OS's path separator."""
+    return replace(
+        artifacts,
+        evtx_paths=tuple(sorted(artifacts.evtx_paths, key=display)),
+        registry_paths=tuple(sorted(artifacts.registry_paths, key=display)),
+        prefetch_paths=tuple(sorted(artifacts.prefetch_paths, key=display)),
+        mft_paths=tuple(sorted(artifacts.mft_paths, key=display)),
+    )
+
+
+class _PathText:
+    """Rewrites paths, and paths inside free text, for display."""
+
+    def __init__(self, display: CasePathDisplay | None, known_paths: Sequence[str]) -> None:
+        self._display = display
+        # Longest first, so a path is never rewritten through a shorter
+        # path that is a prefix of it.
+        self._known = sorted(set(known_paths), key=len, reverse=True)
+
+    def path(self, value: str) -> str:
+        """Return ``value``, a file path, as a display path."""
+        return value if self._display is None else self._display(value)
+
+    def text(self, value: str) -> str:
+        """Return ``value``, free text, with every known path as a display path."""
+        if self._display is None:
+            return value
+        for known in self._known:
+            if known in value:
+                value = value.replace(known, self._display(known))
+        return self._display.scrub(value)
+
+
+def build_rules_document(  # pylint: disable=too-many-arguments
+    case_label: str,
+    artifacts: DiscoveredArtifacts,
+    *,
+    rules: Sequence[CorrelationRule],
+    findings: Sequence[CorrelationFinding],
+    rule_errors: Sequence[tuple[str, str]] = (),
+    display: CasePathDisplay | None = None,
+) -> dict[str, Any]:
+    """Build the JSON document for a rules-engine run.
+
+    Args:
+        case_label: The case as shown in output.
+        artifacts: The files discovered in the case.
+        rules: The rules that were run, in order.
+        findings: Their findings, as the engine returned them.
+        rule_errors: ``(rule name, error message)`` for each rule that
+            raised and was skipped.
+        display: With relative paths, maps paths to case-relative
+            display paths; ``None`` keeps them as they are.
+
+    Returns:
+        The document, as Python data made only of JSON types.
+    """
+    discovered = {
+        "evtx": list(artifacts.evtx_paths),
+        "registry": list(artifacts.registry_paths),
+        "prefetch": list(artifacts.prefetch_paths),
+        "mft": list(artifacts.mft_paths),
+    }
+    known = [path for paths in discovered.values() for path in paths]
+    known.extend(path for finding in findings for path in finding.source_paths)
+    paths = _PathText(display, known)
+    categories = {rule.rule_name: rule.category for rule in rules}
+
+    return {
+        "format_version": FORMAT_VERSION,
+        "report": REPORT,
+        "case": case_label,
+        "artifacts": {
+            kind: [paths.path(path) for path in found] for kind, found in discovered.items()
+        },
+        "unclassified_files": artifacts.unclassified_count,
+        "rules": [{"rule": rule.rule_name, "category": rule.category} for rule in rules],
+        "rule_errors": [
+            {"rule": name, "error": paths.text(error)} for name, error in rule_errors
+        ],
+        "findings": [
+            {
+                "rule": finding.rule_name,
+                "category": categories.get(finding.rule_name),
+                "severity": finding.severity.value,
+                "score": finding.score,
+                "description": paths.text(finding.description),
+                "evidence": [paths.text(item) for item in finding.evidence],
+                "source_paths": [paths.path(path) for path in finding.source_paths],
+            }
+            for finding in findings
+        ],
+    }
+
+
+def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[str, Any]:
+    """Discover a case's artifacts, run every default rule, and build the document.
+
+    Args:
+        case: A case folder, a ``.zip`` of one, or a disk image.
+        relative_paths: Give every path relative to the case with ``/``
+            separators, and process files in that order.
+
+    Returns:
+        The JSON document, as Python data.
+
+    Raises:
+        InvalidCasePathError: If the case cannot be loaded.
+    """
+    # pylint: disable=import-outside-toplevel
+    # Imported here so importing this module doesn't load the parsers.
+    from corrobora.correlation.paths import CasePathDisplay
+    from corrobora.parsers.case_ingest import load_case
+    from corrobora.parsers.correlation_engine import CorrelationEngine, build_context
+
+    artifacts = load_case(case)
+    label = case
+    display: CasePathDisplay | None = None
+    if relative_paths:
+        display = CasePathDisplay(case, artifacts)
+        artifacts = sorted_for_display(artifacts, display)
+        label = Path(case).name
+    context = build_context(
+        evtx_paths=list(artifacts.evtx_paths),
+        registry_paths=list(artifacts.registry_paths),
+        prefetch_paths=list(artifacts.prefetch_paths),
+        mft_paths=list(artifacts.mft_paths),
+    )
+    engine = CorrelationEngine()
+    findings = engine.run(context)
+    return build_rules_document(
+        label,
+        artifacts,
+        rules=engine.rules,
+        findings=findings,
+        rule_errors=engine.rule_errors,
+        display=display,
+    )

@@ -226,6 +226,9 @@ Corrobora-case "C:\triage\case001" --analyze
 # Or point it straight at a disk image instead (requires the 'images' extra)
 Corrobora-case "C:\evidence\case001.E01" --analyze
 
+# The rules' findings as JSON, for other tools to read
+Corrobora-case "C:\triage\case001" --analyze --format json --relative-paths --output rules.json
+
 # Check whether independent sources corroborate PowerShell execution.
 # --window is required: there is no validated default.
 Corrobora-corroborate "C:\triage\case001" --window 300 --subject powershell.exe

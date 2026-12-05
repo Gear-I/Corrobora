@@ -152,7 +152,6 @@ pinned outputs, review the diff, and commit them with your change:
 ```bash
 python scripts/build_reference_case.py build
 python scripts/verify_reference_case.py build/corrobora-reference-case-1.zip --update
-CORROBORA_UPDATE_REFERENCE=1 pytest tests/test_reference_case.py
 git diff tests/reference/
 ```
 
@@ -292,9 +291,9 @@ Corrobora currently supports:
 - A PyQt5 desktop GUI (optional `gui` extra)
 - HTML reporting
 
-The rules engine (`corrobora-case --analyze` and `corrobora-correlate`) only prints
-text so far; JSON output for it would follow the format of `corrobora-corroborate
---format json`. Future releases may include support for
+Both program-execution corroboration and the rules engine (`corrobora-case --analyze`)
+can write JSON (`--format json`), and both are available as a Python API
+(`corrobora.correlation.api`). Future releases may include support for
 additional Windows forensic artifacts (e.g. Amcache, UserAssist, SRUM, Jump Lists), ideally as
 additional evidence sources for the existing program-execution corroboration.
 
