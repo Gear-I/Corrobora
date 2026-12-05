@@ -1,4 +1,4 @@
-"""Public API for program-execution corroboration.
+"""Public API for program-execution corroboration and the correlation rules.
 
 For programs that use Corrobora as a library (for example a
 crush-analyze module)::
@@ -20,6 +20,18 @@ to the ``corrobora`` loggers as usual.
 The correlation window is required and has no default: there is no
 validated value, so the caller has to choose it, and the document
 records it as ``window_seconds``.
+
+:func:`analyze_case` runs the correlation rules (Prefetch vs EVTX,
+persistence without execution, Prefetch hash mismatch, EVTX record gaps,
+MFT timestomping) and returns the same document that
+``corrobora-case --analyze --format json`` writes (``report``
+``"rule_findings"``, described in :mod:`corrobora.rules.json_report`)::
+
+    from corrobora.correlation.api import analyze_case
+
+    document = analyze_case("C:/cases/case001")
+    for finding in document["findings"]:
+        print(finding["severity"], finding["rule"], finding["description"])
 """
 
 from __future__ import annotations
@@ -32,8 +44,9 @@ from typing import Any
 from corrobora.correlation.cli import correlate_subjects, load_case_evidence
 from corrobora.correlation.json_report import FORMAT_VERSION, build_json_document
 from corrobora.parsers.case_ingest import InvalidCasePathError
+from corrobora.rules.json_report import analyze_case_document
 
-__all__ = ["FORMAT_VERSION", "InvalidCasePathError", "corroborate_case"]
+__all__ = ["FORMAT_VERSION", "InvalidCasePathError", "analyze_case", "corroborate_case"]
 
 
 def corroborate_case(
@@ -83,3 +96,22 @@ def corroborate_case(
         findings=findings,
         subjects_without_evidence=missing,
     )
+
+
+def analyze_case(case: str | PathLike[str], *, relative_paths: bool = True) -> dict[str, Any]:
+    """Run the correlation rules on a case.
+
+    Args:
+        case: A case folder, a ``.zip`` of one, or a disk image.
+        relative_paths: Give every path, including paths in finding
+            text, relative to the case with ``/`` separators (the
+            command's ``--relative-paths``). On by default here, as for
+            :func:`corroborate_case`.
+
+    Returns:
+        The JSON document, as Python data made only of JSON types.
+
+    Raises:
+        InvalidCasePathError: If the case cannot be loaded.
+    """
+    return analyze_case_document(fspath(case), relative_paths=relative_paths)

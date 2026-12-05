@@ -39,14 +39,22 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _run_corrobora(case: Path, args: list[str]) -> bytes:
-    """Run corrobora-corroborate with ``args`` and return its --output file's bytes."""
+# A run's "command" in the manifest, and the module that implements it.
+# Runs without one use corrobora-corroborate.
+_COMMANDS = {
+    "corrobora-corroborate": "corrobora.correlation.cli",
+    "corrobora-case": "corrobora.parsers.case_ingest",
+}
+
+
+def _run_corrobora(case: Path, args: list[str], command_name: str) -> bytes:
+    """Run a Corrobora command with ``args`` and return its --output file's bytes."""
     with tempfile.TemporaryDirectory() as scratch:
         output = Path(scratch) / "output.txt"
         command = [
             sys.executable,
             "-m",
-            "corrobora.correlation.cli",
+            _COMMANDS[command_name],
             str(case),
             *args,
             "--output",
@@ -55,7 +63,7 @@ def _run_corrobora(case: Path, args: list[str]) -> bytes:
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             sys.stderr.write(result.stderr)
-            raise SystemExit(f"FAIL: corrobora-corroborate exited with code {result.returncode}")
+            raise SystemExit(f"FAIL: {command_name} exited with code {result.returncode}")
         return output.read_bytes()
 
 
@@ -107,7 +115,9 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = []
     for run in manifest["runs"]:
-        actual = _run_corrobora(options.case, run["args"])
+        actual = _run_corrobora(
+            options.case, run["args"], run.get("command", "corrobora-corroborate")
+        )
         expected_path = options.manifest.parent / run["expected_output"]
         if options.update:
             expected_path.write_bytes(actual)

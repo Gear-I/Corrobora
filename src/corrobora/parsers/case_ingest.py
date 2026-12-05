@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import tempfile
 import zipfile
 from dataclasses import dataclass
@@ -344,11 +345,16 @@ def load_case(path: str | Path) -> DiscoveredArtifacts:
 # --------------------------------------------------------------------------
 
 
-def _main() -> None:
+def _main(argv: list[str] | None = None) -> None:
     """Run case ingest as a script.
 
     Usage:
         python case_ingest.py <path-to-folder-or-zip> [--analyze]
+            [--format {text,json}] [--relative-paths] [--output FILE]
+
+    Args:
+        argv: Arguments (without the program name); ``None`` uses
+            ``sys.argv``.
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -365,7 +371,37 @@ def _main() -> None:
         action="store_true",
         help="Also run the correlation engine against the discovered artifacts.",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help=(
+            "With --analyze: 'text' logs the findings (the default); 'json' writes "
+            "them as a JSON document for other programs to read."
+        ),
+    )
+    parser.add_argument(
+        "--relative-paths",
+        action="store_true",
+        help=(
+            "With --format json: show paths relative to the case folder, with '/' "
+            "separators, so the same case gives the same output anywhere."
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        metavar="FILE",
+        help="With --format json: write to FILE (UTF-8, '\\n' line endings) instead of stdout.",
+    )
+    args = parser.parse_args(argv)
+    if args.format == "json" and not args.analyze:
+        parser.error("--format json requires --analyze")
+    if (args.relative_paths or args.output) and args.format != "json":
+        parser.error("--relative-paths and --output require --format json")
+
+    if args.format == "json":
+        _write_json(args.target, relative_paths=args.relative_paths, output=args.output)
+        return
 
     try:
         artifacts = load_case(args.target)
@@ -418,6 +454,25 @@ def _main() -> None:
         counts[finding.severity] = counts.get(finding.severity, 0) + 1
     summary = ", ".join(f"{sev.value}={count}" for sev, count in counts.items())
     logger.info("Summary: %d total finding(s) (%s).", len(findings), summary)
+
+
+def _write_json(target: str, *, relative_paths: bool, output: str | None) -> None:
+    """Run the rules on a case and write the JSON document."""
+    # pylint: disable=import-outside-toplevel
+    from ..correlation.json_report import dump_json_document
+    from ..rules.json_report import analyze_case_document
+
+    try:
+        document = analyze_case_document(target, relative_paths=relative_paths)
+    except InvalidCasePathError as exc:
+        logger.error("Case ingest failed: %s", exc)
+        raise SystemExit(1) from exc
+    text = dump_json_document(document)
+    if output:
+        with open(output, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    else:
+        sys.stdout.write(text)
 
 
 if __name__ == "__main__":

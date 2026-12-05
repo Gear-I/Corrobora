@@ -163,6 +163,9 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
                 :data:`DEFAULT_RULES` if not provided.
         """
         self.rules = rules if rules is not None else list(DEFAULT_RULES)
+        # (rule name, error message) for each rule that raised during the
+        # last run() and was skipped.
+        self.rule_errors: list[tuple[str, str]] = []
 
     def run(self, context: CorrelationContext) -> list[CorrelationFinding]:
         """Run all configured rules against a context and aggregate findings.
@@ -175,8 +178,12 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
             (highest first).
         """
         all_findings: list[CorrelationFinding] = []
+        self.rule_errors = []
         for rule in self.rules:
-            all_findings.extend(self._run_rule_safely(rule, context))
+            findings, error = self._run_rule_safely(rule, context)
+            all_findings.extend(findings)
+            if error is not None:
+                self.rule_errors.append((rule.rule_name, error))
 
         all_findings.sort(key=lambda f: SEVERITY_ORDER[f.severity], reverse=True)
         logger.info("Correlation run complete: %d finding(s).", len(all_findings))
@@ -185,7 +192,7 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
     @staticmethod
     def _run_rule_safely(
         rule: CorrelationRule, context: CorrelationContext
-    ) -> list[CorrelationFinding]:
+    ) -> tuple[list[CorrelationFinding], str | None]:
         """Run a single rule, isolating any unexpected failure.
 
         Args:
@@ -193,8 +200,8 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
             context: The parsed artifacts to check.
 
         Returns:
-            The rule's findings, or an empty list if the rule raised
-            an unexpected exception.
+            The rule's findings and ``None``, or an empty list and the
+            error message if the rule raised an unexpected exception.
         """
         try:
             findings = rule.evaluate(context)
@@ -202,9 +209,9 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
             # Deliberately broad: isolates a single rule's failure so the
             # rest of the correlation run still completes.
             logger.warning("Rule '%s' failed and was skipped: %s", rule.rule_name, exc)
-            return []
+            return [], str(exc) or exc.__class__.__name__
         logger.debug("Rule '%s' produced %d finding(s).", rule.rule_name, len(findings))
-        return findings
+        return findings, None
 
 
 # --------------------------------------------------------------------------

@@ -1,0 +1,81 @@
+{
+  "format_version": 1,
+  "report": "rule_findings",
+  "case": "corrobora-reference-case-1.zip",
+  "artifacts": {
+    "evtx": [
+      "Security.evtx"
+    ],
+    "registry": [
+      "SYSTEM"
+    ],
+    "prefetch": [
+      "CERTUTIL.EXE-2B3C4D5E.pf",
+      "CMD.EXE-3C4D5E6F.pf",
+      "MSPAINT.EXE-708192A3.pf",
+      "NET.EXE-8192A3B4.pf",
+      "NOTEPAD.EXE-5E6F7081.pf",
+      "PING.EXE-6F708192.pf",
+      "POWERSHELL.EXE-1A2B3C4D.pf",
+      "TASKLIST.EXE-92A3B4C5.pf",
+      "WHOAMI.EXE-4D5E6F70.pf"
+    ],
+    "mft": []
+  },
+  "unclassified_files": 2,
+  "rules": [
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution"
+    },
+    {
+      "rule": "persistence_without_execution",
+      "category": "persistence"
+    },
+    {
+      "rule": "prefetch_filename_hash_mismatch",
+      "category": "integrity"
+    },
+    {
+      "rule": "evtx_record_number_gap",
+      "category": "integrity"
+    },
+    {
+      "rule": "mft_timestomping_detected",
+      "category": "integrity"
+    }
+  ],
+  "rule_errors": [],
+  "findings": [
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "medium",
+      "score": 45,
+      "description": "Prefetch shows 'NET.EXE' executed at 2026-09-20T14:05:00.030000+00:00, but no matching EVTX process-creation event was found within 0:05:00, although the loaded event logs cover that time. This absence alone does not establish log clearing: process-creation auditing may have been off at the time, and the executable name may not appear in the event text. Examiner review is required.",
+      "evidence": [
+        "Prefetch source: NET.EXE-8192A3B4.pf",
+        "Run timestamp: 2026-09-20T14:05:00.030000+00:00"
+      ],
+      "source_paths": [
+        "NET.EXE-8192A3B4.pf"
+      ]
+    },
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "info",
+      "score": 10,
+      "description": "6 Prefetch-recorded execution(s) have no matching EVTX event but fall outside the periods in which the loaded event logs show process creation was being logged, so the logs cannot confirm or contradict them. The periods were set from Security Event ID 4719 (system audit policy changes) for the Process Creation subcategory, plus the span of any other process-creation events such as Sysmon Event ID 1. Executions before the first recorded change, or while auditing was off, would not have been logged. This is a limit of the available evidence, not an indication of tampering.",
+      "evidence": [
+        "Covered periods set from: Security Event ID 4719",
+        "Covered period: 2026-09-20T13:59:00+00:00 to 2026-09-20T14:12:00+00:00",
+        "Process-creation events: 7",
+        "EVTX source: Security.evtx"
+      ],
+      "source_paths": [
+        "Security.evtx"
+      ]
+    }
+  ]
+}

@@ -7,6 +7,22 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Added
+
+- **JSON output for the correlation rules.** `corrobora-case --analyze
+  --format json` writes the rules' findings as a JSON document for other
+  programs to read: which files were examined, which rules ran (and any
+  that failed), and each finding's rule, category, severity, score,
+  description, evidence, and source files. With `--relative-paths`, paths
+  are relative to the case, including paths inside finding text, so the
+  same case gives the same bytes anywhere; `--output FILE` writes UTF-8
+  with `\n` line endings. `corrobora.correlation.api.analyze_case(case)`
+  returns the same document as Python data. The reference case pins this
+  output too, replacing the separate Prefetch-vs-EVTX file added for 0.4.0.
+- The correlation engine records rules that raise and are skipped
+  (`CorrelationEngine.rule_errors`), instead of only logging them, so
+  "no findings" can be told apart from "the rule did not run".
+
 ## [0.4.0] - 2026-12-01
 
 ### Added
