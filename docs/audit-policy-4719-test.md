@@ -10,8 +10,11 @@ in one of two ways:
   that adds or removes Success auditing. Auditing counts as on from each
   addition to the next removal.
 - **Otherwise, from the first to the last process-creation event** in the
-  loaded logs. Windows logs 4719 only while Audit Policy Change auditing
-  is on, and 4719 events can roll out of the log.
+  loaded logs. A case can lack 4719 for several reasons: the events
+  rolled out of the log, the collection left them out, or (as the rule
+  assumes) Audit Policy Change auditing was off. Whether Windows still
+  logs 4719 with that subcategory off has not been confirmed; case B
+  records what your machine does.
 
 Runs outside those periods are reported together in one `INFO` finding,
 which says which method set the periods. This page describes how to check
@@ -24,6 +27,7 @@ both methods on a real machine.
 | Windows edition and build | *(fill in: `cmd /c ver`)* |
 | Corrobora version or commit | *(fill in)* |
 | Date | *(fill in)* |
+| 4719 events logged with Audit Policy Change off (case B step 6) | *(fill in)* |
 | Result | *(fill in: matches / differs, with notes)* |
 
 The 4719 handling was first tested on Windows 11, build 26300. This
@@ -137,8 +141,16 @@ corrobora-case $case --analyze --format json --relative-paths --output "$case\fi
 
 ## Case B: no 4719 (the fallback)
 
-**1. Turn off Audit Policy Change auditing first, so no 4719 is logged
-for the changes that follow. Then note the start time.**
+Case B tests the fallback by leaving 4719 out of the export, so it does
+not depend on whether Windows logs 4719. It also records whether it does
+with Audit Policy Change auditing off.
+
+**1. Wait at least six minutes after case A.** Otherwise the 4688 for
+case B's `whoami.exe` run can fall within the rule's 5-minute window of
+case A's `whoami.exe` run and match it too, which changes the count
+below.
+
+**2. Turn off Audit Policy Change auditing, then note the start time.**
 
 ```powershell
 auditpol /set /subcategory:"{0CCE922F-69AE-11D9-BED3-505054503030}" /success:disable
@@ -146,17 +158,30 @@ Start-Sleep -Seconds 5
 $since = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
 ```
 
-Turning Audit Policy Change off logs one last 4719, for that
-subcategory. It comes before `$since`, so it isn't exported; the rule
-ignores 4719 events for other subcategories anyway.
+**3-5. Repeat steps 2 to 4 of case A** (`hostname.exe`; auditing on,
+`whoami.exe`, auditing off; `tasklist.exe`).
 
-**2-4. Repeat steps 2 to 4 of case A** (`hostname.exe`; auditing on,
-`whoami.exe`, auditing off; `tasklist.exe`). No 4719 is logged this time.
+**6. Record whether Windows logged 4719 anyway**, with Audit Policy
+Change auditing off:
 
-**5. Collect into a second folder**, with `$case = "C:\ufade-test\4719\case-b"`
-and the same commands as case A step 5.
+```powershell
+$case = "C:\ufade-test\4719\case-b"
+New-Item -ItemType Directory -Force $case
+wevtutil epl Security "$case\..\case-b-all.evtx" "/q:*[System[TimeCreated[@SystemTime>='$since']]]" /ow:true
+(Get-WinEvent -Path "$case\..\case-b-all.evtx" -FilterXPath "*[System[EventID=4719]]" -ErrorAction SilentlyContinue).Count
+```
 
-**6. Analyze** with the same commands as case A step 6.
+Note the number in the test record. It doesn't affect the rest of
+case B. The full export is kept outside the case folder.
+
+**7. Collect the events without 4719, and the three Prefetch files.**
+
+```powershell
+wevtutil epl Security "$case\Security.evtx" "/q:*[System[TimeCreated[@SystemTime>='$since'] and EventID!=4719]]" /ow:true
+Copy-Item C:\Windows\Prefetch\HOSTNAME.EXE-*.pf, C:\Windows\Prefetch\WHOAMI.EXE-*.pf, C:\Windows\Prefetch\TASKLIST.EXE-*.pf $case
+```
+
+**8. Analyze** with the same commands as case A step 6.
 
 **Expected:**
 
@@ -169,16 +194,19 @@ and the same commands as case A step 5.
   - `Covered period: <first 4688> to <last 4688>`. While auditing is on,
     Windows logs 4688 for background processes too, so these times are
     the first and last 4688 between the two `auditpol` commands, close
-    to (but not exactly) the times printed in step 3.
+    to (but not exactly) the times printed in step 3 of case A, as
+    repeated here.
 - **Its count** covers every run time in the three Prefetch files except
-  the `whoami.exe` run from this case. It is one higher than in case A
-  (as long as no program has reached Prefetch's eight-run limit): the
-  case A runs are now earlier runs, including case A's `whoami.exe` run,
-  whose 4688 was not exported this time.
+  the `whoami.exe` run from this case. Each program gained one run, so
+  the count is three higher than in case A, as long as no program has
+  reached Prefetch's eight-run limit (a program at the limit loses its
+  oldest run as it gains the new one). Case A's runs, including its
+  `whoami.exe` run, now count as earlier runs, since case A's 4688
+  events are not in this export.
 
 ## Optional case C: no process-creation events at all
 
-Repeat case B without turning Process Creation auditing on in step 3.
+Repeat case B without turning Process Creation auditing on.
 The exported log then has no 4688, and the rule gives one `info` finding
 that the Prefetch executions "could not be checked against EVTX: the
 loaded event logs contain no process-creation events". If the exported
