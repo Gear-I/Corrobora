@@ -343,6 +343,11 @@ What has and hasn't been tested:
   shows one says it is unmeasured. See
   [docs/userassist-measurement.md](docs/userassist-measurement.md) for
   how to measure it.
+- **The Prefetch-vs-EVTX rule's audit-policy coverage** (Security Event
+  ID 4719, with a fallback to the first and last 4688) was tested once,
+  on Windows 11 build 26300.
+  [docs/audit-policy-4719-test.md](docs/audit-policy-4719-test.md)
+  describes how to repeat that test.
 - **The correlation window has no validated value.** On the test
   machine, start-time sources agreed within about 30 ms, but that is
   one machine, not a general threshold. The window is a required
