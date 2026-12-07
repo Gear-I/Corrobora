@@ -361,6 +361,19 @@ class TestUserAssist:
         text = render_program_execution_report(finding)
         assert "(last run; offset from process start not yet measured)" in text
 
+    def test_evidence_list_marks_time_as_unmeasured(self):
+        records = [_ev(PREFETCH, 0), _ev(self.USERASSIST, 1)]
+        finding = _correlate(records, examined=(PREFETCH, self.USERASSIST))
+        text = render_evidence_list(records, finding)
+        [row] = [line for line in text.splitlines() if "UserAssist" in line and ":" in line]
+        assert "  start?  " in row
+        assert "start? = compared as a process start, but its offset" in text
+
+    def test_evidence_list_without_userassist_has_no_note(self):
+        records = [_ev(PREFETCH, 0), _ev(EVTX, 1)]
+        text = render_evidence_list(records, _correlate(records))
+        assert "start?" not in text
+
 
 class TestEvidenceList:
     """The full per-record listing shown with --list-evidence."""

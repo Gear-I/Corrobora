@@ -183,11 +183,7 @@ def render_evidence_list(
                 "*" if id(record) in agreeing else "",
                 _format_time_ms(record),
                 SOURCE_LABELS.get(record.artifact_type, record.artifact_type.value),
-                (
-                    _ANCHOR_LABELS[record.timestamp_semantics.anchor]
-                    if record.timestamp is not None
-                    else "-"
-                ),
+                _mark(record),
                 _short_ref(record),
                 _list_detail(record),
             )
@@ -205,7 +201,22 @@ def render_evidence_list(
         "* = part of the agreeing group in the report above. "
         "Marks: start = process start, exit = process exit.",
     ]
+    if any(r.timestamp is not None and r.timestamp_semantics in _UNMEASURED for r in relevant):
+        lines.append(
+            "start? = compared as a process start, but its offset from process start "
+            "has not been measured."
+        )
     return "\n".join(lines) + "\n"
+
+
+def _mark(record: EvidenceRecord) -> str:
+    """The Marks cell: which point in a run the time marks, if measured."""
+    if record.timestamp is None:
+        return "-"
+    label = _ANCHOR_LABELS[record.timestamp_semantics.anchor]
+    if record.timestamp_semantics in _UNMEASURED:
+        label += "?"
+    return label
 
 
 def _format_time_ms(record: EvidenceRecord) -> str:

@@ -32,7 +32,7 @@
         "--list-evidence"
       ],
       "expected_output": "expected-reports.txt",
-      "expected_output_sha256": "354818bdc96b796bf7d79e427bd7cb1c3906c9166bb12fc2f0999232efd95acd"
+      "expected_output_sha256": "806fc1c9138a0db0cb0949941b511babef84a748f3e9ae7e99930f6b533ea8bb"
     },
     {
       "name": "json",
