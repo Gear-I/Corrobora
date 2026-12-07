@@ -10,6 +10,7 @@ not exercised.
 
 from __future__ import annotations
 
+import codecs
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
@@ -17,6 +18,7 @@ import pytest
 
 from corrobora.correlation.context import evidence_from_context
 from corrobora.correlation.program_execution import CorroborationStatus
+from corrobora.extractors.userassist import USERASSIST_KEY_PATH
 from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER
 from corrobora.parsers import corrobora_gui
 from corrobora.parsers.Base import ArtifactType
@@ -77,6 +79,22 @@ def _bam_value() -> RegistryValue:
     )
 
 
+def _userassist_value() -> RegistryValue:
+    delta = BASE - datetime(1601, 1, 1, tzinfo=UTC)
+    raw = bytearray(72)
+    raw[4:8] = (1).to_bytes(4, "little")
+    raw[60:68] = ((delta.days * 86_400 + delta.seconds) * 10_000_000).to_bytes(8, "little")
+    return RegistryValue(
+        key_path=f"ROOT\\{USERASSIST_KEY_PATH}\\{{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}}\\Count",
+        name=codecs.encode(_PS_PATH, "rot13"),
+        value_type=3,
+        value_type_str="RegBin",
+        data=bytes(raw),
+        raw_data=bytes(raw).hex(),
+        raw_data_bytes=bytes(raw),
+    )
+
+
 def _context(evtx_file="Security.evtx", hive_file="SYSTEM", prefetch=True) -> CorrelationContext:
     return CorrelationContext(
         evtx_entries=(EvtxEntry(evtx_file, _event_4688()),),
@@ -111,6 +129,30 @@ class TestEvidenceFromContext:
         records, examined = evidence_from_context(_context(hive_file="NTUSER.DAT"))
         assert ArtifactType.REGISTRY not in examined
         assert all(r.artifact_type is not ArtifactType.REGISTRY for r in records)
+
+    def test_ntuser_hive_examined_for_userassist(self):
+        context = CorrelationContext(
+            evtx_entries=(),
+            registry_value_entries=(
+                RegistryValueEntry("Users/analyst/NTUSER.DAT", _userassist_value()),
+                # Not extracted from an NTUSER.DAT: BAM lives in SYSTEM.
+                RegistryValueEntry("Users/analyst/NTUSER.DAT", _bam_value()),
+            ),
+            prefetch_entries=(),
+        )
+        records, examined = evidence_from_context(context)
+        assert examined == {ArtifactType.USERASSIST}
+        assert len(records) == 1
+        record = records[0]
+        assert record.artifact_type is ArtifactType.USERASSIST
+        assert record.subject == "powershell.exe"
+        assert record.timestamp == BASE
+
+    def test_other_hive_examined_for_nothing(self):
+        records, examined = evidence_from_context(_context(hive_file="SOFTWARE"))
+        assert ArtifactType.REGISTRY not in examined
+        assert ArtifactType.USERASSIST not in examined
+        assert {r.artifact_type for r in records} == {ArtifactType.EVTX, ArtifactType.PREFETCH}
 
     def test_no_prefetch_loaded(self):
         _, examined = evidence_from_context(_context(prefetch=False))

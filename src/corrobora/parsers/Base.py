@@ -90,6 +90,7 @@ class ArtifactType(str, Enum):
     AMCACHE = "amcache"
     SRUM = "srum"
     SHELLBAGS = "shellbags"
+    USERASSIST = "userassist"
     EXTERNAL_CSV = "external_csv"
 
 

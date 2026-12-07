@@ -16,6 +16,8 @@ Sources
       parsed: Security.evtx
   Registry: examined -- 1 file(s) parsed, 0 failed
       parsed: SYSTEM
+  UserAssist: examined -- 1 file(s) parsed, 0 failed
+      parsed: Users/analyst/NTUSER.DAT
 
 ================================================
 
@@ -50,28 +52,37 @@ Location: BAM (S-1-5-21-1111111111-2222222222-3333333333-1001)
 Source: SYSTEM
 Value: \Device\HarddiskVolume3\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
 
+UserAssist
+Observed: Yes
+Timestamp: 2026-09-20 14:06:00 UTC (last run; offset from process start not yet measured)
+Run count: 5, focus count: 5
+Source: Users/analyst/NTUSER.DAT
+Value (ROT13-decoded): {1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe
+
 ------------------------------------------------
 
 Result: CORROBORATED
 
-3 independent artifact sources contain evidence consistent with powershell.exe execution within the configured correlation window.
+4 independent artifact sources contain evidence consistent with powershell.exe execution within the configured correlation window.
 Registry records the program's exit after these start times, consistent with the same run.
 Examiner review is recommended.
 
-All execution evidence for powershell.exe (5 Prefetch, 3 EVTX, 1 Registry)
+All execution evidence for powershell.exe (5 Prefetch, 3 EVTX, 1 UserAssist, 1 Registry)
 ------------------------------------------------
-   Time (UTC)               Source    Marks  Record             Detail
-   2026-09-18 14:00:00.030  Prefetch  start  run[4]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-   2026-09-19 14:00:00.030  Prefetch  start  run[3]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-   2026-09-20 14:00:00.000  EVTX      start  record[18201]      Security.evtx, Event ID 4688
-   2026-09-20 14:00:00.030  Prefetch  start  run[2]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-   2026-09-20 14:03:00.000  EVTX      start  record[18202]      Security.evtx, Event ID 4688
-   2026-09-20 14:03:00.030  Prefetch  start  run[1]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-*  2026-09-20 14:06:00.000  EVTX      start  record[18203]      Security.evtx, Event ID 4688
-*  2026-09-20 14:06:00.030  Prefetch  start  run[0]             POWERSHELL.EXE-1A2B3C4D.pf, run count 12
-*  2026-09-20 14:07:01.002  Registry  exit   BAM ControlSet001  SYSTEM
+   Time (UTC)               Source      Marks   Record                                  Detail
+   2026-09-18 14:00:00.030  Prefetch    start   run[4]                                  POWERSHELL.EXE-1A2B3C4D.pf, run count 12
+   2026-09-19 14:00:00.030  Prefetch    start   run[3]                                  POWERSHELL.EXE-1A2B3C4D.pf, run count 12
+   2026-09-20 14:00:00.000  EVTX        start   record[18201]                           Security.evtx, Event ID 4688
+   2026-09-20 14:00:00.030  Prefetch    start   run[2]                                  POWERSHELL.EXE-1A2B3C4D.pf, run count 12
+   2026-09-20 14:03:00.000  EVTX        start   record[18202]                           Security.evtx, Event ID 4688
+   2026-09-20 14:03:00.030  Prefetch    start   run[1]                                  POWERSHELL.EXE-1A2B3C4D.pf, run count 12
+*  2026-09-20 14:06:00.000  EVTX        start   record[18203]                           Security.evtx, Event ID 4688
+*  2026-09-20 14:06:00.000  UserAssist  start?  {CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}  Users/analyst/NTUSER.DAT, run count 5
+*  2026-09-20 14:06:00.030  Prefetch    start   run[0]                                  POWERSHELL.EXE-1A2B3C4D.pf, run count 12
+*  2026-09-20 14:07:01.002  Registry    exit    BAM ControlSet001                       SYSTEM
 ------------------------------------------------
 * = part of the agreeing group in the report above. Marks: start = process start, exit = process exit.
+start? = compared as a process start, but its offset from process start has not been measured.
 
 ================================================
 
@@ -105,12 +116,16 @@ Location: BAM (S-1-5-21-1111111111-2222222222-3333333333-1001)
 Source: SYSTEM
 Value: \Device\HarddiskVolume3\Windows\System32\whoami.exe
 
+UserAssist
+Observed: No
+
 ------------------------------------------------
 
 Result: PARTIALLY CORROBORATED
 
 Prefetch and EVTX contain consistent evidence.
 Registry evidence was identified, but the exit time it records does not follow the other sources' most recent start. This is expected if the program was still running when the evidence was collected.
+No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.
 This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required.
 
 All execution evidence for whoami.exe (2 Prefetch, 1 Registry, 1 EVTX)
@@ -151,22 +166,31 @@ Location: BAM (S-1-5-21-1111111111-2222222222-3333333333-1001)
 Source: SYSTEM
 Value: \Device\HarddiskVolume3\Windows\System32\notepad.exe
 
+UserAssist
+Observed: Yes
+Timestamp: 2026-09-20 13:15:00 UTC (last run; offset from process start not yet measured)
+Run count: 3, focus count: 3
+Source: Users/analyst/NTUSER.DAT
+Value (ROT13-decoded): {1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe
+
 ------------------------------------------------
 
 Result: PARTIALLY CORROBORATED
 
-Prefetch and Registry contain consistent evidence.
+Prefetch, Registry, and UserAssist contain consistent evidence.
 Registry records the program's exit after these start times, consistent with the same run.
 No corresponding EVTX evidence was identified.
 This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required.
 
-All execution evidence for notepad.exe (1 Prefetch, 1 Registry)
+All execution evidence for notepad.exe (1 UserAssist, 1 Prefetch, 1 Registry)
 ------------------------------------------------
-   Time (UTC)               Source    Marks  Record             Detail
-*  2026-09-20 13:15:00.030  Prefetch  start  run[0]             NOTEPAD.EXE-5E6F7081.pf, run count 7
-*  2026-09-20 13:27:00.002  Registry  exit   BAM ControlSet001  SYSTEM
+   Time (UTC)               Source      Marks   Record                                  Detail
+*  2026-09-20 13:15:00.000  UserAssist  start?  {CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}  Users/analyst/NTUSER.DAT, run count 3
+*  2026-09-20 13:15:00.030  Prefetch    start   run[0]                                  NOTEPAD.EXE-5E6F7081.pf, run count 7
+*  2026-09-20 13:27:00.002  Registry    exit    BAM ControlSet001                       SYSTEM
 ------------------------------------------------
 * = part of the agreeing group in the report above. Marks: start = process start, exit = process exit.
+start? = compared as a process start, but its offset from process start has not been measured.
 
 ================================================
 
@@ -195,12 +219,16 @@ Source: Security.evtx (record[18207])
 Registry
 Observed: No
 
+UserAssist
+Observed: No
+
 ------------------------------------------------
 
 Result: NEEDS REVIEW
 
 Evidence of ping.exe execution exists in Prefetch and EVTX, but no two sources are consistent with the same run within the configured correlation window.
 No corresponding Registry evidence was identified.
+No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.
 This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required.
 
 All execution evidence for ping.exe (1 EVTX, 1 Prefetch)

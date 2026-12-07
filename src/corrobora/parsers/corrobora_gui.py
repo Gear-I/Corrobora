@@ -144,7 +144,7 @@ _EXECUTION_STATUS_COLORS: dict[CorroborationStatus, str] = {
 }
 _EXECUTION_NOT_RUN_NOTE = (
     "Not run. Enter a correlation window (seconds) next to Process to check whether "
-    "Prefetch, Security 4688 / Sysmon 1, and Registry BAM agree on each program's "
+    "Prefetch, Security 4688 / Sysmon 1, Registry BAM, and UserAssist agree on each program's "
     "execution. There is no validated default window."
 )
 

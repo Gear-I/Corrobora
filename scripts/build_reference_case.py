@@ -1,10 +1,11 @@
 """Build Corrobora's synthetic reference case, deterministically.
 
-Writes a small Windows case (Prefetch files, a Security event log, and a
-SYSTEM registry hive) in the real binary formats, containing only made-up
-data, then zips it. Every byte is derived from the scenario below, so
-anyone running this script with the same Python major version gets the
-same zip, byte for byte, and can check it against the published SHA-256.
+Writes a small Windows case (Prefetch files, a Security event log, and
+SYSTEM and NTUSER.DAT registry hives) in the real binary formats,
+containing only made-up data, then zips it. Every byte is derived from
+the scenario below, so anyone running this script with the same Python
+major version gets the same zip, byte for byte, and can check it against
+the published SHA-256.
 
 Usage:
     python scripts/build_reference_case.py [OUTPUT_DIR]
@@ -19,8 +20,10 @@ The formats written:
 - **EVTX** version 3.1: one chunk; each record carries its own BinXML
   template with literal values (no substitutions). Header and chunk CRC32
   checksums are correct.
-- **Registry hive** (regf 1.5): only the keys Corrobora reads, ``Select``
-  and ``ControlSet001\\Services\\bam\\State\\UserSettings\\<SID>``.
+- **Registry hives** (regf 1.5): only the keys Corrobora reads. SYSTEM
+  holds ``Select`` and ``ControlSet001\\Services\\bam\\State\\UserSettings\\<SID>``;
+  NTUSER.DAT holds
+  ``Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist``.
 
 These are minimal, valid instances of each format, sufficient for the
 parsers Corrobora uses (libscca, python-evtx, python-registry). They are
@@ -32,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import binascii
+import codecs
 import hashlib
 import io
 import struct
@@ -594,6 +598,28 @@ def bam_value_data(exited: datetime) -> bytes:
     return struct.pack("<Q", filetime(exited)) + bytes(16)
 
 
+def rot13(text: str) -> str:
+    """ROT13, as UserAssist encodes its value names."""
+    return codecs.encode(text, "rot13")
+
+
+def userassist_value_data(
+    run_count: int, focus_count: int, focus_ms: int, last_run: datetime | None
+) -> bytes:
+    """UserAssist value data, Windows 7 and later layout (72 bytes).
+
+    Session ID, run count, focus count and focus time (ms); ten
+    floating-point usage values (-1.0); an index of -1; the last-run
+    FILETIME (zero for none); four trailing zero bytes.
+    """
+    stamp = filetime(last_run) if last_run is not None else 0
+    return (
+        struct.pack("<IIII", 0, run_count, focus_count, focus_ms)
+        + struct.pack("<10f", *([-1.0] * 10))
+        + struct.pack("<iQI", -1, stamp, 0)
+    )
+
+
 # ==========================================================================
 # The scenario
 # ==========================================================================
@@ -609,6 +635,17 @@ T0 = datetime(2026, 9, 20, 14, 0, 0, tzinfo=UTC)
 # process start, Prefetch about 30 ms later, BAM about 2 ms after exit.
 _PREFETCH_DELAY = timedelta(milliseconds=30)
 _BAM_DELAY = timedelta(milliseconds=2)
+# UserAssist has not been measured; its last-run time is assumed to be
+# the process start.
+_USERASSIST_DELAY = timedelta(0)
+# UserAssist value-name GUIDs (Windows 7 and later): the key for
+# executables, the key for shortcuts, and the System32 and Common Programs
+# known folders that stand in for a path prefix.
+_UA_EXECUTABLES = "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}"
+_UA_SHORTCUTS = "{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}"
+_FOLDER_SYSTEM32 = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}"
+_FOLDER_COMMON_PROGRAMS = "{0139D44E-6AFE-49F2-8690-3DAFCAE6FFB8}"
+_SYSTEM32 = "C:\\Windows\\System32"
 
 
 @dataclass(frozen=True)
@@ -622,6 +659,8 @@ class Program:  # pylint: disable=too-many-instance-attributes
     logged_starts: tuple[datetime, ...] = ()  # starts with a Security 4688 event
     bam_exit: datetime | None = None
     parent: str = r"C:\Windows\explorer.exe"
+    # UserAssist entry: (run count, last run); started through Explorer.
+    userassist: tuple[int, datetime] | None = None
     arguments: str = ""
 
     @property
@@ -651,6 +690,7 @@ PROGRAMS: tuple[Program, ...] = (
         _PS_RUNS,
         _PS_RUNS[-1] + timedelta(seconds=61) + _BAM_DELAY,
         arguments=" -NoProfile",
+        userassist=(5, _PS_RUNS[-1] + _USERASSIST_DELAY),
     ),
     Program(
         r"C:\Windows\System32\certutil.exe",
@@ -664,7 +704,13 @@ PROGRAMS: tuple[Program, ...] = (
     ),
     # No BAM entry for this user and program.
     Program(
-        r"C:\Windows\System32\cmd.exe", 0x3C4D5E6F, 41, (_at(8),), (_at(8),), arguments=" /c dir"
+        r"C:\Windows\System32\cmd.exe",
+        0x3C4D5E6F,
+        41,
+        (_at(8),),
+        (_at(8),),
+        arguments=" /c dir",
+        userassist=(9, _at(8) + _USERASSIST_DELAY),
     ),
     # BAM holds the exit of an earlier run: this run was still going at collection.
     Program(
@@ -684,6 +730,7 @@ PROGRAMS: tuple[Program, ...] = (
         (_at(-45),),
         (),
         _at(-45) + timedelta(minutes=12) + _BAM_DELAY,
+        userassist=(3, _at(-45) + _USERASSIST_DELAY),
     ),
     # The 4688 event is 45 s from the Prefetch run time: outside a 30 s window.
     Program(
@@ -694,8 +741,14 @@ PROGRAMS: tuple[Program, ...] = (
         (_at(11) - timedelta(seconds=45),),
         arguments=" 192.0.2.10",
     ),
-    # Prefetch only.
-    Program(r"C:\Windows\System32\mspaint.exe", 0x708192A3, 1, (_at(-120),)),
+    # Prefetch and UserAssist only.
+    Program(
+        r"C:\Windows\System32\mspaint.exe",
+        0x708192A3,
+        1,
+        (_at(-120),),
+        userassist=(1, _at(-120) + _USERASSIST_DELAY),
+    ),
     # Prefetch only, while auditing was on: no 4688 although one was expected.
     Program(
         r"C:\Windows\System32\net.exe", 0x8192A3B4, 1, (_at(5),), parent=_PS, arguments=" user"
@@ -810,6 +863,39 @@ def _system_hive() -> bytes:
     return build_hive(root, _at(15), "SYSTEM")
 
 
+def _userassist_name(image: str) -> str:
+    """The decoded UserAssist name: System32 paths use the known-folder GUID."""
+    if image.lower().startswith(_SYSTEM32.lower() + "\\"):
+        return _FOLDER_SYSTEM32 + image[len(_SYSTEM32) :]
+    return image
+
+
+def _ntuser_hive() -> bytes:
+    # Not an executable, so not extracted: session bookkeeping.
+    executables = [(rot13("UEME_CTLSESSION"), REG_BINARY, bytes(16))]
+    for program in PROGRAMS:
+        if program.userassist is not None:
+            runs, last_run = program.userassist
+            data = userassist_value_data(runs, runs, 60_000 * runs, last_run)
+            executables.append((rot13(_userassist_name(program.image)), REG_BINARY, data))
+    # Recorded with a run count but no last-run time: no other source has it.
+    winver = rot13(_FOLDER_SYSTEM32 + "\\winver.exe")
+    executables.append((winver, REG_BINARY, userassist_value_data(1, 0, 0, None)))
+    # A shortcut, not an executable, so not extracted.
+    paint = rot13(_FOLDER_COMMON_PROGRAMS + "\\Accessories\\Paint.lnk")
+    paint_data = userassist_value_data(1, 1, 30_000, _at(-120) + _USERASSIST_DELAY)
+    guids = ((_UA_EXECUTABLES, executables), (_UA_SHORTCUTS, [(paint, REG_BINARY, paint_data)]))
+    version = [("Version", REG_DWORD, _dword(5))]
+    key = RegistryKey(
+        "UserAssist",
+        [],
+        [RegistryKey(guid, version, [RegistryKey("Count", values, [])]) for guid, values in guids],
+    )
+    for name in reversed(("Software", "Microsoft", "Windows", "CurrentVersion", "Explorer")):
+        key = RegistryKey(name, [], [key])
+    return build_hive(RegistryKey("ROOT", [], [key]), _at(15), r"\??\C:\Users\analyst\ntuser.dat")
+
+
 def _iso(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
@@ -829,8 +915,9 @@ Corrobora repository. The computer (DEMO-WS01), account (analyst), SID,
 programs, and times are fictional. No real system's data is included.
 
 The files are minimal but valid instances of the real formats: Prefetch
-version 26, EVTX 3.1 (Security, Event IDs 4688 and 4719), and a SYSTEM
-registry hive containing only the Select and BAM keys.
+version 26, EVTX 3.1 (Security, Event IDs 4688 and 4719), a SYSTEM
+registry hive containing only the Select and BAM keys, and the user's
+NTUSER.DAT containing only the UserAssist keys.
 
 Process-creation auditing is turned on (Event ID 4719) at 13:59 UTC and
 off again at 14:12 UTC. net.exe ran while it was on but has no 4688
@@ -847,6 +934,7 @@ def case_files() -> dict[str, bytes]:
     files = dict(_prefetch_files())
     files["Security.evtx"] = _security_log()
     files["SYSTEM"] = _system_hive()
+    files["Users/analyst/NTUSER.DAT"] = _ntuser_hive()
     files["runs.csv"] = _runs_csv()
     files["README.txt"] = _README.encode("utf-8")
     return files

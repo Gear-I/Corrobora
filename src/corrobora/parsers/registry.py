@@ -92,6 +92,15 @@ class RegistryFileError(RegistryParsingError, ArtifactFileError):
     """
 
 
+class RegistryKeyNotFoundError(RegistryFileError):
+    """Raised when the hive opens but a requested ``root_path`` is not in it.
+
+    A subclass of :class:`RegistryFileError`, so existing callers are
+    unaffected; callers that treat an absent key as "no data" rather
+    than as a damaged hive can catch it on its own.
+    """
+
+
 class KeyExtractionError(RegistryParsingError):
     """Raised when a single registry key cannot be converted to a RegistryKey.
 
@@ -356,8 +365,9 @@ class RegistryHiveParser(BaseArtifactParser):
         Raises:
             RegistryFileError: If the file does not exist, cannot be
                 opened, or its structure is too damaged to read a
-                root/starting key (or the requested ``root_path``
-                does not exist in the hive).
+                root/starting key.
+            RegistryKeyNotFoundError: If the hive opens but the
+                requested ``root_path`` does not exist in it.
         """
         self._validate_file_path()
         self.parse_failures = []
@@ -503,7 +513,7 @@ class RegistryHiveParser(BaseArtifactParser):
         try:
             return root_key.find_key(root_path)
         except RegistryKeyNotFoundException as exc:
-            raise RegistryFileError(
+            raise RegistryKeyNotFoundError(
                 f"Root path '{root_path}' not found in hive '{self.file_path}'"
             ) from exc
 

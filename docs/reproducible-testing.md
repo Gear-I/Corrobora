@@ -34,26 +34,34 @@ Corrobora's parsers read:
 | `*.pf` (9 files) | Prefetch version 26 (Windows 8.1 layout), uncompressed |
 | `Security.evtx` | EVTX 3.1, Security log, Event IDs 4688 and 4719, with valid checksums |
 | `SYSTEM` | Registry hive (regf 1.5) with the `Select` and BAM keys |
+| `Users/analyst/NTUSER.DAT` | Registry hive (regf 1.5) with the UserAssist keys |
 | `runs.csv` | Ground-truth start and exit times of the `powershell.exe` runs |
 
 The timings follow what was measured on a real system (see
 `TimestampSemantics` in `src/corrobora/models/evidence.py`): 4688 at
 process start, Prefetch about 30 ms later, BAM about 2 ms after exit.
+UserAssist has not been measured; its last-run time is set to the
+process start.
 
 Each program is set up to exercise a different outcome at a 30-second
 window:
 
 | Program | Evidence | Result |
 |---|---|---|
-| `powershell.exe` | Prefetch, 4688, and BAM for the last of three runs | Corroborated |
-| `certutil.exe` | Prefetch, 4688, BAM | Corroborated |
-| `cmd.exe` | Prefetch, 4688; no BAM entry | Partially Corroborated |
+| `powershell.exe` | Prefetch, 4688, BAM, and UserAssist for the last of three runs | Corroborated |
+| `certutil.exe` | Prefetch, 4688, BAM; started by PowerShell, so no UserAssist entry | Partially Corroborated |
+| `cmd.exe` | Prefetch, 4688, UserAssist; no BAM entry | Partially Corroborated |
 | `whoami.exe` | Prefetch, 4688; BAM holds an earlier run's exit (still running at collection) | Partially Corroborated |
-| `notepad.exe` | Prefetch, BAM; ran before auditing was turned on | Partially Corroborated |
+| `notepad.exe` | Prefetch, BAM, UserAssist; ran before auditing was turned on | Partially Corroborated |
 | `ping.exe` | Prefetch, and a 4688 event 45 s away | Needs Review |
-| `mspaint.exe` | Prefetch only | Needs Review |
+| `mspaint.exe` | Prefetch, UserAssist | Partially Corroborated |
 | `net.exe` | Prefetch only; ran while auditing was on | Needs Review |
 | `tasklist.exe` | Prefetch, BAM; ran after auditing was turned off | Partially Corroborated |
+| `winver.exe` | UserAssist only, with a run count but no last-run time | Needs Review |
+
+`NTUSER.DAT` also holds a UserAssist shortcut (`.lnk`) entry and the
+`UEME_CTLSESSION` value, neither of which names an executable, so
+neither is extracted.
 
 Process-creation auditing is turned on by a Security Event ID 4719
 (Process Creation, Success added) at 13:59 UTC and off by another

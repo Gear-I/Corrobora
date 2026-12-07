@@ -9,6 +9,7 @@ without needing real artifact files.
 
 from __future__ import annotations
 
+import codecs
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,13 @@ from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts
 from corrobora.parsers.evtx import EventRecord
 from corrobora.parsers.prefetch import PrefetchRecord
-from corrobora.parsers.registry import RegistryFileError, RegistryValue
+from corrobora.extractors.userassist import USERASSIST_KEY_PATH
+from corrobora.parsers.registry import (
+    ParseFailure,
+    RegistryFileError,
+    RegistryKeyNotFoundError,
+    RegistryValue,
+)
 
 BASE = datetime(2026, 9, 27, 14, 31, 42, tzinfo=UTC)
 _PS_PATH = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -107,16 +114,43 @@ class FakeEvtxParser:
         return [_event()]
 
 
+def _userassist_bytes() -> bytes:
+    delta = BASE + timedelta(seconds=1) - datetime(1601, 1, 1, tzinfo=UTC)
+    ticks = (delta.days * 86_400 + delta.seconds) * 10_000_000
+    data = bytearray(72)
+    data[4:8] = (2).to_bytes(4, "little")
+    data[60:68] = ticks.to_bytes(8, "little")
+    return bytes(data)
+
+
 class FakeRegistryParser:
-    """A SYSTEM hive with Select -> ControlSet001, BAM only (no DAM)."""
+    """A SYSTEM hive with Select -> ControlSet001, BAM only (no DAM).
+
+    An NTUSER.DAT has a UserAssist entry for powershell.exe unless its
+    name contains 'EMPTY'; one whose name contains 'CORRUPT' can't be read;
+    in one whose name contains 'PARTIAL', two values can't be read.
+    """
 
     roots: list[str] = []
 
     def __init__(self, path):
         self.path = str(path)
+        self.parse_failures: list[ParseFailure] = []
 
     def parse(self, root_path=None):
         FakeRegistryParser.roots.append(root_path)
+        self.parse_failures = []
+        if "PARTIAL" in self.path:
+            self.parse_failures = [
+                ParseFailure(path=f"{root_path}/x", reason="bad cell"),
+                ParseFailure(path=f"{root_path}/y", reason="bad cell"),
+            ]
+        if "CORRUPT" in self.path:
+            raise RegistryFileError("not a hive")
+        if root_path == USERASSIST_KEY_PATH and "EMPTY" not in self.path:
+            key = f"ROOT\\{USERASSIST_KEY_PATH}\\{{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}}\\Count"
+            name = codecs.encode(_PS_PATH, "rot13")
+            return [], [_reg_value(key, name, 3, _userassist_bytes())]
         if root_path == "Select":
             return [], [
                 _reg_value(r"ROOT\Select", "Current", 4, 1),
@@ -128,7 +162,7 @@ class FakeRegistryParser:
             key = rf"ROOT\ControlSet001\Services\bam\State\UserSettings\{_SID}"
             name = r"\Device\HarddiskVolume3" + _PS_PATH[2:]
             return [], [_reg_value(key, name, 3, _bam_bytes())]
-        raise RegistryFileError(f"key not found: {root_path}")
+        raise RegistryKeyNotFoundError(f"key not found: {root_path}")
 
 
 @pytest.fixture(autouse=True)
@@ -171,10 +205,50 @@ class TestCollectEvidence:
         cli.collect_evidence(_artifacts(evtx=evtx), all_evtx=True)
         assert FakeEvtxParser.parsed == evtx
 
-    def test_only_system_hives_examined(self):
+    def test_only_system_and_ntuser_hives_examined(self):
         result = cli.collect_evidence(_artifacts(registry=["SOFTWARE", "NTUSER.DAT"]))
         assert ArtifactType.REGISTRY not in result.examined
-        assert result.sources[ArtifactType.REGISTRY].skipped == ["SOFTWARE", "NTUSER.DAT"]
+        assert result.sources[ArtifactType.REGISTRY].skipped == ["SOFTWARE"]
+        assert result.sources[ArtifactType.USERASSIST].parsed == ["NTUSER.DAT"]
+        assert result.examined == {ArtifactType.USERASSIST}
+
+    def test_ntuser_hive_walks_only_userassist(self):
+        result = cli.collect_evidence(_artifacts(registry=["NTUSER.DAT"]))
+        assert FakeRegistryParser.roots == [USERASSIST_KEY_PATH]
+        [record] = result.records
+        assert record.artifact_type is ArtifactType.USERASSIST
+        assert record.subject == "powershell.exe"
+        assert record.timestamp == BASE + timedelta(seconds=1)
+
+    def test_ntuser_hive_without_userassist_is_examined(self):
+        result = cli.collect_evidence(_artifacts(registry=["EMPTY/NTUSER.DAT"]))
+        info = result.sources[ArtifactType.USERASSIST]
+        assert info.parsed == ["EMPTY/NTUSER.DAT"]
+        assert not info.failed
+        assert not result.records
+
+    def test_partly_unreadable_hive_is_reported(self):
+        result = cli.collect_evidence(_artifacts(registry=["PARTIAL/NTUSER.DAT"]))
+        info = result.sources[ArtifactType.USERASSIST]
+        assert info.parsed == ["PARTIAL/NTUSER.DAT"]
+        [(path, reason)] = info.incomplete
+        assert path == "PARTIAL/NTUSER.DAT"
+        assert reason.startswith("2 key(s) or value(s) could not be read")
+        text = cli.render_collection_summary("case", timedelta(seconds=30), result, 0)
+        assert "      incomplete: PARTIAL/NTUSER.DAT (2 key(s)" in text
+
+    def test_partly_unreadable_system_hive_is_reported(self):
+        result = cli.collect_evidence(_artifacts(registry=["PARTIAL/SYSTEM"]))
+        [(path, reason)] = result.sources[ArtifactType.REGISTRY].incomplete
+        assert path == "PARTIAL/SYSTEM"
+        # Select and the BAM subtree each had two unreadable items.
+        assert reason.startswith("4 key(s) or value(s) could not be read")
+
+    def test_unreadable_ntuser_hive_is_a_failure(self):
+        result = cli.collect_evidence(_artifacts(registry=["CORRUPT/NTUSER.DAT"]))
+        info = result.sources[ArtifactType.USERASSIST]
+        assert info.failed == [("CORRUPT/NTUSER.DAT", "not a hive")]
+        assert ArtifactType.USERASSIST not in result.examined
 
     def test_system_hive_walks_only_selected_bam_and_dam(self):
         cli.collect_evidence(_artifacts(registry=["SYSTEM"]))
@@ -250,10 +324,36 @@ class TestMain:
         cli._main([str(case), "--window", "300", "--subject", "powershell.exe"])  # pylint: disable=protected-access
         out = capsys.readouterr().out
         assert "Registry: NOT examined" in out
-        assert "non-SYSTEM hive(s) not examined" in out
+        assert "1 other hive(s) not examined (no BAM/DAM or UserAssist)" in out
+        assert "UserAssist: NOT examined" in out
         # Registry was not examined, so it is not expected: Prefetch and
         # EVTX alone fully corroborate.
         assert "Result: CORROBORATED" in out
+
+    def test_subject_report_with_userassist(self, tmp_path, capsys):
+        case = _case(
+            tmp_path, ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM", "NTUSER.DAT"]
+        )
+        cli._main([str(case), "--window", "300", "--subject", "powershell.exe"])  # pylint: disable=protected-access
+        out = capsys.readouterr().out
+        assert "UserAssist: examined -- 1 file(s) parsed, 0 failed" in out
+        assert (
+            "Timestamp: 2026-09-27 14:31:43 UTC "
+            "(last run; offset from process start not yet measured)" in out
+        )
+        assert "Run count: 2, focus count: 0" in out
+        assert r"Value (ROT13-decoded): C:\Windows\System32" in out
+        assert "4 independent artifact sources" in out
+        assert "Result: CORROBORATED" in out
+
+    def test_missing_userassist_is_explained(self, tmp_path, capsys):
+        (tmp_path / "EMPTY").mkdir()
+        case = _case(tmp_path, ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM"])
+        (case / "EMPTY" / "NTUSER.DAT").write_bytes(b"")
+        cli._main([str(case), "--window", "300", "--subject", "powershell.exe"])  # pylint: disable=protected-access
+        out = capsys.readouterr().out
+        assert "Result: PARTIALLY CORROBORATED" in out
+        assert "UserAssist records only programs started through the Windows shell" in out
 
     def test_list_evidence(self, tmp_path, capsys):
         case = _case(tmp_path, ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM"])

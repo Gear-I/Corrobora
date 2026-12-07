@@ -11,11 +11,19 @@ Shape (``format_version`` 1)::
       "case": "...",
       "window_seconds": 30,
       "window_note": "configured; not a validated forensic threshold",
-      "sources": [ {source, label, examined, parsed, failed, skipped_count} ],
+      "sources": [ {source, label, examined, parsed, failed, skipped_count,
+                    incomplete} ],
       "mft_files_found": 0,
       "findings": [ {subject, status, status_label, sources, explanation} ],
       "subjects_without_evidence": ["cmd.exe"]
     }
+
+A ``source`` is an ``ArtifactType`` value: ``prefetch``, ``evtx``,
+``registry`` (BAM/DAM) or ``userassist`` (added after 0.5.0). A consumer
+should accept values it doesn't know, since new evidence sources are
+added without a new ``format_version``. ``incomplete`` lists parsed files
+that had parts (e.g. registry keys or values) that could not be read, so
+evidence in them may be missing; these files are also in ``parsed``.
 
 Each finding's ``sources`` entry has ``observed``, ``in_window``, every
 ``evidence`` record for the subject from that source (in input order),
@@ -99,6 +107,9 @@ def build_json_document(  # pylint: disable=too-many-arguments
                 "parsed": list(info.parsed),
                 "failed": [{"path": path, "reason": reason} for path, reason in info.failed],
                 "skipped_count": len(info.skipped),
+                "incomplete": [
+                    {"path": path, "reason": reason} for path, reason in info.incomplete
+                ],
             }
             for source, info in collection.sources.items()
         ],

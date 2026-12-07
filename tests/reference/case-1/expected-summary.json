@@ -20,7 +20,8 @@
         "WHOAMI.EXE-4D5E6F70.pf"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     },
     {
       "source": "evtx",
@@ -30,7 +31,8 @@
         "Security.evtx"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     },
     {
       "source": "registry",
@@ -40,15 +42,27 @@
         "SYSTEM"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
+    },
+    {
+      "source": "userassist",
+      "label": "UserAssist",
+      "examined": true,
+      "parsed": [
+        "Users/analyst/NTUSER.DAT"
+      ],
+      "failed": [],
+      "skipped_count": 0,
+      "incomplete": []
     }
   ],
   "mft_files_found": 0,
   "findings": [
     {
       "subject": "certutil.exe",
-      "status": "corroborated",
-      "status_label": "CORROBORATED",
+      "status": "partially_corroborated",
+      "status_label": "PARTIALLY CORROBORATED",
       "sources": [
         {
           "source": "prefetch",
@@ -154,12 +168,21 @@
               }
             }
           ]
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
         }
       ],
       "explanation": [
-        "3 independent artifact sources contain evidence consistent with certutil.exe execution within the configured correlation window.",
+        "Prefetch, EVTX, and Registry contain consistent evidence.",
         "Registry records the program's exit after these start times, consistent with the same run.",
-        "Examiner review is recommended."
+        "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
     {
@@ -255,24 +278,51 @@
           "in_window": false,
           "representative_index": null,
           "evidence": []
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cmd.exe",
+              "timestamp": "2026-09-20T14:08:00+00:00",
+              "timestamp_semantics": "userassist_last_run",
+              "anchor": "process_start",
+              "source_path": "Users/analyst/NTUSER.DAT",
+              "record_ref": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count\\{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\pzq.rkr",
+              "metadata": {
+                "guid": "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}",
+                "encoded_name": "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\pzq.rkr",
+                "key_path": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count",
+                "data_format": "windows7+",
+                "run_count": 9,
+                "focus_count": 9,
+                "focus_time_ms": 540000,
+                "raw_data": "000000000900000009000000603d0800000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bfffffffff006093710949dd0100000000"
+              }
+            }
+          ]
         }
       ],
       "explanation": [
-        "Prefetch and EVTX contain consistent evidence.",
+        "Prefetch, EVTX, and UserAssist contain consistent evidence.",
         "No corresponding Registry evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
     {
       "subject": "mspaint.exe",
-      "status": "needs_review",
-      "status_label": "NEEDS REVIEW",
+      "status": "partially_corroborated",
+      "status_label": "PARTIALLY CORROBORATED",
       "sources": [
         {
           "source": "prefetch",
           "label": "Prefetch",
           "observed": true,
-          "in_window": false,
+          "in_window": true,
           "representative_index": 0,
           "evidence": [
             {
@@ -316,10 +366,37 @@
           "in_window": false,
           "representative_index": null,
           "evidence": []
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\mspaint.exe",
+              "timestamp": "2026-09-20T12:00:00+00:00",
+              "timestamp_semantics": "userassist_last_run",
+              "anchor": "process_start",
+              "source_path": "Users/analyst/NTUSER.DAT",
+              "record_ref": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count\\{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\zfcnvag.rkr",
+              "metadata": {
+                "guid": "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}",
+                "encoded_name": "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\zfcnvag.rkr",
+                "key_path": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count",
+                "data_format": "windows7+",
+                "run_count": 1,
+                "focus_count": 1,
+                "focus_time_ms": 60000,
+                "raw_data": "00000000010000000100000060ea0000000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bfffffffff0060f08ff748dd0100000000"
+              }
+            }
+          ]
         }
       ],
       "explanation": [
-        "Only Prefetch contains evidence of mspaint.exe execution. No other examined source corroborates it.",
+        "Prefetch and UserAssist contain consistent evidence.",
         "No corresponding EVTX evidence was identified.",
         "No corresponding Registry evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -378,12 +455,21 @@
           "in_window": false,
           "representative_index": null,
           "evidence": []
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
         }
       ],
       "explanation": [
         "Only Prefetch contains evidence of net.exe execution. No other examined source corroborates it.",
         "No corresponding EVTX evidence was identified.",
         "No corresponding Registry evidence was identified.",
+        "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
@@ -456,10 +542,37 @@
               }
             }
           ]
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe",
+              "timestamp": "2026-09-20T13:15:00+00:00",
+              "timestamp_semantics": "userassist_last_run",
+              "anchor": "process_start",
+              "source_path": "Users/analyst/NTUSER.DAT",
+              "record_ref": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count\\{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\abgrcnq.rkr",
+              "metadata": {
+                "guid": "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}",
+                "encoded_name": "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\abgrcnq.rkr",
+                "key_path": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count",
+                "data_format": "windows7+",
+                "run_count": 3,
+                "focus_count": 3,
+                "focus_time_ms": 180000,
+                "raw_data": "00000000030000000300000020bf0200000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bfffffffff00e2250a0249dd0100000000"
+              }
+            }
+          ]
         }
       ],
       "explanation": [
-        "Prefetch and Registry contain consistent evidence.",
+        "Prefetch, Registry, and UserAssist contain consistent evidence.",
         "Registry records the program's exit after these start times, consistent with the same run.",
         "No corresponding EVTX evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -558,11 +671,20 @@
           "in_window": false,
           "representative_index": null,
           "evidence": []
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
         }
       ],
       "explanation": [
         "Evidence of ping.exe execution exists in Prefetch and EVTX, but no two sources are consistent with the same run within the configured correlation window.",
         "No corresponding Registry evidence was identified.",
+        "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
@@ -849,10 +971,37 @@
               }
             }
           ]
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": true,
+          "in_window": true,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe",
+              "timestamp": "2026-09-20T14:06:00+00:00",
+              "timestamp_semantics": "userassist_last_run",
+              "anchor": "process_start",
+              "source_path": "Users/analyst/NTUSER.DAT",
+              "record_ref": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count\\{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\JvaqbjfCbjreFuryy\\i1.0\\cbjrefuryy.rkr",
+              "metadata": {
+                "guid": "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}",
+                "encoded_name": "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\JvaqbjfCbjreFuryy\\i1.0\\cbjrefuryy.rkr",
+                "key_path": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count",
+                "data_format": "windows7+",
+                "run_count": 5,
+                "focus_count": 5,
+                "focus_time_ms": 300000,
+                "raw_data": "000000000500000005000000e0930400000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bfffffffff00d40c2a0949dd0100000000"
+              }
+            }
+          ]
         }
       ],
       "explanation": [
-        "3 independent artifact sources contain evidence consistent with powershell.exe execution within the configured correlation window.",
+        "4 independent artifact sources contain evidence consistent with powershell.exe execution within the configured correlation window.",
         "Registry records the program's exit after these start times, consistent with the same run.",
         "Examiner review is recommended."
       ]
@@ -926,12 +1075,21 @@
               }
             }
           ]
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
         }
       ],
       "explanation": [
         "Prefetch and Registry contain consistent evidence.",
         "Registry records the program's exit after these start times, consistent with the same run.",
         "No corresponding EVTX evidence was identified.",
+        "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
@@ -1068,11 +1226,85 @@
               }
             }
           ]
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
         }
       ],
       "explanation": [
         "Prefetch and EVTX contain consistent evidence.",
         "Registry evidence was identified, but the exit time it records does not follow the other sources' most recent start. This is expected if the program was still running when the evidence was collected.",
+        "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
+        "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
+      ]
+    },
+    {
+      "subject": "winver.exe",
+      "status": "needs_review",
+      "status_label": "NEEDS REVIEW",
+      "sources": [
+        {
+          "source": "prefetch",
+          "label": "Prefetch",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        },
+        {
+          "source": "evtx",
+          "label": "EVTX",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        },
+        {
+          "source": "registry",
+          "label": "Registry",
+          "observed": false,
+          "in_window": false,
+          "representative_index": null,
+          "evidence": []
+        },
+        {
+          "source": "userassist",
+          "label": "UserAssist",
+          "observed": true,
+          "in_window": false,
+          "representative_index": 0,
+          "evidence": [
+            {
+              "subject_raw": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\winver.exe",
+              "timestamp": null,
+              "timestamp_semantics": "userassist_last_run",
+              "anchor": "process_start",
+              "source_path": "Users/analyst/NTUSER.DAT",
+              "record_ref": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count\\{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\jvaire.rkr",
+              "metadata": {
+                "guid": "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}",
+                "encoded_name": "{1NP14R77-02R7-4R5Q-O744-2RO1NR5198O7}\\jvaire.rkr",
+                "key_path": "ROOT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count",
+                "data_format": "windows7+",
+                "run_count": 1,
+                "focus_count": 0,
+                "focus_time_ms": 0,
+                "raw_data": "00000000010000000000000000000000000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bf000080bfffffffff000000000000000000000000"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": [
+        "Only UserAssist contains evidence of winver.exe execution. No other examined source corroborates it.",
+        "No corresponding Prefetch evidence was identified.",
+        "No corresponding EVTX evidence was identified.",
+        "No corresponding Registry evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     }

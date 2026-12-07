@@ -17,10 +17,19 @@ from corrobora.correlation.program_execution import (
     ProgramExecutionFinding,
     SourceObservation,
 )
-from corrobora.models.evidence import EvidenceRecord, EvidenceType, TimestampAnchor
+from corrobora.models.evidence import (
+    EvidenceRecord,
+    EvidenceType,
+    TimestampAnchor,
+    TimestampSemantics,
+)
 from corrobora.parsers.Base import ArtifactType
 
 _RULE = "-" * 48
+
+# Timestamps whose offset from process start has not been measured (see
+# TimestampSemantics), so the report says so next to the time.
+_UNMEASURED = frozenset({TimestampSemantics.USERASSIST_LAST_RUN})
 
 STATUS_LABELS = {
     CorroborationStatus.CORROBORATED: "CORROBORATED",
@@ -72,6 +81,8 @@ def _source_lines(source: SourceObservation, status: CorroborationStatus) -> lis
         is_exit = record.timestamp_semantics.anchor is TimestampAnchor.PROCESS_END
         if is_exit:
             stamp += " (process exit)"
+        if record.timestamp_semantics in _UNMEASURED:
+            stamp += " (last run; offset from process start not yet measured)"
         if not source.in_window and status is not CorroborationStatus.NEEDS_REVIEW:
             stamp += (
                 " (does not follow the agreeing start times)"
@@ -85,6 +96,11 @@ def _source_lines(source: SourceObservation, status: CorroborationStatus) -> lis
         # read inline; the key is summarized in the Location line above.
         lines.append(f"Source: {record.source_path}")
         lines.append(f"Value: {record.subject_raw}")
+    elif record.artifact_type is ArtifactType.USERASSIST:
+        # The value name is ROT13-encoded in the hive; record_ref keeps it
+        # as stored, the decoded form is shown here.
+        lines.append(f"Source: {record.source_path}")
+        lines.append(f"Value (ROT13-decoded): {record.subject_raw}")
     else:
         lines.append(f"Source: {record.source_path} ({record.record_ref})")
     if len(source.evidence) > 1:
@@ -100,6 +116,12 @@ def _detail_lines(record: EvidenceRecord) -> list[str]:
         return [f"Run count: {metadata['run_count']}"]
     if record.artifact_type is ArtifactType.REGISTRY and metadata.get("moderator"):
         return [f"Location: {str(metadata['moderator']).upper()} ({metadata.get('user_sid')})"]
+    if record.artifact_type is ArtifactType.USERASSIST:
+        if metadata.get("run_count") is not None:
+            return [
+                f"Run count: {metadata['run_count']}, focus count: {metadata.get('focus_count')}"
+            ]
+        return [f"Data format: {metadata.get('data_format')}"]
     return []
 
 
@@ -161,11 +183,7 @@ def render_evidence_list(
                 "*" if id(record) in agreeing else "",
                 _format_time_ms(record),
                 SOURCE_LABELS.get(record.artifact_type, record.artifact_type.value),
-                (
-                    _ANCHOR_LABELS[record.timestamp_semantics.anchor]
-                    if record.timestamp is not None
-                    else "-"
-                ),
+                _mark(record),
                 _short_ref(record),
                 _list_detail(record),
             )
@@ -183,7 +201,22 @@ def render_evidence_list(
         "* = part of the agreeing group in the report above. "
         "Marks: start = process start, exit = process exit.",
     ]
+    if any(r.timestamp is not None and r.timestamp_semantics in _UNMEASURED for r in relevant):
+        lines.append(
+            "start? = compared as a process start, but its offset from process start "
+            "has not been measured."
+        )
     return "\n".join(lines) + "\n"
+
+
+def _mark(record: EvidenceRecord) -> str:
+    """The Marks cell: which point in a run the time marks, if measured."""
+    if record.timestamp is None:
+        return "-"
+    label = _ANCHOR_LABELS[record.timestamp_semantics.anchor]
+    if record.timestamp_semantics in _UNMEASURED:
+        label += "?"
+    return label
 
 
 def _format_time_ms(record: EvidenceRecord) -> str:
@@ -199,14 +232,24 @@ def _short_ref(record: EvidenceRecord) -> str:
         # control set identify the entry within the hive.
         moderator = str(record.metadata.get("moderator", "")).upper()
         return f"{moderator} {record.metadata.get('control_set') or ''}".strip()
+    if record.artifact_type is ArtifactType.USERASSIST:
+        # The full key path is too long for a table; the GUID names the
+        # UserAssist key the entry is under.
+        return str(record.metadata.get("guid", ""))
     return record.record_ref
 
 
 def _list_detail(record: EvidenceRecord) -> str:
     name = Path(record.source_path).name
+    if record.artifact_type is ArtifactType.USERASSIST:
+        # Every user's hive is named NTUSER.DAT: the path says whose it is.
+        name = record.source_path
     metadata = record.metadata
     if record.artifact_type is ArtifactType.EVTX and metadata.get("event_id") is not None:
         return f"{name}, Event ID {metadata['event_id']}"
-    if record.artifact_type is ArtifactType.PREFETCH and metadata.get("run_count") is not None:
+    if (
+        record.artifact_type in (ArtifactType.PREFETCH, ArtifactType.USERASSIST)
+        and metadata.get("run_count") is not None
+    ):
         return f"{name}, run count {metadata['run_count']}"
     return name
