@@ -368,6 +368,8 @@ Known limitations of the evidence itself:
   other source in agreement is often *Partially Corroborated* when
   `NTUSER.DAT` is examined; the report says why. Only the Windows 7 and
   later value format is decoded; other formats are listed with no time.
+  Only `.exe`, `.com` and `.scr` entries are used: shortcuts and
+  documents don't name the program that ran.
 - By default `Corrobora-corroborate` reads only Security and Sysmon
   logs; use `--all-evtx` to parse every `.evtx` file.
 

@@ -17,9 +17,10 @@ read, and entries are kept or skipped by name rather than by GUID.
 Value names are ROT13-encoded. Decoded, an executable entry is a path,
 often starting with a known-folder GUID instead of a drive (e.g.
 ``{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cmd.exe``, where that GUID is
-System32). Only names ending in ``.exe`` are kept: shortcuts (``.lnk``),
-packaged-app IDs, and bookkeeping values such as ``UEME_CTLSESSION`` do
-not name an executable that other artifacts would record.
+System32). Only names ending in ``.exe``, ``.com`` or ``.scr`` are kept:
+shortcuts (``.lnk``), documents, packaged-app IDs, and bookkeeping values
+such as ``UEME_CTLSESSION`` do not name an executable that other
+artifacts would record.
 
 Value data on Windows 7 and later is 72 bytes:
 
@@ -66,6 +67,8 @@ _REG_BINARY = 3
 _WIN7_DATA_SIZE = 72
 _WIN7_FORMAT = "windows7+"
 _FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
+# Executable file types Prefetch also records under their own name.
+_EXECUTABLE_SUFFIXES = (".exe", ".com", ".scr")
 _PARENT_SEGMENTS = ("software", "microsoft", "windows", "currentversion", "explorer", "userassist")
 
 
@@ -81,7 +84,7 @@ def extract_userassist_evidence(value: RegistryValue, source_path: str) -> list[
         A single-element list for a UserAssist executable entry;
         otherwise an empty list (a value outside a UserAssist ``Count``
         key, a non-binary value, or a decoded name that is not an
-        ``.exe``). A last-run FILETIME of zero, or data in a format other
+        ``.exe``, ``.com`` or ``.scr``). A last-run FILETIME of zero, or data in a format other
         than the 72-byte one, yields a record with ``timestamp=None``.
     """
     guid = _parse_userassist_location(value.key_path)
@@ -89,7 +92,7 @@ def extract_userassist_evidence(value: RegistryValue, source_path: str) -> list[
         return []
     decoded = codecs.decode(value.name, "rot13")
     subject = normalize_executable_name(decoded)
-    if not subject.endswith(".exe"):
+    if not subject.endswith(_EXECUTABLE_SUFFIXES):
         return []
 
     data = value.raw_data_bytes

@@ -55,8 +55,11 @@ Then close the program.
 ## 4. Run it once from a command line
 
 ```powershell
-Start-Process C:\Windows\System32\charmap.exe
+cmd /c C:\Windows\System32\charmap.exe
 ```
+
+(Not `Start-Process`, which launches through the shell and so may not be
+a fair test.)
 
 Record the start time, close it, and save the hive again to a second
 folder (`C:\ufade-test\userassist-cmd\Users\me\NTUSER.DAT`).

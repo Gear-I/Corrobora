@@ -230,6 +230,9 @@ def _short_ref(record: EvidenceRecord) -> str:
 
 def _list_detail(record: EvidenceRecord) -> str:
     name = Path(record.source_path).name
+    if record.artifact_type is ArtifactType.USERASSIST:
+        # Every user's hive is named NTUSER.DAT: the path says whose it is.
+        name = record.source_path
     metadata = record.metadata
     if record.artifact_type is ArtifactType.EVTX and metadata.get("event_id") is not None:
         return f"{name}, Event ID {metadata['event_id']}"

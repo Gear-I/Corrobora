@@ -20,7 +20,8 @@
         "WHOAMI.EXE-4D5E6F70.pf"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     },
     {
       "source": "evtx",
@@ -30,7 +31,8 @@
         "Security.evtx"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     },
     {
       "source": "registry",
@@ -40,7 +42,8 @@
         "SYSTEM"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     },
     {
       "source": "userassist",
@@ -50,7 +53,8 @@
         "Users/analyst/NTUSER.DAT"
       ],
       "failed": [],
-      "skipped_count": 0
+      "skipped_count": 0,
+      "incomplete": []
     }
   ],
   "mft_files_found": 0,

@@ -26,7 +26,12 @@ from corrobora.parsers.case_ingest import DiscoveredArtifacts
 from corrobora.parsers.evtx import EventRecord
 from corrobora.parsers.prefetch import PrefetchRecord
 from corrobora.extractors.userassist import USERASSIST_KEY_PATH
-from corrobora.parsers.registry import RegistryFileError, RegistryKeyNotFoundError, RegistryValue
+from corrobora.parsers.registry import (
+    ParseFailure,
+    RegistryFileError,
+    RegistryKeyNotFoundError,
+    RegistryValue,
+)
 
 BASE = datetime(2026, 9, 27, 14, 31, 42, tzinfo=UTC)
 _PS_PATH = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -122,16 +127,24 @@ class FakeRegistryParser:
     """A SYSTEM hive with Select -> ControlSet001, BAM only (no DAM).
 
     An NTUSER.DAT has a UserAssist entry for powershell.exe unless its
-    name contains 'EMPTY'; one whose name contains 'CORRUPT' can't be read.
+    name contains 'EMPTY'; one whose name contains 'CORRUPT' can't be read;
+    in one whose name contains 'PARTIAL', two values can't be read.
     """
 
     roots: list[str] = []
 
     def __init__(self, path):
         self.path = str(path)
+        self.parse_failures: list[ParseFailure] = []
 
     def parse(self, root_path=None):
         FakeRegistryParser.roots.append(root_path)
+        self.parse_failures = []
+        if "PARTIAL" in self.path:
+            self.parse_failures = [
+                ParseFailure(path=f"{root_path}/x", reason="bad cell"),
+                ParseFailure(path=f"{root_path}/y", reason="bad cell"),
+            ]
         if "CORRUPT" in self.path:
             raise RegistryFileError("not a hive")
         if root_path == USERASSIST_KEY_PATH and "EMPTY" not in self.path:
@@ -213,6 +226,23 @@ class TestCollectEvidence:
         assert info.parsed == ["EMPTY/NTUSER.DAT"]
         assert not info.failed
         assert not result.records
+
+    def test_partly_unreadable_hive_is_reported(self):
+        result = cli.collect_evidence(_artifacts(registry=["PARTIAL/NTUSER.DAT"]))
+        info = result.sources[ArtifactType.USERASSIST]
+        assert info.parsed == ["PARTIAL/NTUSER.DAT"]
+        [(path, reason)] = info.incomplete
+        assert path == "PARTIAL/NTUSER.DAT"
+        assert reason.startswith("2 key(s) or value(s) could not be read")
+        text = cli.render_collection_summary("case", timedelta(seconds=30), result, 0)
+        assert "      incomplete: PARTIAL/NTUSER.DAT (2 key(s)" in text
+
+    def test_partly_unreadable_system_hive_is_reported(self):
+        result = cli.collect_evidence(_artifacts(registry=["PARTIAL/SYSTEM"]))
+        [(path, reason)] = result.sources[ArtifactType.REGISTRY].incomplete
+        assert path == "PARTIAL/SYSTEM"
+        # Select and the BAM subtree each had two unreadable items.
+        assert reason.startswith("4 key(s) or value(s) could not be read")
 
     def test_unreadable_ntuser_hive_is_a_failure(self):
         result = cli.collect_evidence(_artifacts(registry=["CORRUPT/NTUSER.DAT"]))

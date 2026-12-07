@@ -91,6 +91,11 @@ class TestExecutableEntries:
     def test_last_run_is_start_anchored(self):
         assert TimestampSemantics.USERASSIST_LAST_RUN.anchor is TimestampAnchor.PROCESS_START
 
+    @pytest.mark.parametrize("name", ["EDIT.COM", "Bubbles.scr"])
+    def test_other_executable_types(self, name):
+        [item] = extract_userassist_evidence(_value(_SYSTEM32 + "\\" + name), "NTUSER.DAT")
+        assert item.subject == name.lower()
+
     def test_drive_path_name(self):
         [item] = extract_userassist_evidence(
             _value(r"C:\Tools\Portable\SomeTool.EXE"), "NTUSER.DAT"

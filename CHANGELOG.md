@@ -34,6 +34,15 @@ commands, output formats, and APIs may change between minor releases.
 - The reference case gains `Users/analyst/NTUSER.DAT` with UserAssist
   entries, so its SHA-256 and pinned outputs change.
 
+### Fixed
+
+- `corrobora-corroborate` no longer drops registry keys or values it
+  could not read without saying so. A hive that opened but had unreadable
+  parts is listed as `incomplete` in the summary and in the JSON
+  `sources` entries, with how many items failed and the first error.
+  A BAM/DAM key that exists but can't be read now fails the hive
+  (reported) instead of being treated as absent.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
