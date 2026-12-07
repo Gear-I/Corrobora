@@ -7,6 +7,33 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Added
+
+- **UserAssist as an evidence source for program-execution
+  corroboration.** `corrobora-corroborate`, the GUI's Program Execution
+  Corroboration panel, and `corroborate_case` now read the UserAssist
+  entries in each `NTUSER.DAT` hive in the case: the program, its run
+  count, and its last-run time. UserAssist counts as its own source,
+  separate from Registry (BAM/DAM), since it is written by the Windows
+  shell to the user's hive. Its last-run time is compared as a launch
+  time, but it has not been measured against real process start times
+  yet, and reports say so next to the time
+  ([docs/userassist-measurement.md](docs/userassist-measurement.md)
+  describes how to measure it).
+
+### Changed
+
+- When an `NTUSER.DAT` is in the case, programs not started through
+  Explorer (for example from a command line or a script) have no
+  UserAssist entry, so a result that was *Corroborated* can now be
+  *Partially Corroborated*. The explanation says that UserAssist records
+  only programs started through the Windows shell.
+- The JSON output (`format_version` 1) can contain a new source value,
+  `userassist`. Programs that read it should accept source values they
+  don't know.
+- The reference case gains `Users/analyst/NTUSER.DAT` with UserAssist
+  entries, so its SHA-256 and pinned outputs change.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added

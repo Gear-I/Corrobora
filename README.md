@@ -33,8 +33,8 @@ interpretation to the examiner.
   dependency) with built-in timestomping detection via
   $STANDARD_INFORMATION vs. $FILE_NAME comparison.
 - **Program-execution corroboration** -- normalizes execution evidence
-  from Prefetch, EVTX (Security 4688 / Sysmon 1), and Registry BAM/DAM
-  into one common record, then reports whether the sources agree
+  from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
+  UserAssist into one common record, then reports whether the sources agree
   within an examiner-chosen time window: *Corroborated*, *Partially
   Corroborated*, or *Needs Review*, with a plain-language explanation.
   Run it with `Corrobora-corroborate`.
@@ -145,7 +145,7 @@ every platform.
 | `Corrobora-mft` | Parse a raw `$MFT` file and detect timestomping |
 | `Corrobora-correlate` | Run the full cross-artifact correlation engine |
 | `Corrobora-case` | Auto-discover artifacts in a case folder, `.zip`, or disk image |
-| `Corrobora-corroborate` | Check whether Prefetch, EVTX, and Registry (BAM/DAM) corroborate program execution |
+| `Corrobora-corroborate` | Check whether Prefetch, EVTX, Registry (BAM/DAM), and UserAssist corroborate program execution |
 | `Corrobora-gui` | Launch the desktop GUI (needs the `gui` extra) |
 
 For development (running the test suite and linters; includes PyQt5 for
@@ -338,6 +338,11 @@ What has and hasn't been tested:
   and BAM. The measured offsets are documented on `TimestampSemantics`
   in `src/corrobora/models/evidence.py`. Other Windows versions and
   builds are untested.
+- **UserAssist's last-run time has not been measured.** It is compared
+  as a launch time, as it is commonly described, and every report that
+  shows one says it is unmeasured. See
+  [docs/userassist-measurement.md](docs/userassist-measurement.md) for
+  how to measure it.
 - **The correlation window has no validated value.** On the test
   machine, start-time sources agreed within about 30 ms, but that is
   one machine, not a general threshold. The window is a required
@@ -355,14 +360,22 @@ Known limitations of the evidence itself:
   eight recorded runs have not yet been tested.
 - **BAM** keeps only the most recent exit time per user and program, so
   it can support at most one run.
+- **UserAssist** records only programs started through the Windows shell
+  (Explorer: Start menu, taskbar, desktop, double-click), not programs
+  started from a command line or by another program, and only for the
+  users whose `NTUSER.DAT` is in the case. Like BAM, it keeps one time
+  per user and program. Its absence is common, so a program with every
+  other source in agreement is often *Partially Corroborated* when
+  `NTUSER.DAT` is examined; the report says why. Only the Windows 7 and
+  later value format is decoded; other formats are listed with no time.
 - By default `Corrobora-corroborate` reads only Security and Sysmon
   logs; use `--all-evtx` to parse every `.evtx` file.
 
 Scope:
 
 - **Program-execution corroboration** currently uses Prefetch, Security
-  4688, Sysmon Event ID 1, and Registry BAM/DAM. MFT, Amcache, and
-  UserAssist are not yet evidence sources for it.
+  4688, Sysmon Event ID 1, Registry BAM/DAM, and UserAssist. MFT and
+  Amcache are not yet evidence sources for it.
 - It runs from `Corrobora-corroborate` and, when a correlation window
   is entered, from the GUI's **Program Execution Corroboration** panel.
   The GUI's HTML report export does not yet include its results.

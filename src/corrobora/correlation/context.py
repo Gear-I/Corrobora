@@ -15,6 +15,8 @@ sources for the same inputs:
   cannot contain the evidence the extractor looks for.
 - **Registry:** examined only if values were loaded from a ``SYSTEM``
   hive, where BAM/DAM live.
+- **UserAssist:** examined only if values were loaded from an
+  ``NTUSER.DAT`` hive, where UserAssist lives.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from pathlib import Path
 from corrobora.extractors.evtx import extract_evtx_evidence
 from corrobora.extractors.prefetch import extract_prefetch_evidence
 from corrobora.extractors.registry import extract_registry_evidence
+from corrobora.extractors.userassist import extract_userassist_evidence
 from corrobora.models.evidence import EvidenceRecord
 from corrobora.parsers.Base import ArtifactType
 from corrobora.rules.base import CorrelationContext
@@ -46,6 +49,11 @@ def is_process_creation_log(path: str) -> bool:
 def is_system_hive(path: str) -> bool:
     """Whether a registry hive file is a ``SYSTEM`` hive (case-insensitive)."""
     return Path(path).name.lower() == "system"
+
+
+def is_ntuser_hive(path: str) -> bool:
+    """Whether a registry hive file is an ``NTUSER.DAT`` hive (case-insensitive)."""
+    return Path(path).name.lower() == "ntuser.dat"
 
 
 def evidence_from_context(
@@ -75,9 +83,13 @@ def evidence_from_context(
         records.extend(extract_evtx_evidence(evtx_entry.record, evtx_entry.source_path))
 
     for value_entry in context.registry_value_entries:
-        if not is_system_hive(value_entry.source_path):
-            continue
-        examined.add(ArtifactType.REGISTRY)
-        records.extend(extract_registry_evidence(value_entry.value, value_entry.source_path))
+        if is_system_hive(value_entry.source_path):
+            examined.add(ArtifactType.REGISTRY)
+            records.extend(extract_registry_evidence(value_entry.value, value_entry.source_path))
+        elif is_ntuser_hive(value_entry.source_path):
+            examined.add(ArtifactType.USERASSIST)
+            records.extend(
+                extract_userassist_evidence(value_entry.value, value_entry.source_path)
+            )
 
     return records, examined

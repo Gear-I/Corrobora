@@ -32,6 +32,7 @@ _SEMANTICS = {
     PREFETCH: TimestampSemantics.PREFETCH_LAST_RUN,
     EVTX: TimestampSemantics.EVTX_TIME_CREATED,
     REGISTRY: TimestampSemantics.REGISTRY_BAM_LAST_EXECUTION,
+    ArtifactType.USERASSIST: TimestampSemantics.USERASSIST_LAST_RUN,
 }
 
 
@@ -315,6 +316,50 @@ class TestReport:
             _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5), _ev(REGISTRY, -3600)])
         )
         assert "(process exit) (does not follow the agreeing start times)" in report
+
+
+class TestUserAssist:
+    """UserAssist is its own, start-anchored source."""
+
+    USERASSIST = ArtifactType.USERASSIST
+
+    def test_userassist_and_bam_corroborate_each_other(self):
+        # Different hives, written by different components: two sources.
+        finding = _correlate(
+            [_ev(self.USERASSIST, 0), _ev(REGISTRY, 61)], examined=(REGISTRY, self.USERASSIST)
+        )
+        assert finding.status is CorroborationStatus.CORROBORATED
+        assert _in_window(finding) == {REGISTRY, self.USERASSIST}
+
+    def test_compared_as_a_start_time(self):
+        finding = _correlate(
+            [_ev(PREFETCH, 0), _ev(self.USERASSIST, 400)],
+            examined=(PREFETCH, self.USERASSIST),
+        )
+        assert finding.status is CorroborationStatus.NEEDS_REVIEW
+
+    def test_listed_after_registry(self):
+        finding = _correlate(
+            [_ev(PREFETCH, 0), _ev(self.USERASSIST, 1)], examined=(*ALL_SOURCES, self.USERASSIST)
+        )
+        assert [s.label for s in finding.sources] == ["Prefetch", "EVTX", "Registry", "UserAssist"]
+
+    def test_absence_explains_what_userassist_records(self):
+        finding = _correlate(
+            [_ev(PREFETCH, 0), _ev(EVTX, 1), _ev(REGISTRY, 9)],
+            examined=(*ALL_SOURCES, self.USERASSIST),
+        )
+        assert finding.status is CorroborationStatus.PARTIALLY_CORROBORATED
+        [sentence] = [s for s in finding.explanation if "UserAssist" in s]
+        assert sentence.startswith("No corresponding UserAssist evidence was identified.")
+        assert "started through the Windows shell (Explorer)" in sentence
+
+    def test_report_says_time_is_unmeasured(self):
+        finding = _correlate(
+            [_ev(PREFETCH, 0), _ev(self.USERASSIST, 1)], examined=(PREFETCH, self.USERASSIST)
+        )
+        text = render_program_execution_report(finding)
+        assert "(last run; offset from process start not yet measured)" in text
 
 
 class TestEvidenceList:

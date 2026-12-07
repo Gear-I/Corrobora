@@ -34,8 +34,12 @@ What is examined, and why:
   all. Either way, the files examined are listed in the output.
 - **Registry:** only ``SYSTEM`` hives, since BAM/DAM live there. The
   hive's ``Select`` key names the control sets in use, and only their
-  ``Services\\bam`` and ``Services\\dam`` subtrees are walked. Other
-  hives are not examined.
+  ``Services\\bam`` and ``Services\\dam`` subtrees are walked.
+- **UserAssist:** only ``NTUSER.DAT`` hives, and only their UserAssist
+  subtree is walked. A hive with no UserAssist key counts as examined
+  with no evidence.
+
+Other hives are not examined.
 
 A source counts as examined only if at least one of its files parsed
 successfully. Files that fail to parse are reported, not silently
@@ -52,7 +56,11 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 
-from corrobora.correlation.context import is_process_creation_log, is_system_hive
+from corrobora.correlation.context import (
+    is_ntuser_hive,
+    is_process_creation_log,
+    is_system_hive,
+)
 from corrobora.correlation.json_report import build_json_document, dump_json_document
 from corrobora.correlation.paths import CasePathDisplay
 from corrobora.correlation.program_execution import (
@@ -69,12 +77,17 @@ from corrobora.correlation.report import (
 from corrobora.extractors.evtx import extract_evtx_evidence
 from corrobora.extractors.prefetch import extract_prefetch_evidence
 from corrobora.extractors.registry import extract_registry_evidence
+from corrobora.extractors.userassist import USERASSIST_KEY_PATH, extract_userassist_evidence
 from corrobora.models.evidence import EvidenceRecord, normalize_executable_name
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts, InvalidCasePathError, load_case
 from corrobora.parsers.evtx import EvtxParser
 from corrobora.parsers.prefetch import PrefetchParser
-from corrobora.parsers.registry import RegistryHiveParser, RegistryValue
+from corrobora.parsers.registry import (
+    RegistryHiveParser,
+    RegistryKeyNotFoundError,
+    RegistryValue,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +134,7 @@ class CollectionResult:
             ArtifactType.PREFETCH: SourceCollection(),
             ArtifactType.EVTX: SourceCollection(),
             ArtifactType.REGISTRY: SourceCollection(),
+            ArtifactType.USERASSIST: SourceCollection(),
         }
     )
 
@@ -162,12 +176,21 @@ def collect_evidence(artifacts: DiscoveredArtifacts, all_evtx: bool = False) -> 
 
     registry_info = result.sources[ArtifactType.REGISTRY]
     system_hives = []
+    ntuser_hives = []
     for path in artifacts.registry_paths:
         if is_system_hive(path):
             system_hives.append(path)
+        elif is_ntuser_hive(path):
+            ntuser_hives.append(path)
         else:
             registry_info.skipped.append(path)
     _collect(system_hives, registry_info, result.records, _extract_system_hive)
+    _collect(
+        ntuser_hives,
+        result.sources[ArtifactType.USERASSIST],
+        result.records,
+        _extract_ntuser_hive,
+    )
 
     return result
 
@@ -224,6 +247,25 @@ def _extract_system_hive(path: str) -> list[EvidenceRecord]:
     return evidence
 
 
+def _extract_ntuser_hive(path: str) -> list[EvidenceRecord]:
+    """Extract UserAssist evidence from one NTUSER.DAT hive.
+
+    Raises:
+        RegistryFileError: If the hive cannot be opened or read. A hive
+            that opens but has no UserAssist key is not a failure: it
+            yields no evidence.
+    """
+    try:
+        _, values = RegistryHiveParser(path).parse(root_path=USERASSIST_KEY_PATH)
+    except RegistryKeyNotFoundError:
+        logger.debug("No '%s' key in '%s'", USERASSIST_KEY_PATH, path)
+        return []
+    evidence: list[EvidenceRecord] = []
+    for value in values:
+        evidence.extend(extract_userassist_evidence(value, path))
+    return evidence
+
+
 def _control_sets(select_values: list[RegistryValue]) -> list[str]:
     """Return the distinct ``ControlSetNNN`` names referenced by ``Select``."""
     numbers: list[int] = []
@@ -273,7 +315,7 @@ def render_collection_summary(
     ]
     notes = {
         ArtifactType.EVTX: "other .evtx file(s) not examined (use --all-evtx)",
-        ArtifactType.REGISTRY: "non-SYSTEM hive(s) not examined (no BAM/DAM)",
+        ArtifactType.REGISTRY: "other hive(s) not examined (no BAM/DAM or UserAssist)",
     }
     for source, info in collection.sources.items():
         label = SOURCE_LABELS[source]

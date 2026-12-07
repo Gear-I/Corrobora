@@ -36,7 +36,8 @@ Measurements:
     times recorded independently (from the process object) and compared,
     to the millisecond, with the collected Prefetch file, Security log
     (4688), and SYSTEM hive (BAM). One machine and one build is a
-    starting point, not a general result.
+    starting point, not a general result. UserAssist has not been
+    measured yet.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ class EvidenceType(str, Enum):
 
     PROGRAM_EXECUTION = "program_execution"
     """The subject executable was run (e.g. a Prefetch run time, a
-    4688/Sysmon 1 process creation, a BAM entry)."""
+    4688/Sysmon 1 process creation, a BAM or UserAssist entry)."""
 
     SCRIPT_EXECUTION = "script_execution"
     """A script was executed by a scripting engine (e.g. a PowerShell
@@ -128,6 +129,20 @@ class TimestampSemantics(str, Enum):
     TO VERIFY: other Windows builds, and whether BAM is written while a
     process is still running."""
 
+    USERASSIST_LAST_RUN = "userassist_last_run"
+    """The last-run FILETIME in a UserAssist value's data (offset 60 of
+    the 72-byte Windows 7 and later format), in the user's NTUSER.DAT:
+    one per user and program, overwritten on each run, so only the most
+    recent run is represented. UserAssist is written by the Windows shell
+    (Explorer) and records only programs started through it (Start menu,
+    taskbar, desktop, double-click in a folder), not programs started from
+    a command line or by another program. Treated as anchored to process
+    start, as it is commonly described as the time the program was
+    launched. NOT MEASURED: unlike Prefetch, 4688 and BAM, its offset from
+    the real process start has not been tested on any system.
+    TO VERIFY: its offset from process start; whether it is written at
+    launch or later (e.g. on focus or exit); and other Windows builds."""
+
     REGISTRY_KEY_LAST_WRITE = "registry_key_last_write"
     """A registry key's LastWrite time: when *any* value under that
     key, or the key itself, last changed. It does not identify which
@@ -148,6 +163,7 @@ _ANCHORS: dict[TimestampSemantics, TimestampAnchor] = {
     TimestampSemantics.PREFETCH_LAST_RUN: TimestampAnchor.PROCESS_START,
     TimestampSemantics.EVTX_TIME_CREATED: TimestampAnchor.PROCESS_START,
     TimestampSemantics.REGISTRY_BAM_LAST_EXECUTION: TimestampAnchor.PROCESS_END,
+    TimestampSemantics.USERASSIST_LAST_RUN: TimestampAnchor.PROCESS_START,
     TimestampSemantics.REGISTRY_KEY_LAST_WRITE: TimestampAnchor.NOT_EXECUTION_TIME,
     TimestampSemantics.UNKNOWN: TimestampAnchor.NOT_EXECUTION_TIME,
 }

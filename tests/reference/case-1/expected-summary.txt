@@ -19,17 +19,20 @@ Sources
       parsed: Security.evtx
   Registry: examined -- 1 file(s) parsed, 0 failed
       parsed: SYSTEM
+  UserAssist: examined -- 1 file(s) parsed, 0 failed
+      parsed: Users/analyst/NTUSER.DAT
 
 Subject         Result                  Sources agreeing
-certutil.exe    CORROBORATED            Prefetch, EVTX, Registry
-cmd.exe         PARTIALLY CORROBORATED  Prefetch, EVTX
-mspaint.exe     NEEDS REVIEW            -
+certutil.exe    PARTIALLY CORROBORATED  Prefetch, EVTX, Registry
+cmd.exe         PARTIALLY CORROBORATED  Prefetch, EVTX, UserAssist
+mspaint.exe     PARTIALLY CORROBORATED  Prefetch, UserAssist
 net.exe         NEEDS REVIEW            -
-notepad.exe     PARTIALLY CORROBORATED  Prefetch, Registry
+notepad.exe     PARTIALLY CORROBORATED  Prefetch, Registry, UserAssist
 ping.exe        NEEDS REVIEW            -
-powershell.exe  CORROBORATED            Prefetch, EVTX, Registry
+powershell.exe  CORROBORATED            Prefetch, EVTX, Registry, UserAssist
 tasklist.exe    PARTIALLY CORROBORATED  Prefetch, Registry
 whoami.exe      PARTIALLY CORROBORATED  Prefetch, EVTX
+winver.exe      NEEDS REVIEW            -
 
 Run again with --subject <name> for a full report on a program.
 Results short of CORROBORATED do not establish deletion or anti-forensic activity. Examiner review is required.

@@ -14,9 +14,11 @@ Method:
 3. Build an agreeing group from timestamps according to what they
    record (:class:`~corrobora.models.evidence.TimestampAnchor`):
 
-   - **Start-anchored** timestamps (Prefetch run times, 4688/Sysmon 1)
-     agree if their total spread (latest minus earliest) is within the
-     window.
+   - **Start-anchored** timestamps (Prefetch run times, 4688/Sysmon 1,
+     UserAssist last-run times) agree if their total spread (latest minus
+     earliest) is within the window. UserAssist's anchor is assumed, not
+     yet measured (see
+     :attr:`~corrobora.models.evidence.TimestampSemantics.USERASSIST_LAST_RUN`).
    - **End-anchored** timestamps (BAM, which records process exit) are
      not compared with the window: their distance from the start is
      however long the program ran. An end-anchored record joins a
@@ -66,7 +68,12 @@ from corrobora.parsers.Base import ArtifactType
 
 # Display order for sources in findings and reports; any other artifact
 # type follows, in enum order.
-_SOURCE_ORDER = (ArtifactType.PREFETCH, ArtifactType.EVTX, ArtifactType.REGISTRY)
+_SOURCE_ORDER = (
+    ArtifactType.PREFETCH,
+    ArtifactType.EVTX,
+    ArtifactType.REGISTRY,
+    ArtifactType.USERASSIST,
+)
 
 SOURCE_LABELS: dict[ArtifactType, str] = {
     ArtifactType.PREFETCH: "Prefetch",
@@ -76,6 +83,7 @@ SOURCE_LABELS: dict[ArtifactType, str] = {
     ArtifactType.AMCACHE: "Amcache",
     ArtifactType.SRUM: "SRUM",
     ArtifactType.SHELLBAGS: "ShellBags",
+    ArtifactType.USERASSIST: "UserAssist",
     ArtifactType.EXTERNAL_CSV: "External CSV",
 }
 
@@ -384,9 +392,24 @@ def _join(labels: list[str]) -> str:
     return ", ".join(labels[:-1]) + f", and {labels[-1]}"
 
 
+# Why a source may hold no evidence of a run that did happen, for sources
+# where that is routine and not only the general caveat.
+_ABSENCE_NOTES: dict[ArtifactType, str] = {
+    ArtifactType.USERASSIST: (
+        " UserAssist records only programs started through the Windows shell "
+        "(Explorer), and only for the users whose NTUSER.DAT was examined, so "
+        "its absence is expected for a program started from a command line or "
+        "by another program."
+    ),
+}
+
+
 def _absence_sentence(source: SourceObservation) -> str:
     if not source.observed:
-        return f"No corresponding {source.label} evidence was identified."
+        return (
+            f"No corresponding {source.label} evidence was identified."
+            + _ABSENCE_NOTES.get(source.artifact_type, "")
+        )
     record = source.representative
     if record is not None and _anchor(record) is TimestampAnchor.PROCESS_END:
         return (

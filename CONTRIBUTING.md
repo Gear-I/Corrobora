@@ -100,8 +100,8 @@ Cross-artifact corroboration is built in layers, so each part only knows what it
 3. **Correlation** (`src/corrobora/correlation/`) compares `EvidenceRecord`s only; it never reads
    an artifact format directly.
 
-To add a new evidence source (for example Amcache or UserAssist), write an extractor that produces
-`EvidenceRecord`s and give each one a `TimestampSemantics` value stating what its timestamp
+To add a new evidence source (for example Amcache), write an extractor that produces
+`EvidenceRecord`s (`src/corrobora/extractors/userassist.py` is a recent example) and give each one a `TimestampSemantics` value stating what its timestamp
 actually records. If the timestamp's meaning isn't a match for an existing value, add a new one
 and document what is known and what still needs verifying. A new parser is most useful when it
 supplies another source to an existing correlation rule.
@@ -277,8 +277,8 @@ Corrobora currently supports:
 - NTFS Master File Table (MFT), including timestomping detection
 - A modular, rule-based cross-artifact correlation engine (see `src/corrobora/rules/`),
   including per-application cross-artifact corroboration scoring
-- Program-execution corroboration across Prefetch, EVTX (Security 4688 / Sysmon 1), and
-  Registry BAM/DAM, built on a normalized evidence model (see `src/corrobora/models/`,
+- Program-execution corroboration across Prefetch, EVTX (Security 4688 / Sysmon 1),
+  Registry BAM/DAM, and UserAssist, built on a normalized evidence model (see `src/corrobora/models/`,
   `src/corrobora/extractors/`, and `src/corrobora/correlation/`), with the
   `corrobora-corroborate` command, with text or JSON output (`--format json`)
 - A public Python API for program-execution corroboration
@@ -294,7 +294,7 @@ Corrobora currently supports:
 Both program-execution corroboration and the rules engine (`corrobora-case --analyze`)
 can write JSON (`--format json`), and both are available as a Python API
 (`corrobora.correlation.api`). Future releases may include support for
-additional Windows forensic artifacts (e.g. Amcache, UserAssist, SRUM, Jump Lists), ideally as
+additional Windows forensic artifacts (e.g. Amcache, SRUM, Jump Lists), ideally as
 additional evidence sources for the existing program-execution corroboration.
 
 Open research questions are also good contributions: what each artifact's timestamp records and

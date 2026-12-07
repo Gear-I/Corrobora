@@ -17,6 +17,11 @@ Shape (``format_version`` 1)::
       "subjects_without_evidence": ["cmd.exe"]
     }
 
+A ``source`` is an ``ArtifactType`` value: ``prefetch``, ``evtx``,
+``registry`` (BAM/DAM) or ``userassist`` (added after 0.5.0). A consumer
+should accept values it doesn't know, since new evidence sources are
+added without a new ``format_version``.
+
 Each finding's ``sources`` entry has ``observed``, ``in_window``, every
 ``evidence`` record for the subject from that source (in input order),
 and ``representative_index``: the position in ``evidence`` of the record

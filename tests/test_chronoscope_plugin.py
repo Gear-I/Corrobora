@@ -91,8 +91,9 @@ def test_reference_case_zip(case, tmp_path):
     assert not result.errors
     # 14 run times and one volume per file for the 9 Prefetch files.
     assert result.per_parser["prefetch"] == 23
-    # 8 keys plus 5 BAM entries.
-    assert result.per_parser["registry"] == 13
+    # 8 SYSTEM keys and 11 NTUSER.DAT keys (their last-write times), plus
+    # 5 BAM entries. UserAssist values are not put on the timeline.
+    assert result.per_parser["registry"] == 24
 
     runs = {
         (e.message.split(" ")[0], e.timestamp_desc, e.datetime)
@@ -140,9 +141,15 @@ def test_reference_case_zip(case, tmp_path):
     assert attrs["user_sid"] == build.SID
     assert attrs["key_path"] == rf"ControlSet001\Services\bam\State\UserSettings\{build.SID}"
 
-    keys = {
-        e.message: e for e in _events(case, "registry") if e.timestamp_desc == "Key Last Written"
-    }
+    key_events = [e for e in _events(case, "registry") if e.timestamp_desc == "Key Last Written"]
+    keys = {e.message: e for e in key_events if e.path.endswith("/SYSTEM")}
+    user_keys = {e.message for e in key_events if e.path.endswith("/NTUSER.DAT")}
+    assert len(keys) + len(user_keys) == len(key_events)
+    assert len(user_keys) == 11
+    assert (
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist"
+        r"\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\Count"
+    ) in user_keys
     assert set(keys) == {
         "(root key)",
         "ControlSet001",
