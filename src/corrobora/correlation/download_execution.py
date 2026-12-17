@@ -198,7 +198,11 @@ def comparable_path(raw: str) -> str | None:
     or ``\\Device\\HarddiskVolumeN`` (a bare file name, a known-folder
     GUID path), since it cannot be compared by path.
     """
-    text = file_path_from_uri(raw.strip().strip('"')).replace("/", "\\").lower()
+    try:
+        text = file_path_from_uri(raw.strip().strip('"'))
+    except ValueError:
+        return None
+    text = text.replace("/", "\\").lower()
     match = _VOLUME_PREFIX.match(text)
     if match is None:
         return None

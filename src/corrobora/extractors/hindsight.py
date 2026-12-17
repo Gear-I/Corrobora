@@ -149,7 +149,7 @@ def read_hindsight_downloads(path: str | Path) -> HindsightFile:
         if _not_finished(item):
             result.unfinished.append(number)
             continue
-        record = _download_record(item, number, str(path), result.problems)
+        record = _download_record(item, number, str(path), result.sha256, result.problems)
         if record is not None:
             result.downloads.append(record)
     if not versions:
@@ -171,14 +171,22 @@ def _decode_line(raw_line: bytes, number: int, problems: list[str]) -> dict[str,
 
 
 def _download_record(
-    item: dict[str, Any], number: int, source_path: str, problems: list[str]
+    item: dict[str, Any],
+    number: int,
+    source_path: str,
+    file_sha256: str,
+    problems: list[str],
 ) -> EvidenceRecord | None:
     raw_path = _file_path(item)
     if raw_path is None:
         # A completed download should name its file; this one doesn't.
         problems.append(f"line {number}: download record has no file path")
         return None
-    file_path = file_path_from_uri(raw_path)
+    try:
+        file_path = file_path_from_uri(raw_path)
+    except ValueError as exc:
+        problems.append(f"line {number}: download path is not a readable file URL ({exc})")
+        return None
     subject = normalize_executable_name(file_path)
     if not subject:
         problems.append(f"line {number}: download path has no file name: {raw_path!r}")
@@ -201,6 +209,8 @@ def _download_record(
         "received_bytes": item.get("received_bytes"),
         "total_bytes": item.get("total_bytes"),
         "hindsight_parser": item.get("parser"),
+        # Which Hindsight file this came from, even when two files share a name.
+        "hindsight_file_sha256": file_sha256,
         "line": number,
     }
     return EvidenceRecord(
@@ -263,12 +273,20 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 def file_path_from_uri(raw: str) -> str:
     """Turn a ``file:`` URI (as Firefox records downloads) into a path.
 
-    ``file:///C:/Users/a/x.exe`` becomes ``C:\\Users\\a\\x.exe``; anything
-    that is not a ``file:`` URI is returned unchanged.
+    ``file:///C:/Users/a/x.exe`` becomes ``C:\\Users\\a\\x.exe``, and
+    ``file://server/share/x.exe`` becomes ``\\\\server\\share\\x.exe``;
+    anything that is not a ``file:`` URI is returned unchanged.
+
+    Raises:
+        ValueError: If the URI cannot be parsed (e.g. an unmatched bracket
+            in its server part).
     """
     if not raw.lower().startswith("file:"):
         return raw
-    path = unquote(urlparse(raw).path)
+    parsed = urlparse(raw)
+    path = unquote(parsed.path)
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        return "\\\\" + unquote(parsed.netloc) + path.replace("/", "\\")
     if len(path) > 2 and path[0] == "/" and path[2] == ":":
         return path[1:].replace("/", "\\")
     return path

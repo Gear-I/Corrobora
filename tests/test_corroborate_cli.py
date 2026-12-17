@@ -759,6 +759,20 @@ class TestHindsight:
         document = corroborate_case(case, timedelta(seconds=300), hindsight=[hindsight])
         assert dump_json_document(document) == out_file.read_text(encoding="utf-8")
 
+    def test_files_with_the_same_name_are_told_apart(self, tmp_path):
+        case = self._case(tmp_path)
+        first = _hindsight_file(tmp_path / "alice")
+        second = _hindsight_file(tmp_path / "bob", version="2026.12")
+        document = corroborate_case(
+            case, timedelta(seconds=300), hindsight=[first, second]
+        )
+        paths = [file["path"] for file in document["hindsight_files"]]
+        assert len(set(paths)) == 2
+        assert all(path.startswith("hindsight output.jsonl (") for path in paths)
+        sources = {d["download"]["source_path"] for d in document["downloads"]}
+        assert sources == set(paths)
+        assert "alice" not in str(document) and "bob" not in str(document)
+
     def test_json_keys_absent_without_hindsight(self, tmp_path):
         document = corroborate_case(self._case(tmp_path), timedelta(seconds=300))
         assert "downloads" not in document

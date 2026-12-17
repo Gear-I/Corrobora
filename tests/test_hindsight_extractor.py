@@ -195,6 +195,28 @@ class TestOtherLines:
         assert len(result.problems) == 4
 
 
+class TestMalformedPath:
+    """A download path that can't be read is one line's problem."""
+
+    def test_unparsable_file_url_is_a_line_problem(self, tmp_path):
+        path = write_jsonl(
+            tmp_path / "h.jsonl",
+            download(full_path=None, target_path="file://[server/share/x.exe"),
+            download(),
+        )
+        result = read_hindsight_downloads(path)
+        assert len(result.downloads) == 1
+        assert len(result.problems) == 1
+        assert result.problems[0].startswith(
+            "line 1: download path is not a readable file URL"
+        )
+
+    def test_download_carries_its_file_hash(self, tmp_path):
+        path = write_jsonl(tmp_path / "h.jsonl", download())
+        result = read_hindsight_downloads(path)
+        assert result.downloads[0].metadata["hindsight_file_sha256"] == result.sha256
+
+
 class TestFile:
     """The file as a whole: hash, versions, wrong input."""
 
@@ -264,6 +286,8 @@ class TestFile:
     [
         ("file:///C:/Users/a/x.exe", r"C:\Users\a\x.exe"),
         ("file:///home/a/x.exe", "/home/a/x.exe"),
+        ("file://server/share/tool%20v2.exe", r"\\server\share\tool v2.exe"),
+        ("file://localhost/C:/Users/a/x.exe", r"C:\Users\a\x.exe"),
         (r"C:\Users\a\x.exe", r"C:\Users\a\x.exe"),
     ],
 )

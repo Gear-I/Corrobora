@@ -620,17 +620,19 @@ def _relativize(collection: CollectionResult, display: CasePathDisplay) -> Colle
         records=[replace(r, source_path=display(r.source_path)) for r in collection.records]
     )
     # A Hindsight file is the examiner's own output, outside the case:
-    # show only its name, so no folder (or user name) appears.
-    result.hindsight = [
-        replace(
-            file,
-            path=Path(file.path).name,
-            downloads=[
-                replace(r, source_path=Path(r.source_path).name) for r in file.downloads
-            ],
+    # show only its name, so no folder (or user name) appears. Files that
+    # share a name are told apart by the start of their hash.
+    names = [Path(file.path).name for file in collection.hindsight]
+    result.hindsight = []
+    for file, name in zip(collection.hindsight, names):
+        label = f"{name} ({file.sha256[:12]})" if names.count(name) > 1 else name
+        result.hindsight.append(
+            replace(
+                file,
+                path=label,
+                downloads=[replace(r, source_path=label) for r in file.downloads],
+            )
         )
-        for file in collection.hindsight
-    ]
     result.hindsight_failed = [
         (Path(path).name, reason.replace(path, Path(path).name))
         for path, reason in collection.hindsight_failed
