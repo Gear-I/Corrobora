@@ -141,6 +141,16 @@ class TestStandInTimes:
             "line 1: datetime has no time zone offset: '2026-09-20T14:20:00'"
         ]
 
+    def test_out_of_range_time_is_a_problem_not_a_failure(self, tmp_path):
+        path = write_jsonl(
+            tmp_path / "h.jsonl", download(datetime="0001-01-01T00:00:00+05:00"), download()
+        )
+        result = read_hindsight_downloads(path)
+        assert [r.timestamp is None for r in result.downloads] == [True, False]
+        assert result.problems == [
+            "line 1: datetime is out of range in UTC: '0001-01-01T00:00:00+05:00'"
+        ]
+
     def test_unreadable_end_time_is_a_problem(self, tmp_path):
         path = write_jsonl(tmp_path / "h.jsonl", download(end_time="soon"))
         result = read_hindsight_downloads(path)

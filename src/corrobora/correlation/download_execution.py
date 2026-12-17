@@ -142,7 +142,8 @@ def link_downloads(
     for record in records:
         if record.evidence_type is EvidenceType.PROGRAM_EXECUTION:
             by_subject.setdefault(record.subject, []).append(record)
-    examined = [s for s in SOURCE_LABELS if s in set(examined_sources)]
+    examined_set = set(examined_sources)
+    examined = [s for s in SOURCE_LABELS if s in examined_set]
 
     findings: list[DownloadFinding] = []
     not_listed = 0

@@ -162,6 +162,11 @@ class TestStatus:
         assert "examined sources (Prefetch)" in finding.explanation[0]
         assert "does not show that the file never ran" in finding.explanation[1]
 
+    def test_examined_sources_may_be_a_generator(self):
+        examined = (source for source in ALL_SOURCES)
+        (finding,), _ = link([download()], [], examined=examined)
+        assert "(Prefetch, EVTX, Registry, UserAssist)" in finding.explanation[0]
+
     def test_no_execution_source_examined(self):
         (finding,), _ = link([download()], [], examined=())
         assert "no execution source was examined" in finding.explanation[0]

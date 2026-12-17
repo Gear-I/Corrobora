@@ -219,11 +219,16 @@ def _read_time(value: Any, number: int, name: str, problems: list[str]) -> datet
         return None
     # Hindsight's stand-ins for "could not be read" and "too far in the
     # future", in UTC or in the zone the output was written in.
-    if moment.year in (1969, 1970) and moment.astimezone(UTC) == _EPOCH:
+    utc = None
+    if moment.year != 9999:
+        try:
+            utc = moment.astimezone(UTC)
+        except OverflowError:
+            # Near year 1 or 9999, the offset can carry the time out of range.
+            problems.append(f"line {number}: {name} is out of range in UTC: {value!r}")
+    if utc is None or utc == _EPOCH or utc.year == 9999:
         return None
-    if moment.year == 9999 or moment.astimezone(UTC).year == 9999:
-        return None
-    return moment.astimezone(UTC)
+    return utc
 
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
