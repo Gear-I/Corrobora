@@ -72,6 +72,10 @@ class EvidenceType(str, Enum):
     the PowerShell engine logs 4104 whether it runs in powershell.exe,
     pwsh.exe, the ISE, or an embedding application."""
 
+    FILE_DOWNLOAD = "file_download"
+    """A browser recorded downloading the subject file (e.g. a download
+    record in Hindsight's output). Not evidence that the file was run."""
+
 
 class TimestampAnchor(str, Enum):
     """Which point in a process's life a timestamp marks."""
@@ -149,6 +153,15 @@ class TimestampSemantics(str, Enum):
     value changed and is not an execution time. Useful for
     persistence (when a Run entry was written), not for execution."""
 
+    BROWSER_DOWNLOAD_START = "browser_download_start"
+    """When a browser started a download, as recorded in its history
+    (Chromium's ``downloads.start_time``) and written by Hindsight as the
+    record's ``datetime``. Not a point in any process's life, so never
+    compared with execution times as if it were one; it is only used to
+    order a download before or after execution evidence. The download's
+    end time, when recorded, is kept in the record's metadata. TO VERIFY:
+    how closely it matches the time the file appeared on disk."""
+
     UNKNOWN = "unknown"
     """The timestamp's meaning has not been established. Records with
     this semantics should not participate in time-window comparisons."""
@@ -165,6 +178,7 @@ _ANCHORS: dict[TimestampSemantics, TimestampAnchor] = {
     TimestampSemantics.REGISTRY_BAM_LAST_EXECUTION: TimestampAnchor.PROCESS_END,
     TimestampSemantics.USERASSIST_LAST_RUN: TimestampAnchor.PROCESS_START,
     TimestampSemantics.REGISTRY_KEY_LAST_WRITE: TimestampAnchor.NOT_EXECUTION_TIME,
+    TimestampSemantics.BROWSER_DOWNLOAD_START: TimestampAnchor.NOT_EXECUTION_TIME,
     TimestampSemantics.UNKNOWN: TimestampAnchor.NOT_EXECUTION_TIME,
 }
 

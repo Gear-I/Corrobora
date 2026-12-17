@@ -41,7 +41,7 @@ from datetime import timedelta
 from os import PathLike, fspath
 from typing import Any
 
-from corrobora.correlation.cli import correlate_subjects, load_case_evidence
+from corrobora.correlation.cli import correlate_downloads, correlate_subjects, load_case_evidence
 from corrobora.correlation.json_report import FORMAT_VERSION, build_json_document
 from corrobora.parsers.case_ingest import InvalidCasePathError
 from corrobora.rules.json_report import analyze_case_document
@@ -49,13 +49,14 @@ from corrobora.rules.json_report import analyze_case_document
 __all__ = ["FORMAT_VERSION", "InvalidCasePathError", "analyze_case", "corroborate_case"]
 
 
-def corroborate_case(
+def corroborate_case(  # pylint: disable=too-many-arguments  # keyword-only options
     case: str | PathLike[str],
     window: timedelta,
     *,
     subjects: Sequence[str] | None = None,
     all_evtx: bool = False,
     relative_paths: bool = True,
+    hindsight: Sequence[str | PathLike[str]] = (),
 ) -> dict[str, Any]:
     """Assess whether a case's sources corroborate program execution.
 
@@ -74,6 +75,11 @@ def corroborate_case(
             separators, so the result does not depend on where the case
             is (the command's ``--relative-paths``). On by default here,
             since a library caller often runs on a temporary copy.
+            Hindsight files are then given by name only.
+        hindsight: Hindsight JSONL files (the command's ``--hindsight``).
+            When given, the document also has the download keys
+            described in :mod:`corrobora.correlation.json_report`. A file
+            that cannot be read is listed in ``hindsight_failed``.
 
     Returns:
         The JSON document, as Python data made only of JSON types.
@@ -86,8 +92,17 @@ def corroborate_case(
     seconds = window.total_seconds()
     if seconds <= 0 or seconds != int(seconds):
         raise ValueError(f"window must be a positive whole number of seconds, got {window}")
-    loaded = load_case_evidence(fspath(case), relative_paths=relative_paths, all_evtx=all_evtx)
+    hindsight_paths = [fspath(path) for path in hindsight]
+    loaded = load_case_evidence(
+        fspath(case),
+        relative_paths=relative_paths,
+        all_evtx=all_evtx,
+        hindsight_paths=hindsight_paths,
+    )
     findings, missing = correlate_subjects(loaded.collection, window, subjects)
+    downloads = None
+    if loaded.collection.hindsight_requested:
+        downloads = correlate_downloads(loaded.collection, subjects)
     return build_json_document(
         loaded.label,
         window,
@@ -95,6 +110,7 @@ def corroborate_case(
         loaded.mft_count,
         findings=findings,
         subjects_without_evidence=missing,
+        downloads=downloads,
     )
 
 
