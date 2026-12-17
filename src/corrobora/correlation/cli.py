@@ -41,6 +41,16 @@ What is examined, and why:
 
 Other hives are not examined.
 
+Browser downloads:
+    ``--hindsight FILE`` (repeatable) reads the download records from a
+    JSONL file written by Hindsight, and adds a "Downloads" section that
+    links each downloaded executable to execution evidence for the same
+    file name (see :mod:`corrobora.correlation.download_execution`). The
+    file is the examiner's own Hindsight output, not part of the case,
+    so it is given separately; it is hashed (SHA-256) and the hash is
+    shown. Downloads are not an execution source: they never change a
+    program-execution result.
+
 A source counts as examined only if at least one of its files parsed
 successfully. Files that fail to parse are reported, not silently
 dropped, and do not stop the analysis.
@@ -61,6 +71,7 @@ from corrobora.correlation.context import (
     is_process_creation_log,
     is_system_hive,
 )
+from corrobora.correlation.download_execution import DownloadFinding, link_downloads
 from corrobora.correlation.json_report import build_json_document, dump_json_document
 from corrobora.correlation.paths import CasePathDisplay
 from corrobora.correlation.program_execution import (
@@ -71,10 +82,17 @@ from corrobora.correlation.program_execution import (
 )
 from corrobora.correlation.report import (
     STATUS_LABELS,
+    render_download_report,
     render_evidence_list,
     render_program_execution_report,
 )
 from corrobora.extractors.evtx import extract_evtx_evidence
+from corrobora.extractors.hindsight import (
+    MAX_LISTED_PROBLEMS,
+    TESTED_HINDSIGHT_VERSIONS,
+    HindsightFile,
+    read_hindsight_downloads,
+)
 from corrobora.extractors.prefetch import extract_prefetch_evidence
 from corrobora.extractors.registry import extract_registry_evidence
 from corrobora.extractors.userassist import USERASSIST_KEY_PATH, extract_userassist_evidence
@@ -130,8 +148,11 @@ class CollectionResult:
     """Evidence gathered from a case, plus an account of how.
 
     Attributes:
-        records: All extracted evidence.
+        records: All extracted execution evidence.
         sources: Per-source collection details, keyed by artifact type.
+        hindsight: Each Hindsight JSONL file that was read.
+        hindsight_failed: ``(file, reason)`` for each Hindsight file that
+            could not be read.
     """
 
     records: list[EvidenceRecord] = field(default_factory=list)
@@ -143,6 +164,18 @@ class CollectionResult:
             ArtifactType.USERASSIST: SourceCollection(),
         }
     )
+    hindsight: list[HindsightFile] = field(default_factory=list)
+    hindsight_failed: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def hindsight_requested(self) -> bool:
+        """Whether any Hindsight file was given."""
+        return bool(self.hindsight or self.hindsight_failed)
+
+    @property
+    def downloads(self) -> list[EvidenceRecord]:
+        """Download records from every Hindsight file read."""
+        return [record for file in self.hindsight for record in file.downloads]
 
     @property
     def examined(self) -> set[ArtifactType]:
@@ -150,13 +183,18 @@ class CollectionResult:
         return {source for source, info in self.sources.items() if info.parsed}
 
 
-def collect_evidence(artifacts: DiscoveredArtifacts, all_evtx: bool = False) -> CollectionResult:
+def collect_evidence(
+    artifacts: DiscoveredArtifacts,
+    all_evtx: bool = False,
+    hindsight_paths: Sequence[str] = (),
+) -> CollectionResult:
     """Parse a case's artifacts and extract program-execution evidence.
 
     Args:
         artifacts: Artifact files discovered in the case.
         all_evtx: Parse every ``.evtx`` file rather than only Security and
             Sysmon logs.
+        hindsight_paths: Hindsight JSONL files to read downloads from.
 
     Returns:
         The extracted evidence and a per-source account of which files
@@ -203,6 +241,17 @@ def collect_evidence(artifacts: DiscoveredArtifacts, all_evtx: bool = False) -> 
         result.records,
         lambda path: _extract_ntuser_hive(path, userassist_info.incomplete),
     )
+
+    for path in hindsight_paths:
+        try:
+            result.hindsight.append(read_hindsight_downloads(path))
+        except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+            # As in _collect: one unreadable file is reported, not fatal.
+            # An OSError's text repeats the path (escaped, on Windows), so
+            # only its message is kept; the path is listed alongside it.
+            reason = (exc.strerror or str(exc)) if isinstance(exc, OSError) else str(exc)
+            logger.warning("Could not read Hindsight file '%s': %s", path, reason)
+            result.hindsight_failed.append((path, reason))
 
     return result
 
@@ -381,7 +430,42 @@ def render_collection_summary(
             lines.append(f"      {len(info.skipped)} {notes[source]}")
     if mft_count:
         lines.append(f"  MFT: {mft_count} file(s) found; not used by this analysis")
+    if collection.hindsight_requested:
+        lines.extend(_hindsight_summary_lines(collection))
     return "\n".join(lines) + "\n"
+
+
+def _hindsight_summary_lines(collection: CollectionResult) -> list[str]:
+    label = SOURCE_LABELS[ArtifactType.BROWSER_DOWNLOAD]
+    lines = [
+        f"  {label}: {len(collection.hindsight)} file(s) read, "
+        f"{len(collection.hindsight_failed)} failed (not an execution source)"
+    ]
+    tested = ", ".join(sorted(TESTED_HINDSIGHT_VERSIONS))
+    for file in collection.hindsight:
+        lines.append(
+            f"      read: {file.path} (SHA-256 {file.sha256}; Hindsight "
+            f"{', '.join(file.versions)}; {len(file.downloads)} download(s), "
+            f"{len(file.unfinished)} not finished (canceled or interrupted, no file saved), "
+            f"{file.opened_rows} opened row(s) "
+            f"merged, {file.other_records} other record(s) ignored)"
+        )
+        if file.untested_versions:
+            lines.append(
+                f"      warning: {file.path} was written by Hindsight "
+                f"{', '.join(file.untested_versions)}; this reader was tested with {tested}, "
+                "so check the downloads against Hindsight's own output"
+            )
+        if file.problems:
+            shown = "; ".join(file.problems[:MAX_LISTED_PROBLEMS])
+            more = len(file.problems) - MAX_LISTED_PROBLEMS
+            lines.append(
+                f"      incomplete: {file.path} ({len(file.problems)} line(s) could not be "
+                f"fully read: {shown}{f'; and {more} more' if more > 0 else ''})"
+            )
+    for path, reason in collection.hindsight_failed:
+        lines.append(f"      failed: {path} ({reason})")
+    return lines
 
 
 def render_subject_summary(findings: list[ProgramExecutionFinding]) -> str:
@@ -452,6 +536,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Program to report on (e.g. powershell.exe). Repeatable. "
             "Omit to summarize every program with execution evidence."
+        ),
+    )
+    parser.add_argument(
+        "--hindsight",
+        action="append",
+        metavar="FILE",
+        help=(
+            "A JSONL file written by Hindsight. Its download records are linked to "
+            "execution evidence for the same file name. Repeatable."
         ),
     )
     parser.add_argument(
@@ -526,6 +619,24 @@ def _relativize(collection: CollectionResult, display: CasePathDisplay) -> Colle
     result = CollectionResult(
         records=[replace(r, source_path=display(r.source_path)) for r in collection.records]
     )
+    # A Hindsight file is the examiner's own output, outside the case:
+    # show only its name, so no folder (or user name) appears. Files that
+    # share a name are told apart by the start of their hash.
+    names = [Path(file.path).name for file in collection.hindsight]
+    result.hindsight = []
+    for file, name in zip(collection.hindsight, names):
+        label = f"{name} ({file.sha256[:12]})" if names.count(name) > 1 else name
+        result.hindsight.append(
+            replace(
+                file,
+                path=label,
+                downloads=[replace(r, source_path=label) for r in file.downloads],
+            )
+        )
+    result.hindsight_failed = [
+        (Path(path).name, reason.replace(path, Path(path).name))
+        for path, reason in collection.hindsight_failed
+    ]
     for source, info in collection.sources.items():
         result.sources[source] = SourceCollection(
             parsed=[display(path) for path in info.parsed],
@@ -557,7 +668,11 @@ class LoadedCase:
 
 
 def load_case_evidence(
-    case: str, *, relative_paths: bool = False, all_evtx: bool = False
+    case: str,
+    *,
+    relative_paths: bool = False,
+    all_evtx: bool = False,
+    hindsight_paths: Sequence[str] = (),
 ) -> LoadedCase:
     """Discover a case's artifacts and collect program-execution evidence.
 
@@ -570,6 +685,8 @@ def load_case_evidence(
             module docstring).
         all_evtx: Parse every ``.evtx`` file, not only Security and
             Sysmon logs.
+        hindsight_paths: Hindsight JSONL files to read downloads from.
+            With relative paths, only their names are shown.
 
     Returns:
         The collected evidence.
@@ -584,7 +701,7 @@ def load_case_evidence(
         display = CasePathDisplay(case, artifacts)
         artifacts = _sorted_for_display(artifacts, display)
         label = Path(case).name
-    collection = collect_evidence(artifacts, all_evtx=all_evtx)
+    collection = collect_evidence(artifacts, all_evtx=all_evtx, hindsight_paths=hindsight_paths)
     if display is not None:
         collection = _relativize(collection, display)
     return LoadedCase(label=label, collection=collection, mft_count=len(artifacts.mft_paths))
@@ -624,6 +741,23 @@ def correlate_subjects(
     return found, missing
 
 
+def correlate_downloads(
+    collection: CollectionResult, subjects: Sequence[str] | None = None
+) -> tuple[list[DownloadFinding], int]:
+    """Link the collected downloads to execution evidence.
+
+    Args:
+        collection: The collected evidence.
+        subjects: Programs to report on, as given (normalized here), or
+            ``None`` (or empty) for every download.
+
+    Returns:
+        See :func:`~corrobora.correlation.download_execution.link_downloads`.
+    """
+    wanted = [normalize_executable_name(s) for s in subjects] if subjects else None
+    return link_downloads(collection.downloads, collection.records, collection.examined, wanted)
+
+
 def _main(argv: Sequence[str] | None = None) -> int:
     """Run program-execution corroboration from the command line.
 
@@ -633,7 +767,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         The process exit code: 0 on success, 1 if the case cannot be
-        loaded.
+        loaded or a ``--hindsight`` file does not exist.
     """
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -644,9 +778,16 @@ def _main(argv: Sequence[str] | None = None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
 
+    missing_files = [path for path in args.hindsight or () if not Path(path).is_file()]
+    if missing_files:
+        logger.error("Hindsight file not found: %s", ", ".join(missing_files))
+        return 1
     try:
         case = load_case_evidence(
-            args.case, relative_paths=args.relative_paths, all_evtx=args.all_evtx
+            args.case,
+            relative_paths=args.relative_paths,
+            all_evtx=args.all_evtx,
+            hindsight_paths=args.hindsight or (),
         )
     except InvalidCasePathError as exc:
         logger.error("Could not load case: %s", exc)
@@ -669,6 +810,7 @@ def _json_output(
 ) -> str:
     """Build the ``--format json`` output."""
     findings, missing = correlate_subjects(collection, args.window, args.subject)
+    downloads = correlate_downloads(collection, args.subject)
     return dump_json_document(
         build_json_document(
             case_label,
@@ -677,6 +819,7 @@ def _json_output(
             mft_count,
             findings=findings,
             subjects_without_evidence=missing,
+            downloads=downloads if collection.hindsight_requested else None,
         )
     )
 
@@ -717,6 +860,9 @@ def _text_output(
             out.append("\n" + render_program_execution_report(finding) + "\n")
             if args.list_evidence:
                 out.append(render_evidence_list(collection.records, finding) + "\n")
+    if collection.hindsight_requested:
+        out.append("\n" + "=" * 48 + "\n\n")
+        out.append(render_download_report(*correlate_downloads(collection, args.subject)))
     return "".join(out)
 
 

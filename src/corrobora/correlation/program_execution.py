@@ -84,6 +84,7 @@ SOURCE_LABELS: dict[ArtifactType, str] = {
     ArtifactType.SRUM: "SRUM",
     ArtifactType.SHELLBAGS: "ShellBags",
     ArtifactType.USERASSIST: "UserAssist",
+    ArtifactType.BROWSER_DOWNLOAD: "Browser downloads (Hindsight)",
     ArtifactType.EXTERNAL_CSV: "External CSV",
 }
 

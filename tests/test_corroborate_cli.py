@@ -612,3 +612,178 @@ class TestPublicApi:
     def test_missing_case(self, tmp_path):
         with pytest.raises(InvalidCasePathError):
             corroborate_case(tmp_path / "nope", timedelta(seconds=30))
+
+
+def _hindsight_file(directory: Path, version: str = "2026.11") -> Path:
+    """A synthetic Hindsight JSONL file, outside the case, with two downloads."""
+    directory.mkdir(parents=True, exist_ok=True)
+    lines = [
+        {
+            "parser": f"hindsight/{version}",
+            "data_type": "chrome:history:file_downloaded",
+            "timestamp_desc": "File Downloaded",
+            "datetime": (BASE - timedelta(minutes=1)).isoformat(),
+            "url": "https://example.test/powershell.exe",
+            "full_path": _PS_PATH,
+            "state_friendly": "Complete",
+            "opened": 0,
+        },
+        {
+            "parser": f"hindsight/{version}",
+            "data_type": "chrome:history:file_downloaded",
+            "timestamp_desc": "File Downloaded",
+            "datetime": (BASE + timedelta(minutes=10)).isoformat(),
+            "url": "https://example.test/setup.exe",
+            "full_path": r"C:\Users\analyst\Downloads\setup.exe",
+        },
+    ]
+    path = directory / "hindsight output.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return path
+
+
+class TestHindsight:
+    """--hindsight: browser downloads linked to execution evidence."""
+
+    _NAMES = ["POWERSHELL.EXE-12345678.pf", "Security.evtx", "SYSTEM"]
+
+    def _case(self, tmp_path: Path) -> Path:
+        case = tmp_path / "demo-case"
+        case.mkdir()
+        return _case(case, self._NAMES)
+
+    def _text(self, tmp_path, capsys, *extra: str) -> str:
+        case = self._case(tmp_path)
+        hindsight = _hindsight_file(tmp_path / "examiner")
+        code = cli._main(  # pylint: disable=protected-access
+            [str(case), "--window", "300", "--hindsight", str(hindsight), *extra]
+        )
+        assert code == 0
+        return capsys.readouterr().out
+
+    def test_summary_and_downloads_section(self, tmp_path, capsys):
+        out = self._text(tmp_path, capsys)
+        assert "Browser downloads (Hindsight): 1 file(s) read, 0 failed" in out
+        assert "Hindsight 2026.11; 2 download(s)" in out
+        assert "SHA-256 " in out
+        assert "powershell.exe: RAN AFTER DOWNLOAD" in out
+        assert "setup.exe: NO EXECUTION EVIDENCE" in out
+        # The download is not an execution source: the result is unchanged.
+        assert "powershell.exe  CORROBORATED" in out
+
+    def test_subject_limits_downloads(self, tmp_path, capsys):
+        out = self._text(tmp_path, capsys, "--subject", "setup.exe")
+        assert "setup.exe: NO EXECUTION EVIDENCE" in out
+        assert "powershell.exe: RAN AFTER" not in out
+
+    def test_relative_paths_show_only_the_file_name(self, tmp_path, capsys):
+        out = self._text(tmp_path, capsys, "--relative-paths")
+        assert "read: hindsight output.jsonl (" in out
+        assert "Record: hindsight output.jsonl, line 1" in out
+        assert str(tmp_path) not in out
+
+    def test_untested_version_warned(self, tmp_path, capsys):
+        case = self._case(tmp_path)
+        hindsight = _hindsight_file(tmp_path / "examiner", version="2099.01")
+        cli._main(  # pylint: disable=protected-access
+            [str(case), "--window", "300", "--hindsight", str(hindsight)]
+        )
+        out = capsys.readouterr().out
+        assert "was written by Hindsight 2099.01; this reader was tested with 2026.11" in out
+
+    def test_not_hindsight_output_is_a_failure(self, tmp_path, capsys):
+        case = self._case(tmp_path)
+        other = tmp_path / "other.jsonl"
+        other.write_text('{"parser": "plaso"}\n', encoding="utf-8")
+        code = cli._main(  # pylint: disable=protected-access
+            [str(case), "--window", "300", "--hindsight", str(other)]
+        )
+        out = capsys.readouterr().out
+        assert code == 0
+        assert "0 file(s) read, 1 failed" in out
+        assert "not Hindsight JSONL" in out
+
+    def test_missing_file_returns_1(self, tmp_path):
+        case = self._case(tmp_path)
+        code = cli._main(  # pylint: disable=protected-access
+            [str(case), "--window", "300", "--hindsight", str(tmp_path / "missing.jsonl")]
+        )
+        assert code == 1
+
+    def test_no_download_section_without_hindsight(self, tmp_path, capsys):
+        cli._main([str(self._case(tmp_path)), "--window", "300"])  # pylint: disable=protected-access
+        out = capsys.readouterr().out
+        assert "Downloads (Hindsight)" not in out
+        assert "Browser downloads" not in out
+
+    def test_json_keys(self, tmp_path):
+        case = self._case(tmp_path)
+        hindsight = _hindsight_file(tmp_path / "examiner")
+        document = corroborate_case(case, timedelta(seconds=300), hindsight=[hindsight])
+        (file,) = document["hindsight_files"]
+        assert file["path"] == "hindsight output.jsonl"
+        assert file["hindsight_versions"] == ["2026.11"]
+        assert file["untested_versions"] == []
+        assert file["downloads"] == 2
+        assert document["hindsight_failed"] == []
+        assert document["downloads_not_listed"] == 0
+        first, second = document["downloads"]
+        assert first["subject"] == "powershell.exe"
+        assert first["status"] == "ran_after_download"
+        assert first["download"]["timestamp_semantics"] == "browser_download_start"
+        assert first["download"]["anchor"] == "not_execution_time"
+        evtx = next(m for m in first["matches"] if m["source"] == "evtx")
+        assert evtx["after_download"] is True
+        assert evtx["path_match"] is True
+        assert second["status"] == "no_execution_evidence"
+        assert second["matches"] == []
+
+    def test_json_same_as_command(self, tmp_path):
+        case = self._case(tmp_path)
+        hindsight = _hindsight_file(tmp_path / "examiner")
+        out_file = tmp_path / "out.json"
+        cli._main(  # pylint: disable=protected-access
+            [
+                str(case),
+                "--window",
+                "300",
+                "--relative-paths",
+                "--format",
+                "json",
+                "--hindsight",
+                str(hindsight),
+                "--output",
+                str(out_file),
+            ]
+        )
+        document = corroborate_case(case, timedelta(seconds=300), hindsight=[hindsight])
+        assert dump_json_document(document) == out_file.read_text(encoding="utf-8")
+
+    def test_files_with_the_same_name_are_told_apart(self, tmp_path):
+        case = self._case(tmp_path)
+        first = _hindsight_file(tmp_path / "alice")
+        second = _hindsight_file(tmp_path / "bob", version="2026.12")
+        document = corroborate_case(
+            case, timedelta(seconds=300), hindsight=[first, second]
+        )
+        paths = [file["path"] for file in document["hindsight_files"]]
+        assert len(set(paths)) == 2
+        assert all(path.startswith("hindsight output.jsonl (") for path in paths)
+        sources = {d["download"]["source_path"] for d in document["downloads"]}
+        assert sources == set(paths)
+        assert "alice" not in str(document) and "bob" not in str(document)
+
+    def test_json_keys_absent_without_hindsight(self, tmp_path):
+        document = corroborate_case(self._case(tmp_path), timedelta(seconds=300))
+        assert "downloads" not in document
+        assert "hindsight_files" not in document
+
+    def test_api_unreadable_file_listed(self, tmp_path):
+        document = corroborate_case(
+            self._case(tmp_path), timedelta(seconds=300), hindsight=[tmp_path / "missing.jsonl"]
+        )
+        assert document["hindsight_files"] == []
+        failed = document["hindsight_failed"][0]
+        assert failed["path"] == "missing.jsonl"
+        assert "No such file" in failed["reason"] or "cannot find" in failed["reason"]
+        assert tmp_path.name not in failed["reason"]

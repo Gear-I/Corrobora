@@ -91,6 +91,7 @@ class ArtifactType(str, Enum):
     SRUM = "srum"
     SHELLBAGS = "shellbags"
     USERASSIST = "userassist"
+    BROWSER_DOWNLOAD = "browser_download"
     EXTERNAL_CSV = "external_csv"
 
 

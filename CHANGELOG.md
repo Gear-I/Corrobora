@@ -20,6 +20,19 @@ commands, output formats, and APIs may change between minor releases.
   yet, and reports say so next to the time
   ([docs/userassist-measurement.md](docs/userassist-measurement.md)
   describes how to measure it).
+- **Browser downloads linked to execution evidence.**
+  `corrobora-corroborate --hindsight FILE` (and `corroborate_case(...,
+  hindsight=[...])`) reads the download records from a JSONL file
+  written by Hindsight and adds a Downloads section. For each
+  downloaded executable, it shows whether execution evidence for the
+  same file name is dated after the download, and whether the full path
+  matches. The file's SHA-256 and Hindsight version are shown, and lines
+  that can't be read are listed. Canceled and interrupted downloads are
+  counted but not linked, since they saved no file. Downloads are not an execution source
+  and don't change program-execution results. The JSON output gains
+  `hindsight_files`, `hindsight_failed`, `downloads` and
+  `downloads_not_listed`, only when `--hindsight` is given. Tested on
+  synthetic Hindsight output only.
 
 ### Changed
 

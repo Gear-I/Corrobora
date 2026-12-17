@@ -15,8 +15,24 @@ Shape (``format_version`` 1)::
                     incomplete} ],
       "mft_files_found": 0,
       "findings": [ {subject, status, status_label, sources, explanation} ],
-      "subjects_without_evidence": ["cmd.exe"]
+      "subjects_without_evidence": ["cmd.exe"],
+      "hindsight_files": [ {path, sha256, hindsight_versions,
+                            untested_versions, downloads,
+                            unfinished_download_lines, opened_rows_merged,
+                            other_records_ignored, problems} ],
+      "hindsight_failed": [ {path, reason} ],
+      "downloads": [ {subject, status, status_label, download, matches,
+                      explanation} ],
+      "downloads_not_listed": 0
     }
+
+The last four keys (added after 0.5.0) are present only when Hindsight
+files were given (``--hindsight``). A download's ``status`` is a
+``DownloadLinkStatus`` value (``ran_after_download``,
+``execution_not_after_download``, ``no_execution_evidence``); ``download``
+is a record, and each of ``matches`` is ``{after_download, path_match,
+record}``, earliest first. ``after_download`` is ``null`` when the two
+times cannot be compared.
 
 A ``source`` is an ``ArtifactType`` value: ``prefetch``, ``evtx``,
 ``registry`` (BAM/DAM) or ``userassist`` (added after 0.5.0). A consumer
@@ -55,6 +71,11 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from corrobora.correlation.download_execution import (
+    DOWNLOAD_STATUS_LABELS,
+    DownloadFinding,
+    ExecutionMatch,
+)
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
     ProgramExecutionFinding,
@@ -77,6 +98,7 @@ def build_json_document(  # pylint: disable=too-many-arguments
     *,
     findings: Sequence[ProgramExecutionFinding],
     subjects_without_evidence: Sequence[str] = (),
+    downloads: tuple[Sequence[DownloadFinding], int] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON document for corroboration results.
 
@@ -89,12 +111,16 @@ def build_json_document(  # pylint: disable=too-many-arguments
         findings: The findings to include, in output order.
         subjects_without_evidence: Requested subjects with no execution
             evidence in the examined sources.
+        downloads: The download findings and the count not listed, from
+            :func:`~corrobora.correlation.download_execution.link_downloads`,
+            or ``None`` when no Hindsight file was given (the download
+            keys are then left out).
 
     Returns:
         The document, made only of JSON types (dicts, lists, strings,
         numbers, booleans, ``None``), in output order.
     """
-    return {
+    document: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
         "case": case,
         "window_seconds": int(window.total_seconds()),
@@ -117,6 +143,28 @@ def build_json_document(  # pylint: disable=too-many-arguments
         "findings": [_finding(finding) for finding in findings],
         "subjects_without_evidence": list(subjects_without_evidence),
     }
+    if downloads is not None:
+        download_findings, not_listed = downloads
+        document["hindsight_files"] = [
+            {
+                "path": file.path,
+                "sha256": file.sha256,
+                "hindsight_versions": list(file.versions),
+                "untested_versions": list(file.untested_versions),
+                "downloads": len(file.downloads),
+                "unfinished_download_lines": list(file.unfinished),
+                "opened_rows_merged": file.opened_rows,
+                "other_records_ignored": file.other_records,
+                "problems": list(file.problems),
+            }
+            for file in collection.hindsight
+        ]
+        document["hindsight_failed"] = [
+            {"path": path, "reason": reason} for path, reason in collection.hindsight_failed
+        ]
+        document["downloads"] = [_download(finding) for finding in download_findings]
+        document["downloads_not_listed"] = not_listed
+    return document
 
 
 def dump_json_document(document: Mapping[str, Any]) -> str:
@@ -137,6 +185,26 @@ def _finding(finding: ProgramExecutionFinding) -> dict[str, Any]:
         "status_label": STATUS_LABELS[finding.status],
         "sources": [_observation(source) for source in finding.sources],
         "explanation": list(finding.explanation),
+    }
+
+
+def _download(finding: DownloadFinding) -> dict[str, Any]:
+    return {
+        "subject": finding.download.subject,
+        "status": finding.status.value,
+        "status_label": DOWNLOAD_STATUS_LABELS[finding.status],
+        "download": _record(finding.download),
+        "matches": [_match(match) for match in finding.matches],
+        "explanation": list(finding.explanation),
+    }
+
+
+def _match(match: ExecutionMatch) -> dict[str, Any]:
+    return {
+        "after_download": match.after_download,
+        "path_match": match.path_match,
+        "source": match.record.artifact_type.value,
+        "record": _record(match.record),
     }
 
 

@@ -38,6 +38,11 @@ interpretation to the examiner.
   within an examiner-chosen time window: *Corroborated*, *Partially
   Corroborated*, or *Needs Review*, with a plain-language explanation.
   Run it with `Corrobora-corroborate`.
+- **Downloads linked to execution** -- reads the browser download records
+  from a [Hindsight](https://github.com/RyanDFIR/hindsight) JSONL file and
+  shows, for each downloaded executable, whether execution evidence for
+  the same file name is dated after the download, and whether the full
+  path matches. Run it with `Corrobora-corroborate --hindsight`.
 - **Correlation engine** -- a rule-based, fully deterministic (no AI/ML)
   engine that cross-references all four artifact types to surface
   discrepancies and anomalies for examiner review, ranked by severity.
@@ -239,6 +244,9 @@ Corrobora-corroborate "C:\triage\case001" --window 300
 # The same results as JSON, for other tools to read
 Corrobora-corroborate "C:\triage\case001" --window 300 --format json --output results.json
 
+# Also link browser downloads (from Hindsight's JSONL output) to execution
+Corrobora-corroborate "C:\triage\case001" --window 300 --hindsight "C:\work\hindsight.jsonl"
+
 # Launch the GUI
 Corrobora-gui
 ```
@@ -260,7 +268,46 @@ for finding in document["findings"]:
 `corroborate_case` returns the document `--format json` writes, as
 Python data. Paths are relative to the case by default. It doesn't print,
 write files, exit, or configure logging. The window is required, as on
-the command line.
+the command line. Pass `hindsight=[path]` for the download results.
+
+## Linking browser downloads to execution (Hindsight)
+
+[Hindsight](https://github.com/RyanDFIR/hindsight) parses Chromium,
+Firefox and Safari browser data. Corrobora reads the download records
+from Hindsight's JSONL output and links each downloaded executable to
+the execution evidence it already collects:
+
+1. Run Hindsight on the browser profile with `-f jsonl`, writing its
+   output **outside** the evidence folder.
+2. Pass that file to `Corrobora-corroborate --hindsight FILE`
+   (repeatable, one file per profile or user).
+
+The output gains a **Downloads (Hindsight)** section. Each download of an
+`.exe`, `.com` or `.scr` file, and any other download whose name has
+execution evidence, gets one of three results:
+
+- *Ran after download*: execution evidence for that file name is dated
+  at or after the download started.
+- *Execution not shown after download*: there is execution evidence for
+  the name, but it is earlier, or one side has no time.
+- *No execution evidence*: nothing in the examined sources has the name.
+  This does not show that the file never ran.
+
+Matching is by file name. Each match also says whether the full path is
+the same, ignoring the drive letter or `\Device\HarddiskVolumeN`
+prefix. A name-only match may be a different file with the same name.
+Prefetch records only the name and UserAssist a known-folder GUID, so
+they never match by path. Downloads are not an execution source: they
+never change a program-execution result.
+
+The Hindsight file's SHA-256 and Hindsight version are shown. Lines that
+can't be read are listed with their line numbers. Downloads that didn't
+finish (canceled or interrupted) saved no file that could have run, so
+they are counted, not linked. Only the download
+records are read: Hindsight's author describes them as settled, while
+other record types are still changing. This reader was checked against
+Hindsight 2026.11; output from another version is still read, with a
+warning.
 
 ## Using Corrobora with Chronoscope
 
@@ -354,6 +401,9 @@ What has and hasn't been tested:
   argument and every report says so.
 - **Sysmon Event ID 1 extraction** is tested only against synthetic
   events, not real Sysmon logs.
+- **The Hindsight download reader** is tested only against synthetic
+  JSONL files shaped like Hindsight 2026.11's output, not against output
+  from real browser profiles.
 
 Known limitations of the evidence itself:
 

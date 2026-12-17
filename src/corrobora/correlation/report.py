@@ -7,10 +7,11 @@ and never labels a discrepancy as anti-forensic activity.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from corrobora.correlation.download_execution import DOWNLOAD_STATUS_LABELS, DownloadFinding
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
     CorroborationStatus,
@@ -253,3 +254,114 @@ def _list_detail(record: EvidenceRecord) -> str:
     ):
         return f"{name}, run count {metadata['run_count']}"
     return name
+
+
+# --------------------------------------------------------------------------
+# Downloads
+# --------------------------------------------------------------------------
+
+
+def render_download_report(findings: Sequence[DownloadFinding], not_listed: int) -> str:
+    """Render the download findings as plain text.
+
+    Each download shows what the browser recorded, every execution record
+    with the same file name (time, source, whether it is after the
+    download, whether the full path matches), and an explanation.
+
+    Args:
+        findings: From :func:`~corrobora.correlation.download_execution.link_downloads`.
+        not_listed: Downloads left out because they are not executables
+            and nothing executed under their name.
+
+    Returns:
+        The section text, ending with a newline.
+    """
+    lines = ["Downloads (Hindsight)", _RULE]
+    if not findings:
+        lines += ["", "No downloaded executables, and no downloads matching execution evidence."]
+    for finding in findings:
+        lines += ["", *_download_lines(finding)]
+    lines += ["", _RULE]
+    if not_listed:
+        lines.append(
+            f"{not_listed} other download(s) not listed: not executables, and no execution "
+            "evidence has their names."
+        )
+    lines += [
+        "Matching is by file name. Path: same = the execution record has the "
+        "download's full path (drive or volume not compared); name only = it doesn't, "
+        "or records no full path.",
+        "Order: after / before = dated after or before the download started; "
+        "- = not comparable (no time).",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _download_lines(finding: DownloadFinding) -> list[str]:
+    download = finding.download
+    meta = download.metadata
+    started = (
+        "no readable time"
+        if download.timestamp is None
+        else download.timestamp.strftime("%Y-%m-%d %H:%M:%S UTC")
+    )
+    lines = [
+        f"{download.subject}: {DOWNLOAD_STATUS_LABELS[finding.status]}",
+        f"  Download started: {started}"
+        + (f" (ended {_iso_as_utc_text(meta['end_time'])})" if meta.get("end_time") else ""),
+        f"  Saved to: {download.subject_raw}",
+    ]
+    if meta.get("url"):
+        lines.append(f"  URL: {meta['url']}")
+    meta = {**meta, "opened_text": _yes_no(meta.get("opened"))}
+    details = [
+        f"{label}: {meta[key]}"
+        for key, label in (
+            ("browser", "browser"),
+            ("state", "state"),
+            ("danger_type", "danger"),
+            ("opened_text", "opened"),
+            ("sha256", "SHA-256"),
+        )
+        if meta.get(key) not in (None, "")
+    ]
+    if details:
+        lines.append("  " + ", ".join(details))
+    lines.append(f"  Record: {Path(download.source_path).name}, {download.record_ref}")
+    if finding.matches:
+        rows = [("Order", "Time (UTC)", "Source", "Marks", "Path", "Recorded as", "Detail")]
+        for match in finding.matches:
+            record = match.record
+            rows.append(
+                (
+                    {True: "after", False: "before", None: "-"}[match.after_download],
+                    _format_time_ms(record),
+                    SOURCE_LABELS.get(record.artifact_type, record.artifact_type.value),
+                    _mark(record),
+                    "same" if match.path_match else "name only",
+                    record.subject_raw,
+                    f"{_short_ref(record)}; {_list_detail(record)}",
+                )
+            )
+        widths = [max(len(row[col]) for row in rows) for col in range(len(rows[0]) - 1)]
+        lines.append("  Execution evidence with this name:")
+        for row in rows:
+            cells = [cell.ljust(width) for cell, width in zip(row[:-1], widths)]
+            lines.append(("    " + "  ".join(cells) + "  " + row[-1]).rstrip())
+    lines += [f"  {sentence}" for sentence in finding.explanation]
+    return lines
+
+
+def _iso_as_utc_text(value: str) -> str:
+    """Show an ISO 8601 UTC time from metadata like the other report times."""
+    try:
+        return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except ValueError:
+        return value
+
+
+def _yes_no(value: object) -> str | None:
+    """Chromium stores ``opened`` as 0 or 1; show it as no or yes."""
+    if isinstance(value, bool) or value in (0, 1):
+        return "yes" if value else "no"
+    return None if value is None else str(value)
