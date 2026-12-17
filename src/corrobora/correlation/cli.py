@@ -446,8 +446,8 @@ def _hindsight_summary_lines(collection: CollectionResult) -> list[str]:
         lines.append(
             f"      read: {file.path} (SHA-256 {file.sha256}; Hindsight "
             f"{', '.join(file.versions)}; {len(file.downloads)} download(s), "
-            f"{file.opened_rows} opened row(s) merged, {file.other_records} other record(s) "
-            "ignored)"
+            f"{file.unsaved} canceled with no file saved, {file.opened_rows} opened row(s) "
+            f"merged, {file.other_records} other record(s) ignored)"
         )
         if file.untested_versions:
             lines.append(

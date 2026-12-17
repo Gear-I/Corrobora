@@ -13,7 +13,10 @@ Which records are read:
     by browser engine). Hindsight writes a second row for a download that
     was opened from the browser (``timestamp_desc`` "Last Access Time");
     that row repeats the download, so it is counted and skipped, and the
-    first row's ``last_access_time`` is kept instead. Every other record
+    first row's ``last_access_time`` is kept instead. A download that
+    saved no file (canceled or interrupted before any bytes arrived, so
+    Chromium stores an empty path) is counted, not listed as a problem.
+    Every other record
     type is ignored: its format is still changing (Hindsight's author
     describes the download records as settled, and cache, IndexedDB and
     similar records as still in flux).
@@ -63,6 +66,7 @@ _DOWNLOAD_DATA_TYPE_SUFFIX = ":history:file_downloaded"
 _OPENED_ROW_DESC = "Last Access Time"
 _PARSER_PREFIX = "hindsight/"
 _PATH_FIELDS = ("full_path", "target_path", "current_path")
+_NOT_SAVED_STATES = frozenset({"canceled", "cancelled", "interrupted"})
 
 # Problems listed per file before summarizing the rest as a count.
 MAX_LISTED_PROBLEMS = 5
@@ -85,6 +89,8 @@ class HindsightFile:  # pylint: disable=too-many-instance-attributes
         opened_rows: "(opened)" rows skipped because they repeat a
             download.
         other_records: Records of other types, ignored.
+        unsaved: Download records with no file path that saved no file
+            (canceled or interrupted, or no bytes received).
         problems: ``"line N: reason"`` for each line or record that could
             not be fully read.
     """
@@ -95,6 +101,7 @@ class HindsightFile:  # pylint: disable=too-many-instance-attributes
     downloads: list[EvidenceRecord] = field(default_factory=list)
     opened_rows: int = 0
     other_records: int = 0
+    unsaved: int = 0
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -136,6 +143,9 @@ def read_hindsight_downloads(path: str | Path) -> HindsightFile:
         if item.get("timestamp_desc") == _OPENED_ROW_DESC:
             result.opened_rows += 1
             continue
+        if _file_path(item) is None and _never_saved(item):
+            result.unsaved += 1
+            continue
         record = _download_record(item, number, str(path), result.problems)
         if record is not None:
             result.downloads.append(record)
@@ -160,11 +170,9 @@ def _decode_line(raw_line: bytes, number: int, problems: list[str]) -> dict[str,
 def _download_record(
     item: dict[str, Any], number: int, source_path: str, problems: list[str]
 ) -> EvidenceRecord | None:
-    raw_path = next(
-        (item[key] for key in _PATH_FIELDS if isinstance(item.get(key), str) and item[key]),
-        None,
-    )
+    raw_path = _file_path(item)
     if raw_path is None:
+        # A completed download should name its file; this one doesn't.
         problems.append(f"line {number}: download record has no file path")
         return None
     file_path = file_path_from_uri(raw_path)
@@ -202,6 +210,21 @@ def _download_record(
         source_path=source_path,
         record_ref=f"line {number}",
         metadata={key: value for key, value in metadata.items() if value is not None},
+    )
+
+
+def _file_path(item: dict[str, Any]) -> str | None:
+    return next(
+        (item[key] for key in _PATH_FIELDS if isinstance(item.get(key), str) and item[key]),
+        None,
+    )
+
+
+def _never_saved(item: dict[str, Any]) -> bool:
+    """Whether a download record shows that no file was written."""
+    state = item.get("state_friendly")
+    return item.get("received_bytes") == 0 or (
+        isinstance(state, str) and state.lower() in _NOT_SAVED_STATES
     )
 
 

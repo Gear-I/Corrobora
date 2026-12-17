@@ -198,6 +198,29 @@ class TestOtherLines:
 class TestFile:
     """The file as a whole: hash, versions, wrong input."""
 
+    def test_canceled_download_without_file_is_counted_not_a_problem(self, tmp_path):
+        path = write_jsonl(
+            tmp_path / "h.jsonl",
+            download(
+                full_path=None,
+                target_path="",
+                current_path="",
+                state=2,
+                state_friendly="Canceled",
+                received_bytes=0,
+            ),
+        )
+        result = read_hindsight_downloads(path)
+        assert not result.downloads
+        assert result.unsaved == 1
+        assert not result.problems
+
+    def test_completed_download_without_path_is_a_problem(self, tmp_path):
+        path = write_jsonl(tmp_path / "h.jsonl", download(full_path=None, target_path=""))
+        result = read_hindsight_downloads(path)
+        assert result.unsaved == 0
+        assert result.problems == ["line 1: download record has no file path"]
+
     def test_hash_and_versions(self, tmp_path):
         path = write_jsonl(
             tmp_path / "h.jsonl", download(), download(parser="hindsight/2027.01")
