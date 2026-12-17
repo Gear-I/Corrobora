@@ -7,6 +7,8 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
 ### Added
 
 - **UserAssist as an evidence source for program-execution
@@ -28,11 +30,15 @@ commands, output formats, and APIs may change between minor releases.
   same file name is dated after the download, and whether the full path
   matches. The file's SHA-256 and Hindsight version are shown, and lines
   that can't be read are listed. Canceled and interrupted downloads are
-  counted but not linked, since they saved no file. Downloads are not an execution source
-  and don't change program-execution results. The JSON output gains
-  `hindsight_files`, `hindsight_failed`, `downloads` and
+  counted but not linked, since they saved no file. Downloads are not an
+  execution source and don't change program-execution results. The JSON
+  output gains `hindsight_files`, `hindsight_failed`, `downloads` and
   `downloads_not_listed`, only when `--hindsight` is given. Tested on
-  synthetic Hindsight output only.
+  synthetic Hindsight output, and once on a real Chrome profile with
+  Hindsight 2026.11 (Prefetch and Security log only).
+- [docs/audit-policy-4719-test.md](docs/audit-policy-4719-test.md): a
+  repeatable procedure for testing the Prefetch-vs-EVTX rule's
+  audit-policy coverage (Security Event ID 4719) on a real machine.
 
 ### Changed
 
@@ -268,7 +274,8 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.3.0

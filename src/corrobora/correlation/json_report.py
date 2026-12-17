@@ -26,7 +26,7 @@ Shape (``format_version`` 1)::
       "downloads_not_listed": 0
     }
 
-The last four keys (added after 0.5.0) are present only when Hindsight
+The last four keys (added in 0.6.0) are present only when Hindsight
 files were given (``--hindsight``). A download's ``status`` is a
 ``DownloadLinkStatus`` value (``ran_after_download``,
 ``execution_not_after_download``, ``no_execution_evidence``); ``download``
@@ -35,7 +35,7 @@ record}``, earliest first. ``after_download`` is ``null`` when the two
 times cannot be compared.
 
 A ``source`` is an ``ArtifactType`` value: ``prefetch``, ``evtx``,
-``registry`` (BAM/DAM) or ``userassist`` (added after 0.5.0). A consumer
+``registry`` (BAM/DAM) or ``userassist`` (added in 0.6.0). A consumer
 should accept values it doesn't know, since new evidence sources are
 added without a new ``format_version``. ``incomplete`` lists parsed files
 that had parts (e.g. registry keys or values) that could not be read, so
