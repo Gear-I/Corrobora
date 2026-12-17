@@ -212,13 +212,26 @@ class TestFile:
         )
         result = read_hindsight_downloads(path)
         assert not result.downloads
-        assert result.unsaved == 1
+        assert result.unfinished == [1]
         assert not result.problems
+
+    @pytest.mark.parametrize("state", ["Canceled", "Interrupted"])
+    def test_unfinished_download_with_target_is_not_linked(self, tmp_path, state):
+        # Canceled after its location was chosen: the target path is kept,
+        # but the in-progress file was deleted, so nothing could have run.
+        path = write_jsonl(
+            tmp_path / "h.jsonl",
+            download(),
+            download(state_friendly=state, current_path="", received_bytes=0),
+        )
+        result = read_hindsight_downloads(path)
+        assert len(result.downloads) == 1
+        assert result.unfinished == [2]
 
     def test_completed_download_without_path_is_a_problem(self, tmp_path):
         path = write_jsonl(tmp_path / "h.jsonl", download(full_path=None, target_path=""))
         result = read_hindsight_downloads(path)
-        assert result.unsaved == 0
+        assert not result.unfinished
         assert result.problems == ["line 1: download record has no file path"]
 
     def test_hash_and_versions(self, tmp_path):

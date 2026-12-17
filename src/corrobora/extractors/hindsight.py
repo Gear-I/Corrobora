@@ -14,8 +14,11 @@ Which records are read:
     was opened from the browser (``timestamp_desc`` "Last Access Time");
     that row repeats the download, so it is counted and skipped, and the
     first row's ``last_access_time`` is kept instead. A download that
-    saved no file (canceled or interrupted before any bytes arrived, so
-    Chromium stores an empty path) is counted, not listed as a problem.
+    did not finish (state canceled or interrupted, or no path and no
+    bytes received) saved no file that could have been run: Chromium
+    deletes the in-progress file on cancel, and stores no path at all if
+    the download was canceled before its location was chosen. Such
+    downloads are counted, by line number, and not linked to execution.
     Every other record
     type is ignored: its format is still changing (Hindsight's author
     describes the download records as settled, and cache, IndexedDB and
@@ -89,8 +92,8 @@ class HindsightFile:  # pylint: disable=too-many-instance-attributes
         opened_rows: "(opened)" rows skipped because they repeat a
             download.
         other_records: Records of other types, ignored.
-        unsaved: Download records with no file path that saved no file
-            (canceled or interrupted, or no bytes received).
+        unfinished: Line numbers of download records that did not finish,
+            so saved no file (see the module docstring).
         problems: ``"line N: reason"`` for each line or record that could
             not be fully read.
     """
@@ -101,7 +104,7 @@ class HindsightFile:  # pylint: disable=too-many-instance-attributes
     downloads: list[EvidenceRecord] = field(default_factory=list)
     opened_rows: int = 0
     other_records: int = 0
-    unsaved: int = 0
+    unfinished: list[int] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -143,8 +146,8 @@ def read_hindsight_downloads(path: str | Path) -> HindsightFile:
         if item.get("timestamp_desc") == _OPENED_ROW_DESC:
             result.opened_rows += 1
             continue
-        if _file_path(item) is None and _never_saved(item):
-            result.unsaved += 1
+        if _not_finished(item):
+            result.unfinished.append(number)
             continue
         record = _download_record(item, number, str(path), result.problems)
         if record is not None:
@@ -220,12 +223,12 @@ def _file_path(item: dict[str, Any]) -> str | None:
     )
 
 
-def _never_saved(item: dict[str, Any]) -> bool:
-    """Whether a download record shows that no file was written."""
+def _not_finished(item: dict[str, Any]) -> bool:
+    """Whether a download record shows that no finished file was saved."""
     state = item.get("state_friendly")
-    return item.get("received_bytes") == 0 or (
-        isinstance(state, str) and state.lower() in _NOT_SAVED_STATES
-    )
+    if isinstance(state, str) and state.lower() in _NOT_SAVED_STATES:
+        return True
+    return _file_path(item) is None and item.get("received_bytes") == 0
 
 
 def _read_time(value: Any, number: int, name: str, problems: list[str]) -> datetime | None:

@@ -301,7 +301,9 @@ they never match by path. Downloads are not an execution source: they
 never change a program-execution result.
 
 The Hindsight file's SHA-256 and Hindsight version are shown. Lines that
-can't be read are listed with their line numbers. Only the download
+can't be read are listed with their line numbers. Downloads that didn't
+finish (canceled or interrupted) saved no file that could have run, so
+they are counted, not linked. Only the download
 records are read: Hindsight's author describes them as settled, while
 other record types are still changing. This reader was checked against
 Hindsight 2026.11; output from another version is still read, with a
