@@ -1,4 +1,4 @@
-![Corrobora Logo](docs/Logo_Icon/Corrobora_logo.png)
+<p align="center"><img src="docs/Logo_Icon/Corrobora_logo.png" alt="Corrobora logo" width="360"></p>
 
 # Corrobora
 
