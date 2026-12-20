@@ -7,6 +7,23 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Copied files are no longer reported as timestomped.** A
+  `$STANDARD_INFORMATION` modification or access time older than the
+  `$FILE_NAME` creation time was enough for a high-severity
+  `mft_timestomping_detected` finding, but Windows keeps a file's
+  modification time when it copies it. A record is now flagged only if
+  its creation or MFT-modification time is older. Records with only an
+  older modification or access time are counted in one informational
+  finding. `timestamp_anomalies` still lists every older field.
+
+### Changed
+
+- The timestomping finding's description now says the times are
+  consistent with timestomping and names ordinary causes, instead of
+  saying they indicate it.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added

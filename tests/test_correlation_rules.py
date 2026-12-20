@@ -913,6 +913,61 @@ class TestMftTimestompingRule:
 
         assert not findings
 
+    def test_older_modification_times_are_one_info_finding(self) -> None:
+        # Copied files keep their modification time: reported, not flagged.
+        copies = tuple(
+            MftEntry(
+                "C_MFT",
+                _make_mft_record(
+                    record_number=number,
+                    filename=f"copy{number}.txt",
+                    timestamp_anomalies=("modification_time",),
+                ),
+            )
+            for number in range(7)
+        )
+        stomped = _make_mft_record(
+            record_number=9, likely_timestomped=True, timestamp_anomalies=("creation_time",)
+        )
+        context = CorrelationContext(
+            evtx_entries=(),
+            registry_value_entries=(),
+            prefetch_entries=(),
+            mft_entries=(*copies, MftEntry("C_MFT", stomped)),
+        )
+
+        findings = MftTimestompingRule().evaluate(context)
+
+        assert [finding.severity for finding in findings] == [Severity.HIGH, Severity.INFO]
+        assert "#9" in findings[0].description
+        summary = findings[1]
+        assert summary.description.startswith("7 MFT record(s)")
+        assert summary.score == 0
+        assert summary.source_paths == ("C_MFT",)
+        assert "copy0.txt" in summary.evidence[0]
+        assert summary.evidence[-1] == "... and 2 more record(s)"
+
+    def test_older_times_summary_names_each_records_mft_file(self) -> None:
+        # Record numbers repeat between volumes, so each line needs its file.
+        record = _make_mft_record(
+            record_number=43, filename="copy.txt", timestamp_anomalies=("modification_time",)
+        )
+        context = CorrelationContext(
+            evtx_entries=(),
+            registry_value_entries=(),
+            prefetch_entries=(),
+            mft_entries=(MftEntry("D_MFT", record), MftEntry("C_MFT", record)),
+        )
+
+        findings = MftTimestompingRule().evaluate(context)
+
+        assert len(findings) == 1
+        assert findings[0].evidence == (
+            "MFT record #43 ('copy.txt'): modification_time (in D_MFT)",
+            "MFT record #43 ('copy.txt'): modification_time (in C_MFT)",
+        )
+        assert findings[0].source_paths == ("C_MFT", "D_MFT")
+
     def test_default_context_has_no_mft_entries(self) -> None:
         # Confirms mft_entries defaults to empty so existing callers that
         # don't pass it (e.g. the GUI before this feature) still work.

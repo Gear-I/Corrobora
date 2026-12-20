@@ -17,13 +17,20 @@ Background:
       doing so requires direct manipulation of NTFS metadata
       structures, which is far less common and far more detectable.
 
-    Under normal, non-tampered use, a file's SI timestamps are set
-    equal to its FN timestamps at creation and only move *forward*
-    from there (as the file is modified/accessed). An SI timestamp
-    that is *earlier* than the file's FN creation time is not
-    achievable through normal filesystem activity -- it is a strong,
-    well-established indicator that SI was deliberately backdated.
-    This module flags exactly that condition.
+    When a file is created, its SI and FN timestamps are set to the
+    same time. What an SI timestamp *earlier* than the FN creation time
+    means depends on the field:
+
+    - **Creation** or **MFT-modification** time: not expected when a
+      file is created, copied or edited normally. This module flags the
+      record as likely timestomped. It is a lead, not proof: programs
+      that restore a file's original creation time (some archive,
+      backup and installer software, or a move from another volume) can
+      leave an older creation time too.
+    - **Modification** or **access** time only: ordinary. Windows keeps
+      the original modification time when it copies a file, and archive
+      tools restore it. The fields are listed in
+      ``timestamp_anomalies``, but the record is not flagged.
 
 This module has no third-party dependencies: the MFT record binary
 format is parsed directly from the raw ``$MFT`` file using the
@@ -87,6 +94,12 @@ _WINDOWS_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
 # Tolerance for SI-vs-FN timestamp comparison, to absorb filesystem
 # timestamp rounding/precision differences rather than flagging noise.
 _ANOMALY_TOLERANCE = timedelta(seconds=1)
+
+# The $STANDARD_INFORMATION fields that mark a record as likely
+# timestomped when they predate $FILE_NAME creation. An older
+# modification or access time alone does not: copying a file keeps its
+# modification time, and archive tools restore both.
+_TIMESTOMPING_FIELDS = frozenset({"creation_time", "mft_modification_time"})
 
 
 # --------------------------------------------------------------------------
@@ -200,9 +213,10 @@ class MftRecord:  # pylint: disable=too-many-instance-attributes
             comparison tolerance (e.g. ``("creation_time",)``). Empty
             if no anomaly was found or if either timestamp set is
             unavailable.
-        likely_timestomped: ``True`` if ``timestamp_anomalies`` is
-            non-empty. Provided as a convenience boolean for
-            filtering/reporting.
+        likely_timestomped: ``True`` if ``timestamp_anomalies``
+            contains the creation or MFT-modification time. An older
+            modification or access time alone is normal for a copied or
+            extracted file and does not set this.
     """
 
     record_number: int
@@ -325,7 +339,7 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
             standard_information=standard_information,
             file_name_information=file_name_information,
             timestamp_anomalies=anomalies,
-            likely_timestomped=bool(anomalies),
+            likely_timestomped=not _TIMESTOMPING_FIELDS.isdisjoint(anomalies),
         )
 
     @staticmethod
@@ -649,13 +663,12 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
     ) -> tuple[str, ...]:
         """Flag $STANDARD_INFORMATION fields that predate $FILE_NAME creation.
 
-        This is the core timestomping check: under normal filesystem
-        activity, no ``$STANDARD_INFORMATION`` timestamp can be
-        earlier than the file's ``$FILE_NAME`` creation time, since
-        SI is initialized equal to FN at creation and only advances
-        from there. An SI value earlier than FN creation (beyond the
-        comparison tolerance) means SI was set backward -- i.e.
-        deliberately forged.
+        SI is set equal to FN when a file is created, so an SI value
+        earlier than FN creation (beyond the comparison tolerance) was
+        set by a program afterwards. That alone is not tampering:
+        copying a file sets its modification time to the original's.
+        ``_TIMESTOMPING_FIELDS`` names the fields that count towards
+        ``likely_timestomped``.
 
         Args:
             standard_information: The record's $SI timestamps, or
@@ -943,6 +956,13 @@ def _main() -> None:
             record.record_number,
             record.filename,
             ", ".join(record.timestamp_anomalies),
+        )
+    older_only = sum(1 for r in records if r.timestamp_anomalies and not r.likely_timestomped)
+    if older_only:
+        logger.info(
+            "%d record(s) have only a modification or access time older than their "
+            "$FILE_NAME creation time, which is normal for copied or extracted files.",
+            older_only,
         )
 
 

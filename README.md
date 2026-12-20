@@ -31,7 +31,9 @@ interpretation to the examiner.
   filename/embedded-hash mismatch detection.
 - **MFT parser** -- a from-scratch NTFS binary parser (no third-party
   dependency) with built-in timestomping detection via
-  $STANDARD_INFORMATION vs. $FILE_NAME comparison.
+  $STANDARD_INFORMATION vs. $FILE_NAME comparison. An older
+  modification or access time alone is not flagged, as it is normal for
+  copied and extracted files.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
