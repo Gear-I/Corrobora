@@ -64,6 +64,10 @@ interpretation to the examiner.
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its
   timeline builder uses Corrobora's Prefetch and Registry parsers too.
   See [Using Corrobora with Chronoscope](#using-corrobora-with-chronoscope).
+- **Crush external tools** -- from
+  [Crush](https://github.com/kalink0/crush-forensics), send a folder in a
+  disk image, archive or extraction to Corrobora. See
+  [Using Corrobora from Crush](#using-corrobora-from-crush).
 
 ## Installation
 
@@ -346,6 +350,38 @@ both tools). Corrobora itself doesn't need Chronoscope; the plugin is
 loaded only by Chronoscope. As in the rest of Corrobora, registry
 transaction logs (`.LOG1`/`.LOG2`) are not applied: a hive with
 unflushed changes is parsed as it is on disk, with a warning.
+
+## Using Corrobora from Crush
+
+[Crush](https://github.com/kalink0/crush-forensics) opens disk images,
+archives and extractions and can send the files or folders you select to
+external tools. Its repository has a ready-made setup for Corrobora 0.6.1
+or later:
+[`examples/external-tools/corrobora.crush-tools.json`](https://github.com/kalink0/crush-forensics/tree/main/examples/external-tools).
+It adds two tools, both run on a selected folder (such as the root of a
+Windows volume or a triage collection):
+
+- **Corrobora (consistency findings)** runs `corrobora-case --analyze`.
+- **Corrobora (program execution)** runs `corrobora-corroborate`.
+
+For each tool, Crush copies only the files that command reads (Prefetch,
+event logs, `$MFT` and registry hives) out of the image or archive first.
+Import the file in Crush with **Tools > External Tools... > Import...**, then
+fill in, for each tool:
+
+- **Program**: the `corrobora-case` or `corrobora-corroborate` in your
+  environment's `Scripts` (Windows) or `bin` folder.
+- The `--output` file, in a folder that already exists. It is
+  overwritten on each run, so use a new name per case.
+- For program execution, replace `SECONDS` with the correlation window.
+  Corrobora has no default; until it is replaced, the command stops with
+  an error.
+
+Both tools write JSON with `--relative-paths`, because Crush deletes its
+copy of the files when its window closes; the paths in the report are
+relative to the selected folder. The [example's README](https://github.com/kalink0/crush-forensics/tree/main/examples/external-tools)
+describes the setup in full. This setup has been tested with synthetic
+files only, in a ZIP and in a VHDX disk image, not on real case data.
 
 ## Running tests
 
