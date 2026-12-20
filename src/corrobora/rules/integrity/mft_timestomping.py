@@ -75,7 +75,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
         listed = entries[:_MAX_LISTED_RECORDS]
         evidence = tuple(
             f"MFT record #{entry.record.record_number} ('{entry.record.filename}'): "
-            f"{', '.join(entry.record.timestamp_anomalies)}"
+            f"{', '.join(entry.record.timestamp_anomalies)} (in {entry.source_path})"
             for entry in listed
         )
         if len(entries) > len(listed):
