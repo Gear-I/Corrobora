@@ -119,6 +119,35 @@ class TestMftParseCommon:
         assert "[LIKELY TIMESTOMPED]" in common_records[0].summary
         assert common_records[0].metadata["likely_timestomped"] is True
 
+    @pytest.mark.parametrize(
+        ("older_fields", "flagged"),
+        [
+            (("modification",), False),  # an ordinary copy
+            (("access",), False),
+            (("modification", "access"), False),  # extracted from an archive
+            (("creation",), True),
+            (("mft_modification",), True),
+            (("creation", "modification"), True),
+        ],
+    )
+    def test_only_creation_or_mft_modification_time_flags_timestomping(
+        self, tmp_path: Path, older_fields: tuple[str, ...], flagged: bool
+    ) -> None:
+        from mft_fixtures import build_mft_record  # type: ignore[import-not-found] # pylint: disable=import-outside-toplevel
+
+        created = datetime(2024, 6, 1, tzinfo=UTC)
+        older = datetime(2023, 5, 1, tzinfo=UTC)
+        fields = ("creation", "modification", "mft_modification", "access")
+        times = {f"si_{name}": older if name in older_fields else created for name in fields}
+        times |= {f"fn_{name}": created for name in fields}
+        mft_file = tmp_path / "MFT"
+        mft_file.write_bytes(build_mft_record(filename="file.txt", **times))
+
+        record = MftParser(mft_file).parse()[0]
+
+        assert record.timestamp_anomalies == tuple(f"{name}_time" for name in older_fields)
+        assert record.likely_timestomped is flagged
+
     def test_get_common_failures_reflects_native_failures(self, tmp_path: Path) -> None:
         mft_file = tmp_path / "MFT"
         baad = bytearray(1024)
