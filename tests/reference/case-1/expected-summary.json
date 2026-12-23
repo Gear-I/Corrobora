@@ -180,8 +180,8 @@
       ],
       "explanation": [
         "Prefetch, EVTX, and Registry contain consistent evidence.",
-        "The start times from Prefetch and EVTX are within the configured correlation window.",
-        "Registry records the program's exit after these start times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "The times compared as process starts, from Prefetch and EVTX, are within the configured correlation window.",
+        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -310,7 +310,8 @@
       ],
       "explanation": [
         "Prefetch, EVTX, and UserAssist contain consistent evidence.",
-        "The start times from Prefetch, EVTX, and UserAssist are within the configured correlation window.",
+        "The times compared as process starts, from Prefetch, EVTX, and UserAssist, are within the configured correlation window.",
+        "The offset of UserAssist times from process start has not been measured.",
         "No corresponding Registry evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -399,7 +400,8 @@
       ],
       "explanation": [
         "Prefetch and UserAssist contain consistent evidence.",
-        "The start times from Prefetch and UserAssist are within the configured correlation window.",
+        "The times compared as process starts, from Prefetch and UserAssist, are within the configured correlation window.",
+        "The offset of UserAssist times from process start has not been measured.",
         "No corresponding EVTX evidence was identified.",
         "No corresponding Registry evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -576,8 +578,9 @@
       ],
       "explanation": [
         "Prefetch, Registry, and UserAssist contain consistent evidence.",
-        "The start times from Prefetch and UserAssist are within the configured correlation window.",
-        "Registry records the program's exit after these start times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "The times compared as process starts, from Prefetch and UserAssist, are within the configured correlation window.",
+        "The offset of UserAssist times from process start has not been measured.",
+        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
         "No corresponding EVTX evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -1006,8 +1009,9 @@
       ],
       "explanation": [
         "4 independent artifact sources contain evidence consistent with powershell.exe execution.",
-        "The start times from Prefetch, EVTX, and UserAssist are within the configured correlation window.",
-        "Registry records the program's exit after these start times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "The times compared as process starts, from Prefetch, EVTX, and UserAssist, are within the configured correlation window.",
+        "The offset of UserAssist times from process start has not been measured.",
+        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
         "Examiner review is recommended."
       ]
     },
@@ -1092,8 +1096,8 @@
       ],
       "explanation": [
         "Prefetch and Registry contain consistent evidence.",
-        "Of these, only Prefetch gives a start time, so no times were compared with the configured correlation window.",
-        "Registry records the program's exit after these start times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "The correlation window was not what grouped these sources: of them, only Prefetch gives a time that is compared as a process start.",
+        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
         "No corresponding EVTX evidence was identified.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -1244,7 +1248,7 @@
       ],
       "explanation": [
         "Prefetch and EVTX contain consistent evidence.",
-        "The start times from Prefetch and EVTX are within the configured correlation window.",
+        "The times compared as process starts, from Prefetch and EVTX, are within the configured correlation window.",
         "Registry evidence was identified, but the exit time it records does not follow the other sources' most recent start. This is expected if the program was still running when the evidence was collected.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."

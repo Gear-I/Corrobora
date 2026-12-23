@@ -14,6 +14,7 @@ from pathlib import Path
 from corrobora.correlation.download_execution import DOWNLOAD_STATUS_LABELS, DownloadFinding
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
+    UNMEASURED_STARTS,
     CorroborationStatus,
     ProgramExecutionFinding,
     SourceObservation,
@@ -23,15 +24,10 @@ from corrobora.models.evidence import (
     EvidenceRecord,
     EvidenceType,
     TimestampAnchor,
-    TimestampSemantics,
 )
 from corrobora.parsers.Base import ArtifactType
 
 _RULE = "-" * 48
-
-# Timestamps whose offset from process start has not been measured (see
-# TimestampSemantics), so the report says so next to the time.
-_UNMEASURED = frozenset({TimestampSemantics.USERASSIST_LAST_RUN})
 
 STATUS_LABELS = {
     CorroborationStatus.CORROBORATED: "CORROBORATED",
@@ -83,7 +79,7 @@ def _source_lines(source: SourceObservation, finding: ProgramExecutionFinding) -
         is_exit = record.timestamp_semantics.anchor is TimestampAnchor.PROCESS_END
         if is_exit:
             stamp += " (process exit)"
-        if record.timestamp_semantics in _UNMEASURED:
+        if record.timestamp_semantics in UNMEASURED_STARTS:
             stamp += " (last run; offset from process start not yet measured)"
         if not source.in_window and finding.status is not CorroborationStatus.NEEDS_REVIEW:
             stamp += _outside_group_note(source, finding)
@@ -209,7 +205,9 @@ def render_evidence_list(
         "* = part of the agreeing group in the report above. "
         "Marks: start = process start, exit = process exit.",
     ]
-    if any(r.timestamp is not None and r.timestamp_semantics in _UNMEASURED for r in relevant):
+    if any(
+        r.timestamp is not None and r.timestamp_semantics in UNMEASURED_STARTS for r in relevant
+    ):
         lines.append(
             "start? = compared as a process start, but its offset from process start "
             "has not been measured."
@@ -222,7 +220,7 @@ def _mark(record: EvidenceRecord) -> str:
     if record.timestamp is None:
         return "-"
     label = _ANCHOR_LABELS[record.timestamp_semantics.anchor]
-    if record.timestamp_semantics in _UNMEASURED:
+    if record.timestamp_semantics in UNMEASURED_STARTS:
         label += "?"
     return label
 

@@ -101,6 +101,23 @@ def test_profiles_with_the_same_local_name_do_not_overwrite(disk_image, monkeypa
     assert sources == {"/Users/alice/NTUSER.DAT", "/Users/alice./NTUSER.DAT"}
 
 
+@pytest.mark.parametrize(
+    "name", ["CON", "nul", "Aux.old", "COM1", "lpt9.a.b", "CON .x", "COM\u00b9"]
+)
+def test_reserved_device_names_do_not_stop_the_extraction(disk_image, monkeypatch, tmp_path, name):
+    # Windows can't create a folder with these names; NTFS can hold one.
+    staging = tmp_path / "vol_0"
+    _extract(disk_image, monkeypatch, [name, "alice"], staging)
+    folders = {p.name for p in (staging / "Users").iterdir()}
+    assert folders == {f"_{name}", "alice"}
+    assert len(list(staging.rglob("NTUSER.DAT"))) == 2
+
+
+@pytest.mark.parametrize("name", ["Connor", "console", "com10", "auxiliary"])
+def test_ordinary_names_like_device_names_are_kept(disk_image, tmp_path, name):
+    assert disk_image._create_profile_dir(tmp_path / "Users", name).name == name
+
+
 @pytest.mark.parametrize("name", [r"..\..\outside", "../outside", "C:evil", "...", "a|b?"])
 def test_profile_folder_stays_inside_the_staging_folder(disk_image, tmp_path, name):
     users = tmp_path / "Users"

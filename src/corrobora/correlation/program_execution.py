@@ -63,7 +63,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from corrobora.models.evidence import EvidenceRecord, EvidenceType, TimestampAnchor
+from corrobora.models.evidence import (
+    EvidenceRecord,
+    EvidenceType,
+    TimestampAnchor,
+    TimestampSemantics,
+)
 from corrobora.parsers.Base import ArtifactType
 
 # Display order for sources in findings and reports; any other artifact
@@ -87,6 +92,10 @@ SOURCE_LABELS: dict[ArtifactType, str] = {
     ArtifactType.BROWSER_DOWNLOAD: "Browser downloads (Hindsight)",
     ArtifactType.EXTERNAL_CSV: "External CSV",
 }
+
+# Times compared as process starts whose offset from process start has not
+# been measured (see TimestampSemantics), so reports say so.
+UNMEASURED_STARTS = frozenset({TimestampSemantics.USERASSIST_LAST_RUN})
 
 _NOT_ANTI_FORENSIC = (
     "This discrepancy does not establish deletion or anti-forensic activity. "
@@ -463,10 +472,11 @@ def _absence_sentence(source: SourceObservation, sources: tuple[SourceObservatio
 
 
 def _timing_sentences(sources: tuple[SourceObservation, ...]) -> tuple[str, ...]:
-    """Say which times in the agreeing group were compared with the window.
+    """Say which times in the agreeing group the window applies to.
 
-    Only start times are: how long after them the exit time is depends on
-    how long the program ran, so the window does not limit it.
+    Only times compared as process starts: how long after them the exit
+    time is depends on how long the program ran, so the window does not
+    limit it.
     """
     grouped = [(s.label, s.representative) for s in sources if s.in_window and s.representative]
     starts = [label for label, r in grouped if _anchor(r) is TimestampAnchor.PROCESS_START]
@@ -475,16 +485,22 @@ def _timing_sentences(sources: tuple[SourceObservation, ...]) -> tuple[str, ...]
         return ()
     if len(starts) > 1:
         sentences = [
-            f"The start times from {_join(starts)} are within the configured correlation window."
+            f"The times compared as process starts, from {_join(starts)}, are within the "
+            "configured correlation window."
         ]
     else:
         sentences = [
-            f"Of these, only {starts[0]} gives a start time, so no times were compared with "
-            "the configured correlation window."
+            "The correlation window was not what grouped these sources: of them, only "
+            f"{starts[0]} gives a time that is compared as a process start."
         ]
+    unmeasured = [label for label, r in grouped if r.timestamp_semantics in UNMEASURED_STARTS]
+    if unmeasured:
+        sentences.append(
+            f"The offset of {_join(unmeasured)} times from process start has not been measured."
+        )
     if exits:
         sentences.append(
-            f"{_join(exits)} records the program's exit after these start times, consistent "
+            f"{_join(exits)} records the program's exit after these times, consistent "
             "with the same run. The correlation window does not limit how much later the exit is."
         )
     return tuple(sentences)

@@ -97,8 +97,8 @@ class TestStatus:
             "powershell.exe execution."
         )
         assert finding.explanation[1] == (
-            "The start times from Prefetch and EVTX are within the configured "
-            "correlation window."
+            "The times compared as process starts, from Prefetch and EVTX, are within the "
+            "configured correlation window."
         )
         assert "The correlation window does not limit" in finding.explanation[2]
 
@@ -108,19 +108,39 @@ class TestStatus:
         )
         assert finding.status is CorroborationStatus.CORROBORATED
         text = " ".join(finding.explanation)
-        assert "Of these, only Prefetch gives a start time, so no times were compared" in text
+        assert "The correlation window was not what grouped these sources" in text
+        assert "only Prefetch gives a time that is compared as a process start" in text
         assert "within the configured correlation window" not in text
 
     def test_a_start_outside_the_group_is_not_denied(self):
         # EVTX has a start time too, but not one that agrees.
         finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 3600), _ev(REGISTRY, 10)])
         assert finding.explanation[0] == "Prefetch and Registry contain consistent evidence."
-        assert finding.explanation[1].startswith("Of these, only Prefetch gives a start time")
+        assert "of them, only Prefetch gives a time" in finding.explanation[1]
+        # EVTX was compared with the window, so the text must not say that
+        # nothing was.
+        text = " ".join(finding.explanation)
+        assert "not within the configured correlation window" in text
+        assert "no times were compared" not in text
+
+    def test_userassist_time_is_not_presented_as_a_measured_start(self):
+        userassist = ArtifactType.USERASSIST
+        finding = _correlate(
+            [_ev(PREFETCH, 0), _ev(userassist, 3)], examined=(PREFETCH, userassist)
+        )
+        text = " ".join(finding.explanation)
+        assert "The start times from" not in text
+        assert "times compared as process starts, from Prefetch and UserAssist" in text
+        assert "offset of UserAssist times from process start has not been measured" in text
+
+    def test_measured_sources_get_no_unmeasured_note(self):
+        finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5)], examined=(PREFETCH, EVTX))
+        assert "not been measured" not in " ".join(finding.explanation)
 
     def test_starts_only_group_states_the_window_without_an_exit(self):
         finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5)], examined=(PREFETCH, EVTX))
         text = " ".join(finding.explanation)
-        assert "The start times from Prefetch and EVTX are within the configured" in text
+        assert "from Prefetch and EVTX, are within the configured correlation window" in text
         assert "exit" not in text
 
     def test_exit_after_a_later_start_is_not_explained_as_still_running(self):

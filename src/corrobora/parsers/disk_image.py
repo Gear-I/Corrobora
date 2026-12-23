@@ -313,12 +313,20 @@ def _extract_file(fs_info: pytsk3.FS_Info, path: str, destination: Path) -> bool
     return True
 
 
+# Names Windows reserves for devices, with or without an extension.
+_RESERVED_NAME = re.compile(
+    r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3]) *(?:\..*)?",
+    re.IGNORECASE,
+)
+
+
 def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     """Create the local folder for one user profile's hives.
 
     The name comes from the image, so characters that are not allowed in
-    a Windows file name (including path separators) are replaced. Names
-    that become equal get a number, so no profile overwrites another.
+    a Windows file name (including path separators) are replaced, and a
+    name Windows reserves for a device gets a leading ``_``. Names that
+    become equal get a number, so no profile overwrites another.
 
     Args:
         users_dir: Local folder that holds the profile folders.
@@ -328,6 +336,8 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
         The new, empty folder.
     """
     safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", user_name).rstrip(". ") or "_"
+    if _RESERVED_NAME.fullmatch(safe_name):
+        safe_name = f"_{safe_name}"
     candidate = users_dir / safe_name
     number = 2
     while candidate.exists():

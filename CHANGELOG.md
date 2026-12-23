@@ -21,8 +21,9 @@ commands, output formats, and APIs may change between minor releases.
   with the number of records, in the text and JSON output.
 - **The report no longer says an exit time is within the correlation
   window.** A BAM/DAM exit time was never compared with the window, since
-  it depends on how long the program ran. The report now says which start
-  times are within the window, and that the exit is not limited by it.
+  it depends on how long the program ran. The report now says which times
+  are within the window, and that the exit is not limited by it. It also
+  repeats that UserAssist's offset from process start is unmeasured.
   Results (*Corroborated* and so on) don't change.
 - An exit time left out because the program has a later recorded start is
   now explained that way, instead of as a program that was still running.
