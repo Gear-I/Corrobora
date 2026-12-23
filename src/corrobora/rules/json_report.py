@@ -26,7 +26,9 @@ any that raised and were skipped, so "no findings" can be told apart from
 
 Findings are ordered by severity, highest first (``high``, ``medium``,
 ``low``, ``info``), then in the order the rules ran. ``score`` is the
-rule's 0-100 corroboration-strength score, separate from severity. A
+fixed 0-100 weight the rule gives that kind of finding, separate from
+severity. It is not calculated from the evidence and is not a
+probability. A
 finding describes what was compared and what was found: a missing
 artifact is never reported as proof of deletion or tampering.
 

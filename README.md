@@ -37,8 +37,10 @@ interpretation to the examiner.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
-  within an examiner-chosen time window: *Corroborated*, *Partially
-  Corroborated*, or *Needs Review*, with a plain-language explanation.
+  within an examiner-chosen time window (start times only: how much later
+  a BAM/DAM exit time is depends on how long the program ran):
+  *Corroborated*, *Partially Corroborated*, or *Needs Review*, with a
+  plain-language explanation.
   Run it with `Corrobora-corroborate`.
 - **Downloads linked to execution** -- reads the browser download records
   from a [Hindsight](https://github.com/RyanDFIR/hindsight) JSONL file and
@@ -56,7 +58,8 @@ interpretation to the examiner.
 - **Desktop GUI** -- a PyQt5 application for running the full pipeline
   interactively: point it at one evidence source, choose which
   artifact and validation-rule categories to run, and browse
-  sortable/filterable, scored results with automatic HTML export.
+  browsable results with automatic HTML export. A rule finding's weight
+  is a fixed number for that kind of finding, not a probability.
   Enter a correlation window next to **Process** to also run
   program-execution corroboration; selecting a program shows its full
   report and every evidence record. Requires `pip install corrobora[gui]`.
@@ -292,8 +295,9 @@ The output gains a **Downloads (Hindsight)** section. Each download of an
 `.exe`, `.com` or `.scr` file, and any other download whose name has
 execution evidence, gets one of three results:
 
-- *Ran after download*: execution evidence for that file name is dated
-  at or after the download started.
+- *Same-name execution dated after download*: execution evidence for
+  that file name is dated at or after the download started. This does
+  not show that the downloaded file itself ran.
 - *Execution not shown after download*: there is execution evidence for
   the name, but it is earlier, or one side has no time.
 - *No execution evidence*: nothing in the examined sources has the name.

@@ -10,6 +10,7 @@ CorrelationContext objects, no real forensic artifact files needed.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from corrobora.parsers.evtx import EventRecord
@@ -131,6 +132,29 @@ def test_three_of_four_scores_75_supported() -> None:
     assert malware.assessment == (
         "Supported by multiple artifacts (3 of 4 examined artifact types)."
     )
+
+
+def test_registry_not_found_text_does_not_deny_a_bam_entry() -> None:
+    # A BAM entry names the program in the value's *name*, which this
+    # check does not search, so it must not say that nothing refers to it.
+    value = replace(
+        _make_registry_value("00"),
+        key_path=r"ROOT\ControlSet001\Services\bam\State\UserSettings\S-1-5-21-1-2-3-1001",
+        name=r"\Device\HarddiskVolume3\Temp\malware.exe",
+    )
+    context = CorrelationContext(
+        evtx_entries=(),
+        registry_value_entries=(RegistryValueEntry("SYSTEM", value),),
+        prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", _make_prefetch("MALWARE.EXE")),),
+        mft_entries=(),
+    )
+
+    result = build_app_corroboration(context)[0]
+
+    registry = next(p for p in result.presence if p.artifact_type == "Registry")
+    assert not registry.found
+    assert registry.detail.startswith("Not found in registry value data.")
+    assert "are not searched here" in registry.detail
 
 
 def test_unloaded_types_are_not_examined_and_not_counted() -> None:

@@ -4,7 +4,7 @@ A PyQt5-based desktop interface for Corrobora, styled after the
 *LEAPP family's GUI conventions: an analyst points it at one evidence
 source (a folder or ``.zip``, auto-classified via ``case_ingest.py``),
 picks which artifact categories and validation rule categories to
-run, and gets back a scored, browsable set of anti-forensic findings
+run, and gets back a browsable set of findings for examiner review
 -- without needing to use several separate command-line tools.
 
 This module depends on Corrobora's other single-file modules
@@ -105,7 +105,7 @@ from ..rules.app_corroboration import (  # pylint: disable=wrong-import-position
     build_app_corroboration,
 )
 from ..rules.base import CorrelationRule  # pylint: disable=wrong-import-position
-from ..rules.rule_registry import RULE_REGISTRY  # pylint: disable=wrong-import-position
+from ..rules.rule_registry import RENAMED_RULES, RULE_REGISTRY  # pylint: disable=wrong-import-position
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ _RULE_DISPLAY_NAMES: dict[str, str] = {
     "persistence_without_execution": "Persistence Without Execution",
     "prefetch_filename_hash_mismatch": "Prefetch Filename Hash Mismatch",
     "evtx_record_number_gap": "EVTX Record Number Gap",
-    "mft_timestomping_detected": "MFT Timestomping Detected",
+    "mft_si_older_than_fn": "MFT $SI Time Older Than $FN Creation",
 }
 
 
@@ -1060,6 +1060,12 @@ def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-argu
     )
 
 
+RULE_WEIGHT_NOTE = (
+    "Rule weight (0-100) is a fixed number for each kind of finding. It is not "
+    "calculated from the evidence and is not a probability."
+)
+
+
 def findings_to_html(
     findings: list[CorrelationFinding],
     title: str = "Corrobora Findings",
@@ -1138,12 +1144,13 @@ Generated {html.escape(generated_at)} &middot; {len(findings)} finding(s)
 {case_data_html}
 <table>
 <thead><tr>
-<th>Severity</th><th>Score</th><th>Rule</th><th>Description</th><th>Evidence</th><th>Sources</th>
+<th>Severity</th><th>Rule weight</th><th>Rule</th><th>Description</th><th>Evidence</th><th>Sources</th>
 </tr></thead>
 <tbody>
 {table_rows}
 </tbody>
 </table>
+<p class="subtitle">{html.escape(RULE_WEIGHT_NOTE)}</p>
 </body>
 </html>
 """
@@ -1379,9 +1386,9 @@ class AnalysisWorker(QObject):  # pylint: disable=too-few-public-methods
 
 # Corroboration-score fill colors, bucketed by strength. Deliberately the
 # same palette as _SEVERITY_COLORS for visual consistency, but keyed by
-# score magnitude rather than the Severity enum -- score and severity are
-# independent axes (see CorrelationFinding.score's docstring), so a
-# HIGH-severity finding can still have a low score and vice versa.
+# score magnitude rather than the Severity enum. The score is an
+# application's share of examined artifact types that mention it (see
+# AppCorroboration.score); rule findings' fixed weights are not drawn.
 _SCORE_BAR_COLORS: tuple[tuple[int, str], ...] = (
     (75, "#c0392b"),
     (50, "#d68910"),
@@ -1984,6 +1991,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                         Qt.Checked if checked else Qt.Unchecked
                     )
             for rule_name, checked in profile.get("rules", {}).items():
+                rule_name = RENAMED_RULES.get(rule_name, rule_name)
                 if rule_name in self._rule_items:
                     self._rule_items[rule_name].setCheckState(
                         Qt.Checked if checked else Qt.Unchecked
@@ -2069,8 +2077,8 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._window_edit.setFixedWidth(220)
         self._window_edit.setToolTip(
             "Maximum spread between process-start timestamps from different "
-            "sources. Not a validated forensic threshold. Leave empty to skip "
-            "Program Execution Corroboration."
+            "sources. Exit times (BAM/DAM) are not limited by it. Not a validated "
+            "forensic threshold. Leave empty to skip Program Execution Corroboration."
         )
         primary_layout.addWidget(self._window_edit)
 
@@ -2130,11 +2138,10 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._corroboration_tree = QTreeWidget()
         self._corroboration_tree.setHeaderLabels(["Application", "Score"])
         self._corroboration_tree.setMaximumHeight(180)
-        # Reuses the same delegate instance as the rule-findings tree's
-        # Score column below: it already falls back to plain-text
-        # rendering for non-numeric cell text (see _ScoreBarDelegate.paint),
-        # so it renders a bar for the numeric app-level score rows and
-        # plain "Found"/"Not Found" text for the child rows safely.
+        # The delegate falls back to plain-text rendering for non-numeric
+        # cell text (see _ScoreBarDelegate.paint), so it renders a bar for
+        # the numeric app-level score rows and plain "Found"/"Not Found"
+        # text for the child rows safely.
         self._score_delegate = _ScoreBarDelegate(self._corroboration_tree)
         self._corroboration_tree.setItemDelegateForColumn(1, self._score_delegate)
         self._corroboration_tree.itemSelectionChanged.connect(
@@ -2158,11 +2165,13 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         group_layout = QVBoxLayout(group)
 
         self._findings_tree = QTreeWidget()
-        self._findings_tree.setHeaderLabels(["Severity", "Score", "Rule", "Description"])
-        self._findings_tree.setColumnWidth(1, 140)
+        self._findings_tree.setHeaderLabels(["Severity", "Rule weight", "Rule", "Description"])
+        # Plain numbers, not the bar used above: these are fixed weights,
+        # not percentages of anything.
+        self._findings_tree.headerItem().setToolTip(1, RULE_WEIGHT_NOTE)
+        self._findings_tree.setColumnWidth(1, 100)
         self._findings_tree.setColumnWidth(2, 220)
         self._findings_tree.header().setStretchLastSection(True)
-        self._findings_tree.setItemDelegateForColumn(1, self._score_delegate)
         self._findings_tree.itemSelectionChanged.connect(self._on_finding_selected)
         group_layout.addWidget(self._findings_tree)
 
@@ -2620,7 +2629,8 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         detail = (
             f"Rule: {finding.rule_name}\n"
             f"Severity: {finding.severity.value.upper()}\n"
-            f"Score: {finding.score}/100\n\n"
+            f"Rule weight: {finding.score} (0-100, fixed for this kind of finding; "
+            "not a probability)\n\n"
             f"{finding.description}\n\n"
             f"Evidence:\n"
             + "\n".join(f"  - {e}" for e in finding.evidence)

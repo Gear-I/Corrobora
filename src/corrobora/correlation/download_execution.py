@@ -24,7 +24,8 @@ Method:
 4. Classify:
 
    - ``RAN_AFTER_DOWNLOAD``: at least one match is dated after the
-     download.
+     download. The match is by file name, so this does not show that the
+     downloaded file itself ran; the label shown to examiners says so.
    - ``EXECUTION_NOT_AFTER_DOWNLOAD``: there are matches, but none is
      shown to be after the download (each is earlier, has no time, or
      the download has no time).
@@ -67,7 +68,7 @@ class DownloadLinkStatus(str, Enum):
 
 
 DOWNLOAD_STATUS_LABELS = {
-    DownloadLinkStatus.RAN_AFTER_DOWNLOAD: "RAN AFTER DOWNLOAD",
+    DownloadLinkStatus.RAN_AFTER_DOWNLOAD: "SAME-NAME EXECUTION DATED AFTER DOWNLOAD",
     DownloadLinkStatus.EXECUTION_NOT_AFTER_DOWNLOAD: "EXECUTION NOT SHOWN AFTER DOWNLOAD",
     DownloadLinkStatus.NO_EXECUTION_EVIDENCE: "NO EXECUTION EVIDENCE",
 }
@@ -257,8 +258,8 @@ def _explain(
         ]
         if first.record.timestamp_semantics.anchor is TimestampAnchor.PROCESS_END:
             sentences.append(
-                f"{_label(first.record)} records when the program exited, so the run "
-                "itself started earlier."
+                f"{_label(first.record)} records when the program exited, so that run "
+                "started earlier, possibly before the download."
             )
         if any(m.path_match for m in after):
             sentences.append(

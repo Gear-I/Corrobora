@@ -30,7 +30,11 @@ RULE_REGISTRY: dict[str, type[CorrelationRule]] = {
     "persistence_without_execution": RegistryPersistenceWithoutExecutionRule,
     "prefetch_filename_hash_mismatch": PrefetchFilenameHashMismatchRule,
     "evtx_record_number_gap": EvtxRecordNumberGapRule,
-    "mft_timestomping_detected": MftTimestompingRule,
+    "mft_si_older_than_fn": MftTimestompingRule,
 }
+
+# Names rules had in earlier versions, so that saved GUI profiles that use
+# them still apply.
+RENAMED_RULES: dict[str, str] = {"mft_timestomping_detected": "mft_si_older_than_fn"}
 
 DEFAULT_RULES: tuple[CorrelationRule, ...] = tuple(cls() for cls in RULE_REGISTRY.values())

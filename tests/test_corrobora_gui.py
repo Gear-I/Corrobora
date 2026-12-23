@@ -22,7 +22,7 @@ from corrobora.parsers.corrobora_gui import (
     run_analysis,
 )
 from corrobora.rules.base import CorrelationFinding, Severity
-from corrobora.rules.rule_registry import RULE_REGISTRY
+from corrobora.rules.rule_registry import RENAMED_RULES, RULE_REGISTRY
 
 
 class TestRunAnalysis:
@@ -58,7 +58,7 @@ class TestRunAnalysis:
         outcome = run_analysis([], [], [], [str(mft_file)], rules=integrity_rules)
 
         assert outcome.error is None
-        assert any(f.rule_name == "mft_timestomping_detected" for f in outcome.findings)
+        assert any(f.rule_name == "mft_si_older_than_fn" for f in outcome.findings)
 
     def test_app_corroboration_is_populated_end_to_end(self, tmp_path: Path) -> None:
         # generate_sample_mft_bytes() includes one .exe filename
@@ -87,8 +87,15 @@ class TestRunAnalysis:
         assert not outcome.findings
 
 
+def test_renamed_rules_lead_to_a_current_rule() -> None:
+    # Saved profiles hold rule names, so an old name must still apply.
+    assert RENAMED_RULES["mft_timestomping_detected"] == "mft_si_older_than_fn"
+    assert set(RENAMED_RULES.values()) <= set(RULE_REGISTRY)
+    assert not set(RENAMED_RULES) & set(RULE_REGISTRY)
+
+
 class TestFindingsToHtml:
-    """Tests for findings_to_html(), including the new Score column."""
+    """Tests for findings_to_html(), including the Rule weight column."""
 
     def _make_finding(self, score: int, rule_name: str = "test_rule") -> CorrelationFinding:
         return CorrelationFinding(
@@ -100,10 +107,13 @@ class TestFindingsToHtml:
             score=score,
         )
 
-    def test_renders_score_column_header(self) -> None:
+    def test_weight_is_not_presented_as_a_score_or_percentage(self) -> None:
         html_doc = findings_to_html([self._make_finding(score=87)])
 
-        assert "<th>Score</th>" in html_doc
+        assert "<th>Rule weight</th>" in html_doc
+        assert "<th>Score</th>" not in html_doc
+        assert "87%" not in html_doc
+        assert "is not a probability" in html_doc
 
     def test_renders_each_finding_score_value(self) -> None:
         findings = [

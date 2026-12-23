@@ -17,6 +17,7 @@ from corrobora.correlation.program_execution import (
     CorroborationStatus,
     ProgramExecutionFinding,
     SourceObservation,
+    exit_follows_later_start,
 )
 from corrobora.models.evidence import (
     EvidenceRecord,
@@ -62,14 +63,14 @@ def render_program_execution_report(finding: ProgramExecutionFinding) -> str:
     ]
     for source in finding.sources:
         lines.append("")
-        lines.extend(_source_lines(source, finding.status))
+        lines.extend(_source_lines(source, finding))
     lines += ["", _RULE, "", f"Result: {STATUS_LABELS[finding.status]}", ""]
     for sentence in finding.explanation:
         lines.append(sentence)
     return "\n".join(lines) + "\n"
 
 
-def _source_lines(source: SourceObservation, status: CorroborationStatus) -> list[str]:
+def _source_lines(source: SourceObservation, finding: ProgramExecutionFinding) -> list[str]:
     lines = [source.label, f"Observed: {'Yes' if source.observed else 'No'}"]
     record = source.representative
     if record is None:
@@ -84,12 +85,8 @@ def _source_lines(source: SourceObservation, status: CorroborationStatus) -> lis
             stamp += " (process exit)"
         if record.timestamp_semantics in _UNMEASURED:
             stamp += " (last run; offset from process start not yet measured)"
-        if not source.in_window and status is not CorroborationStatus.NEEDS_REVIEW:
-            stamp += (
-                " (does not follow the agreeing start times)"
-                if is_exit
-                else " (outside correlation window)"
-            )
+        if not source.in_window and finding.status is not CorroborationStatus.NEEDS_REVIEW:
+            stamp += _outside_group_note(source, finding)
         lines.append(f"Timestamp: {stamp}")
     lines.extend(_detail_lines(record))
     if record.artifact_type is ArtifactType.REGISTRY:
@@ -107,6 +104,16 @@ def _source_lines(source: SourceObservation, status: CorroborationStatus) -> lis
     if len(source.evidence) > 1:
         lines.append(f"Records for this subject: {len(source.evidence)}")
     return lines
+
+
+def _outside_group_note(source: SourceObservation, finding: ProgramExecutionFinding) -> str:
+    """Why a source's time is not part of the agreeing group."""
+    if exit_follows_later_start(source, finding.sources):
+        return " (follows a later start than the agreeing start times)"
+    record = source.representative
+    if record is not None and record.timestamp_semantics.anchor is TimestampAnchor.PROCESS_END:
+        return " (does not follow the agreeing start times)"
+    return " (outside correlation window)"
 
 
 def _detail_lines(record: EvidenceRecord) -> list[str]:

@@ -132,9 +132,9 @@ class SourceCollection:
         skipped: Files discovered for this source but deliberately not
             examined (e.g. EVTX logs outside the default selection).
         incomplete: ``(file, reason)`` for each parsed file that had
-            parts that could not be read (e.g. registry keys or values),
-            so evidence in those parts may be missing. These files are
-            also in ``parsed``.
+            parts that could not be read (e.g. event log records, or
+            registry keys or values), so evidence in those parts may be
+            missing. These files are also in ``parsed``.
     """
 
     parsed: list[str] = field(default_factory=list)
@@ -206,7 +206,9 @@ def collect_evidence(
         artifacts.prefetch_paths,
         result.sources[ArtifactType.PREFETCH],
         result.records,
-        lambda path: extract_prefetch_evidence(PrefetchParser(path).parse()),
+        lambda path: _extract_prefetch_file(
+            path, result.sources[ArtifactType.PREFETCH].incomplete
+        ),
     )
 
     evtx_info = result.sources[ArtifactType.EVTX]
@@ -216,7 +218,12 @@ def collect_evidence(
             selected_evtx.append(path)
         else:
             evtx_info.skipped.append(path)
-    _collect(selected_evtx, evtx_info, result.records, _extract_evtx_file)
+    _collect(
+        selected_evtx,
+        evtx_info,
+        result.records,
+        lambda path: _extract_evtx_file(path, evtx_info.incomplete),
+    )
 
     registry_info = result.sources[ArtifactType.REGISTRY]
     system_hives = []
@@ -276,10 +283,31 @@ def _collect(
         records.extend(extracted)
 
 
-def _extract_evtx_file(path: str) -> list[EvidenceRecord]:
+def _extract_prefetch_file(path: str, incomplete: list[tuple[str, str]]) -> list[EvidenceRecord]:
+    """Extract one Prefetch file's evidence, noting parts that could not be read."""
+    parser = PrefetchParser(path)
+    evidence = list(extract_prefetch_evidence(parser.parse()))
+    failures = [(failure.field_group, failure.reason) for failure in parser.parse_failures]
+    _note_incomplete(path, "part(s)", failures, incomplete)
+    return evidence
+
+
+def _extract_evtx_file(path: str, incomplete: list[tuple[str, str]]) -> list[EvidenceRecord]:
+    """Extract one event log's evidence, noting records that could not be read."""
+    parser = EvtxParser(path)
     evidence: list[EvidenceRecord] = []
-    for record in EvtxParser(path).parse():
+    for record in parser.parse():
         evidence.extend(extract_evtx_evidence(record, path))
+    failures = [
+        (
+            "record number unknown"
+            if failure.record_number is None
+            else f"record {failure.record_number}",
+            failure.reason,
+        )
+        for failure in parser.parse_failures
+    ]
+    _note_incomplete(path, "record(s)", failures, incomplete)
     return evidence
 
 
@@ -312,7 +340,7 @@ def _extract_system_hive(path: str, incomplete: list[tuple[str, str]]) -> list[E
             failures.extend(parser.parse_failures)
             for value in values:
                 evidence.extend(extract_registry_evidence(value, path))
-    _note_incomplete(path, failures, incomplete)
+    _note_incomplete(path, _KEYS_OR_VALUES, _hive_failures(failures), incomplete)
     return evidence
 
 
@@ -338,20 +366,37 @@ def _extract_ntuser_hive(path: str, incomplete: list[tuple[str, str]]) -> list[E
     evidence: list[EvidenceRecord] = []
     for value in values:
         evidence.extend(extract_userassist_evidence(value, path))
-    _note_incomplete(path, parser.parse_failures, incomplete)
+    _note_incomplete(path, _KEYS_OR_VALUES, _hive_failures(parser.parse_failures), incomplete)
     return evidence
 
 
+_KEYS_OR_VALUES = "key(s) or value(s)"
+
+
+def _hive_failures(failures: Sequence[ParseFailure]) -> list[tuple[str, str]]:
+    return [(failure.path, failure.reason) for failure in failures]
+
+
 def _note_incomplete(
-    path: str, failures: Sequence[ParseFailure], incomplete: list[tuple[str, str]]
+    path: str,
+    what: str,
+    failures: Sequence[tuple[str, str]],
+    incomplete: list[tuple[str, str]],
 ) -> None:
-    """Record that a parsed hive had keys or values that could not be read."""
+    """Record that a parsed file had parts that could not be read.
+
+    Args:
+        path: The file.
+        what: What could not be read, for the examiner (e.g. ``record(s)``).
+        failures: ``(where, reason)`` for each unreadable part.
+        incomplete: Gets ``(path, reason)`` appended if there are any.
+    """
     if not failures:
         return
-    first = failures[0]
+    where, why = failures[0]
     reason = (
-        f"{len(failures)} key(s) or value(s) could not be read, so evidence in them "
-        f"may be missing; first: {first.path}: {first.reason}"
+        f"{len(failures)} {what} could not be read, so evidence in them "
+        f"may be missing; first: {where}: {why}"
     )
     logger.warning("Incomplete read of '%s': %s", path, reason)
     incomplete.append((path, reason))
@@ -525,7 +570,8 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="SECONDS",
         help=(
-            "Maximum spread, in seconds, between timestamps counted as agreeing. "
+            "Maximum spread, in seconds, between start times counted as agreeing. "
+            "Exit times (BAM/DAM) are not limited by it. "
             "Required: there is no validated default."
         ),
     )

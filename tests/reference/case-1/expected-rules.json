@@ -42,7 +42,7 @@
       "category": "integrity"
     },
     {
-      "rule": "mft_timestomping_detected",
+      "rule": "mft_si_older_than_fn",
       "category": "integrity"
     }
   ],

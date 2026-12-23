@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from corrobora.correlation.download_execution import (
+    DOWNLOAD_STATUS_LABELS,
     DownloadLinkStatus,
     comparable_path,
     link_downloads,
@@ -117,6 +118,19 @@ class TestStatus:
         assert finding.status is DownloadLinkStatus.RAN_AFTER_DOWNLOAD
         assert finding.first_after.record.artifact_type is ArtifactType.REGISTRY
         assert "exited" in finding.explanation[1]
+        assert "possibly before the download" in finding.explanation[1]
+
+    def test_label_claims_only_a_same_name_execution(self):
+        # A download in Downloads, and a run of a Windows program that has
+        # the same name.
+        records = [
+            execution(ArtifactType.EVTX, r"C:\Windows\System32\tool.exe", T0 + timedelta(hours=2))
+        ]
+        (finding,), _ = link([download()], records)
+        assert (
+            DOWNLOAD_STATUS_LABELS[finding.status] == "SAME-NAME EXECUTION DATED AFTER DOWNLOAD"
+        )
+        assert "a different file with the same name" in finding.explanation[-1]
 
     def test_execution_only_before_download(self):
         records = [execution(ArtifactType.PREFETCH, "TOOL.EXE", T0 - timedelta(hours=1))]
