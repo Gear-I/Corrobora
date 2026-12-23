@@ -494,6 +494,8 @@ Scope:
 ## Contributors
 
 - [Dielle De Noon](https://github.com/Gear-I) -- creator and maintainer
+- [Claude](https://claude.com/claude-code) (Anthropic) -- AI assistant that
+  helped with code, tests and documentation
 
 ## License
 
