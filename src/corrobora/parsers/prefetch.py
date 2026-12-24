@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -786,7 +787,13 @@ def parse_folder(
     try:
         # Not Path.glob(), which leaves out a folder it can't open without
         # saying so, and finds only lowercase ".pf" on Linux.
-        pf_files = sorted(f for f in folder.iterdir() if f.suffix.lower() == _EXPECTED_EXTENSION)
+        # os.path.isdir() is False, not an error, if access is denied, so
+        # such a file is still tried and reported.
+        pf_files = sorted(
+            f
+            for f in folder.iterdir()
+            if f.suffix.lower() == _EXPECTED_EXTENSION and not os.path.isdir(f)
+        )
     except OSError as exc:
         raise PrefetchFileError(f"Could not list folder {folder}: {exc}") from exc
 

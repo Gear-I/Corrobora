@@ -208,6 +208,16 @@ def test_a_folder_without_prefetch_files_exits_0(run, tmp_path):
     assert "No .pf files found" in log
 
 
+def test_a_subfolder_named_like_a_prefetch_file_is_not_an_unread_file(run, tmp_path):
+    (tmp_path / _PF_NAME).write_bytes(_PF_BYTES)
+    (tmp_path / "backup.pf").mkdir()
+
+    code, log = run(prefetch._main, tmp_path)
+
+    assert code == 0
+    assert "backup.pf" not in log
+
+
 def test_a_prefetch_folder_that_cannot_be_listed_exits_1(run, tmp_path, monkeypatch):
     def refuse(_self):
         raise PermissionError(13, "Permission denied")
