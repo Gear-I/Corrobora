@@ -7,7 +7,9 @@ traced to the hash of the file it came from.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -189,6 +191,51 @@ def is_inside(source: str | Path, target: str | Path) -> bool:
     return False
 
 
+def refuse_evidence_target(
+    parser: argparse.ArgumentParser,
+    option: str,
+    target: str | Path,
+    evidence: Iterable[str | Path],
+) -> None:
+    """Exit with a usage error if an output would be written into evidence.
+
+    Args:
+        parser: Reports the error, and exits with 2.
+        option: The option that names the output (e.g. ``--output``).
+        target: The output file. It does not have to exist.
+        evidence: The files and folders being read. A folder covers
+            everything below it, a file only itself.
+    """
+    for source in evidence:
+        if is_inside(source, target):
+            parser.error(
+                f"{option} must not write into the evidence: '{target}' is, or is inside, "
+                f"'{source}'"
+            )
+
+
 def not_fully_read(source_files: Iterable[SourceFile]) -> list[SourceFile]:
     """The files that failed or were read only in part."""
     return [file for file in source_files if file.status is not ReadStatus.READ]
+
+
+def log_source_files(
+    logger: logging.Logger, source_files: Sequence[SourceFile], hash_note: str
+) -> None:
+    """Log each file's status and hash, then each problem with its reason.
+
+    Args:
+        logger: The logger of the command that read the files.
+        source_files: The files, in display order.
+        hash_note: What the hashes are of (see :data:`HASH_NOTES`).
+    """
+    for file in source_files:
+        logger.info(
+            "Source file: %s | %s | SHA-256 %s",
+            file.path,
+            file.status.value,
+            file.sha256 or "not available",
+        )
+    logger.info("%s", hash_note)
+    for file in not_fully_read(source_files):
+        logger.warning("%s: %s: %s", file.status.value.capitalize(), file.path, file.reason)

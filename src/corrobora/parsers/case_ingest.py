@@ -59,7 +59,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .source_files import HASH_NOTES, INCOMPLETE_EXIT_CODE, RunCoverage, mark_partial_copies
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    RunCoverage,
+    mark_partial_copies,
+    refuse_evidence_target,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -407,7 +413,8 @@ def _main(argv: list[str] | None = None) -> None:
             [--format {text,json}] [--relative-paths] [--output FILE]
 
     Exits with 0 if everything was read, 1 if the case could not be
-    loaded, 2 for a wrong command line, and 3 if it finished but a file
+    loaded, 2 for a wrong command line (including an ``--output`` that
+    would write into the case), and 3 if it finished but a file
     could not be (fully) read or a rule failed. The output is written
     either way.
 
@@ -450,13 +457,18 @@ def _main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--output",
         metavar="FILE",
-        help="With --format json: write to FILE (UTF-8, '\\n' line endings) instead of stdout.",
+        help=(
+            "With --format json: write to FILE (UTF-8, '\\n' line endings) instead of "
+            "stdout. FILE can't be in the case folder."
+        ),
     )
     args = parser.parse_args(argv)
     if args.format == "json" and not args.analyze:
         parser.error("--format json requires --analyze")
     if (args.relative_paths or args.output) and args.format != "json":
         parser.error("--relative-paths and --output require --format json")
+    if args.output:
+        refuse_evidence_target(parser, "--output", args.output, [args.target])
 
     if args.format == "json":
         _write_json(args.target, relative_paths=args.relative_paths, output=args.output)

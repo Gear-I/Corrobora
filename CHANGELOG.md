@@ -14,6 +14,10 @@ commands, output formats, and APIs may change between minor releases.
   `corrobora-correlate`, `corrobora-evtx` and the GUI's HTML report. The
   hash is calculated, not compared with a recorded one, and the output says
   so. For a zip or disk image it is the hash of the extracted file.
+- `corrobora-prefetch`, `corrobora-registry` and `corrobora-mft` also show
+  the SHA-256 of each file, and list files that could not be read, or only
+  in part, with the reason. `prefetch.parse_folder` has an optional
+  `source_files` list for the same details.
 - New JSON fields: `source_files` (rules), `sha256` for each source
   (corroboration), and `unread_paths` and `hash_note` in both.
   `format_version` is still 1.
@@ -29,6 +33,20 @@ commands, output formats, and APIs may change between minor releases.
   with 0 even if a file could not be read or a rule failed. The output is
   still written. **Scripts that treat every code except 0 as "no output"
   need to accept 3.**
+- `corrobora-prefetch`, `corrobora-registry` and `corrobora-mft` exit with 3
+  too. A Prefetch folder where every file failed gave 0. A single file that
+  can't be opened still gives 1. A Prefetch folder that can't be listed is
+  now an error instead of looking empty, and files ending in `.PF` are found
+  on Linux too.
+- An `$MFT` file that ends in the middle of a record is listed as incomplete,
+  in every report. The leftover bytes were ignored without a message.
+- **Commands no longer write their output into the evidence.** `--output` of
+  `corrobora-case` and `corrobora-corroborate`, and `--html` of
+  `corrobora-evtx`, could write into the case folder or replace the evidence
+  file. They now exit with 2 before reading anything. **Scripts that save the
+  output inside the case folder need another location.**
+- A folder in a disk image that exists but can't be opened is now reported.
+  It looked the same as a folder that isn't there.
 - Folders in a case that can't be opened were skipped without a message.
   They are now reported, as are files that can't be (fully) copied out of a
   disk image. Links to other folders are reported and not followed.
