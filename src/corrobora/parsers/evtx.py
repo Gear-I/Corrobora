@@ -885,7 +885,7 @@ _HTML_TABLE_COLUMNS = (
     "Computer",
     "Channel",
     "Level",
-    "Message",
+    "Event data values",
 )
 
 
@@ -985,7 +985,7 @@ def export_to_html(
             ``"EVTX Report"`` if not provided.
         parse_failures: Optional list of records that failed to
             parse, rendered as a collapsible section for visibility
-            into anti-forensic indicators (e.g. corrupted records).
+            into records that are missing from the table.
 
     Returns:
         The :class:`~pathlib.Path` the report was written to.
@@ -1040,7 +1040,8 @@ def export_folder_to_html(
     document = _HTML_DOCUMENT_TEMPLATE.format(
         title=html.escape("Corrobora EVTX Batch Report"),
         subtitle=html.escape(
-            f"{len(results)} file(s), {total_records} total record(s)"
+            f"{len(results)} file(s) read, {total_records} record(s) read. Files and records "
+            "that could not be read are not counted here; the log reports them."
         ),
         body=body,
     )

@@ -26,6 +26,8 @@ from corrobora.parsers.registry import RegistryValue
 PREFETCH, EVTX, REGISTRY = ArtifactType.PREFETCH, ArtifactType.EVTX, ArtifactType.REGISTRY
 ALL_SOURCES = (PREFETCH, EVTX, REGISTRY)
 WINDOW = timedelta(seconds=300)
+_NO_BAM = "No BAM/DAM entry for this program was found in the registry hives examined."
+_EXIT = "(read as process exit; measured for BAM on one machine)"
 BASE = datetime(2026, 9, 27, 14, 31, 42, tzinfo=UTC)
 
 _SEMANTICS = {
@@ -80,7 +82,7 @@ class TestStatus:
         assert finding.status is CorroborationStatus.PARTIALLY_CORROBORATED
         registry = next(s for s in finding.sources if s.artifact_type is REGISTRY)
         assert not registry.observed
-        assert "No corresponding Registry evidence was identified." in finding.explanation
+        assert _NO_BAM in finding.explanation
 
     def test_evtx_outside_window_partially_corroborated(self):
         finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 3600), _ev(REGISTRY, 10)])
@@ -93,8 +95,8 @@ class TestStatus:
         finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5), _ev(REGISTRY, 5 * 86_400)])
         assert finding.status is CorroborationStatus.CORROBORATED
         assert finding.explanation[0] == (
-            "3 independent artifact sources contain evidence consistent with "
-            "powershell.exe execution."
+            "3 independent artifact sources hold records for a program named "
+            "powershell.exe that are consistent with one run."
         )
         assert finding.explanation[1] == (
             "The times compared as process starts, from Prefetch and EVTX, are within the "
@@ -115,13 +117,24 @@ class TestStatus:
     def test_a_start_outside_the_group_is_not_denied(self):
         # EVTX has a start time too, but not one that agrees.
         finding = _correlate([_ev(PREFETCH, 0), _ev(EVTX, 3600), _ev(REGISTRY, 10)])
-        assert finding.explanation[0] == "Prefetch and Registry contain consistent evidence."
+        assert finding.explanation[0] == (
+            "Prefetch and Registry hold records for a program named powershell.exe that are "
+            "consistent with one run."
+        )
         assert "of them, only Prefetch gives a time" in finding.explanation[1]
         # EVTX was compared with the window, so the text must not say that
         # nothing was.
         text = " ".join(finding.explanation)
         assert "not within the configured correlation window" in text
         assert "no times were compared" not in text
+
+    @pytest.mark.parametrize("registry_offset", [9, None])
+    def test_a_name_match_is_not_presented_as_the_same_file_or_user(self, registry_offset):
+        records = [_ev(PREFETCH, 0), _ev(EVTX, 5)]
+        if registry_offset is not None:
+            records.append(_ev(REGISTRY, registry_offset))
+        text = " ".join(_correlate(records).explanation)
+        assert "matched by file name; their full paths and user accounts were not compared" in text
 
     def test_userassist_time_is_not_presented_as_a_measured_start(self):
         userassist = ArtifactType.USERASSIST
@@ -162,7 +175,7 @@ class TestStatus:
         assert "does not follow" not in text
         assert "the program has a later recorded start at or before that exit" in text
         report = render_program_execution_report(finding)
-        assert "(process exit) (follows a later start than the agreeing start times)" in report
+        assert f"{_EXIT} (follows a later start than the agreeing start times)" in report
         assert "does not follow" not in report
 
     def test_exit_before_the_starts_is_still_explained_as_still_running(self):
@@ -180,7 +193,7 @@ class TestStatus:
         finding = _correlate([_ev(PREFETCH, 0)])
         assert finding.status is CorroborationStatus.NEEDS_REVIEW
         assert not _in_window(finding)
-        assert finding.explanation[0].startswith("Only Prefetch contains evidence")
+        assert finding.explanation[0].startswith("Only Prefetch holds a record for a program")
 
     def test_sources_disagree_in_time_needs_review(self):
         # BAM's exit time precedes every start, so it supports neither run.
@@ -230,7 +243,7 @@ class TestWindow:
             [_ev(PREFETCH, 0), _ev(EVTX, 1), _ev(REGISTRY, 3600)], window=timedelta(seconds=5)
         )
         assert finding.status is CorroborationStatus.CORROBORATED
-        assert any("records the program's exit after" in s for s in finding.explanation)
+        assert any("records an exit after these times" in s for s in finding.explanation)
 
     @pytest.mark.parametrize("window", [timedelta(0), timedelta(seconds=-1)])
     def test_non_positive_window_rejected(self, window):
@@ -374,8 +387,8 @@ class TestReport:
     def test_partial_report_never_claims_anti_forensics(self):
         report = render_program_execution_report(_correlate([_ev(PREFETCH, 0), _ev(EVTX, 5)]))
         assert "Result: PARTIALLY CORROBORATED" in report
-        assert "Prefetch and EVTX contain consistent evidence." in report
-        assert "No corresponding Registry evidence was identified." in report
+        assert "Prefetch and EVTX hold records for a program named" in report
+        assert _NO_BAM in report
         assert "does not establish deletion or anti-forensic activity" in report
         assert "Examiner review is required." in report
         assert "DETECTED" not in report.upper()
@@ -390,13 +403,13 @@ class TestReport:
         report = render_program_execution_report(
             _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5), _ev(REGISTRY, 9)])
         )
-        assert "Timestamp: 2026-09-27 14:31:51 UTC (process exit)" in report
+        assert f"Timestamp: 2026-09-27 14:31:51 UTC {_EXIT}" in report
 
     def test_exit_time_not_following_starts_marked(self):
         report = render_program_execution_report(
             _correlate([_ev(PREFETCH, 0), _ev(EVTX, 5), _ev(REGISTRY, -3600)])
         )
-        assert "(process exit) (does not follow the agreeing start times)" in report
+        assert f"{_EXIT} (does not follow the agreeing start times)" in report
 
 
 class TestUserAssist:
@@ -477,7 +490,8 @@ class TestEvidenceList:
 
     def test_header_counts_subject_records_only(self):
         assert self._lines()[0] == (
-            "All execution evidence for powershell.exe (2 Prefetch, 2 EVTX, 2 Registry)"
+            "All execution records for powershell.exe in the examined files "
+            "(2 Prefetch, 2 EVTX, 2 Registry)"
         )
 
     def test_time_order_with_milliseconds_and_untimed_last(self):
@@ -588,4 +602,4 @@ class TestEndToEnd:
         finding = _correlate(self._evidence(include_registry=False))
         assert finding.status is CorroborationStatus.PARTIALLY_CORROBORATED
         report = render_program_execution_report(finding)
-        assert "No corresponding Registry evidence was identified." in report
+        assert _NO_BAM in report

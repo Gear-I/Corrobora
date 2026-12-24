@@ -106,10 +106,11 @@ class RegistryPersistenceWithoutExecutionRule(
                     rule_name=self.rule_name,
                     severity=Severity.MEDIUM,
                     description=(
-                        f"Registry persistence entry '{entry.value.key_path}\\"
-                        f"{entry.value.name or '(default)'}' references "
-                        f"'{exe_name}', but no Prefetch evidence of it ever "
-                        f"executing was found. This absence alone does not "
+                        f"Registry value '{entry.value.key_path}\\"
+                        f"{entry.value.name or '(default)'}' is under a Run-type "
+                        f"key, and the first .exe name read from it is "
+                        f"'{exe_name}'. No Prefetch file that was read has that "
+                        f"name and a run count. This absence alone does not "
                         f"establish Prefetch deletion: the program may not "
                         f"have run yet, or Prefetch may be disabled or its "
                         f"file evicted. Examiner review is required."

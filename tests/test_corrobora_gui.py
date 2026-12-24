@@ -129,7 +129,8 @@ class TestFindingsToHtml:
     def test_empty_findings_renders_placeholder_row(self) -> None:
         html_doc = findings_to_html([])
 
-        assert '<tr><td colspan="6">No findings.</td></tr>' in html_doc
+        assert '<tr><td colspan="6">No findings from the rules that ran on' in html_doc
+        assert "could not be read" in html_doc
 
     def test_html_escapes_adversarial_description(self) -> None:
         finding = CorrelationFinding(

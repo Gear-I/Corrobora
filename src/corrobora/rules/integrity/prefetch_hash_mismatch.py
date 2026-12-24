@@ -19,11 +19,11 @@ class PrefetchFilenameHashMismatchRule(CorrelationRule):  # pylint: disable=too-
     by ``prefetch.py`` (see
     :attr:`prefetch.PrefetchRecord.filename_hash_matches`) as a
     correlation finding, so it appears alongside cross-artifact
-    findings in one unified report. A mismatch shows the ``.pf`` file
-    no longer has the name the operating system gave it: it was renamed
-    or copied under another name. A user may have done that, but so can
-    a collection tool, so the finding asks the examiner to check how the
-    file was collected rather than concluding tampering.
+    findings in one unified report. A mismatch can mean that the
+    ``.pf`` file was renamed or copied under another name, or that it is
+    damaged. A user may have renamed it, but so can a collection tool,
+    so the finding asks the examiner to check how the file was collected
+    rather than concluding tampering.
     """
 
     rule_name = "prefetch_filename_hash_mismatch"
@@ -41,10 +41,10 @@ class PrefetchFilenameHashMismatchRule(CorrelationRule):  # pylint: disable=too-
                     description=(
                         f"Prefetch file '{Path(entry.source_path).name}' has a "
                         f"filename hash that does not match its embedded "
-                        f"prefetch hash ({entry.record.prefetch_hash}), so it "
-                        f"was renamed or copied under another name after "
-                        f"Windows created it. Collection tools can do this; "
-                        f"check how the file was collected. This alone does "
+                        f"prefetch hash ({entry.record.prefetch_hash}), which "
+                        f"can happen when the file is renamed or copied under "
+                        f"another name, or is damaged. Collection tools can "
+                        f"rename files; check how the file was collected. This alone does "
                         f"not establish tampering. Examiner review is required."
                     ),
                     evidence=(

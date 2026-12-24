@@ -280,8 +280,9 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             severity=Severity.MEDIUM,
             description=(
                 f"{what}, but no matching EVTX process-creation event was found "
-                f"within {self._time_window}, although the loaded event logs cover "
-                f"that time. This absence alone does not establish log clearing: "
+                f"within {self._time_window} (a fixed setting, not a validated forensic "
+                f"threshold), although the run falls in a period this rule treats as "
+                f"logged. This absence alone does not establish log clearing: "
                 f"process-creation auditing may have been off at the time, and the "
                 f"executable name may not appear in the event text. Examiner review "
                 f"is required."
@@ -319,8 +320,8 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
                 "The periods were set from Security Event ID 4719 (system audit policy "
                 "changes) for the Process Creation subcategory, plus the span of any "
                 "other process-creation events such as Sysmon Event ID 1. Executions "
-                "before the first recorded change, or while auditing was off, would not "
-                "have been logged."
+                "before the first recorded change, or while auditing was off, may not "
+                "have been logged. Review who changed the audit policy, and when."
             )
             method_evidence = "Covered periods set from: Security Event ID 4719"
         else:
@@ -345,8 +346,8 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             description=(
                 f"{run_count} Prefetch-recorded execution(s) have no matching EVTX "
                 f"event but {when}, so the logs cannot confirm or contradict them. "
-                f"{method} This is a limit of the available evidence, not an "
-                f"indication of tampering."
+                f"{method} This is a limit of the available evidence and does not by "
+                f"itself show tampering."
             ),
             evidence=evidence
             + (f"Process-creation events: {len(candidate_events)}",)
@@ -417,8 +418,8 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
                     f"against EVTX: the loaded event logs contain no process-creation "
                     f"events (Security 4688 or Sysmon 1). Process-creation auditing is "
                     f"off by default on Windows and Sysmon is not installed by default. "
-                    f"This is a limit of the available evidence, not an indication of "
-                    f"tampering."
+                    f"This is a limit of the available evidence and does not by itself "
+                    f"show tampering."
                 ),
                 evidence=evidence,
                 source_paths=tuple(evtx_sources),

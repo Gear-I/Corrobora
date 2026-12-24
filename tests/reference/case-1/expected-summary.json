@@ -179,9 +179,10 @@
         }
       ],
       "explanation": [
-        "Prefetch, EVTX, and Registry contain consistent evidence.",
+        "Prefetch, EVTX, and Registry hold records for a program named certutil.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch and EVTX, are within the configured correlation window.",
-        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "Registry records an exit after these times, which may be the end of the same run. The correlation window does not limit how much later the exit is.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -309,10 +310,11 @@
         }
       ],
       "explanation": [
-        "Prefetch, EVTX, and UserAssist contain consistent evidence.",
+        "Prefetch, EVTX, and UserAssist hold records for a program named cmd.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch, EVTX, and UserAssist, are within the configured correlation window.",
         "The offset of UserAssist times from process start has not been measured.",
-        "No corresponding Registry evidence was identified.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
+        "No BAM/DAM entry for this program was found in the registry hives examined.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
@@ -399,11 +401,12 @@
         }
       ],
       "explanation": [
-        "Prefetch and UserAssist contain consistent evidence.",
+        "Prefetch and UserAssist hold records for a program named mspaint.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch and UserAssist, are within the configured correlation window.",
         "The offset of UserAssist times from process start has not been measured.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "No corresponding EVTX evidence was identified.",
-        "No corresponding Registry evidence was identified.",
+        "No BAM/DAM entry for this program was found in the registry hives examined.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     },
@@ -471,9 +474,9 @@
         }
       ],
       "explanation": [
-        "Only Prefetch contains evidence of net.exe execution. No other examined source corroborates it.",
+        "Only Prefetch holds a record for a program named net.exe. No other examined source corroborates it.",
         "No corresponding EVTX evidence was identified.",
-        "No corresponding Registry evidence was identified.",
+        "No BAM/DAM entry for this program was found in the registry hives examined.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -577,10 +580,11 @@
         }
       ],
       "explanation": [
-        "Prefetch, Registry, and UserAssist contain consistent evidence.",
+        "Prefetch, Registry, and UserAssist hold records for a program named notepad.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch and UserAssist, are within the configured correlation window.",
         "The offset of UserAssist times from process start has not been measured.",
-        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "Registry records an exit after these times, which may be the end of the same run. The correlation window does not limit how much later the exit is.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "No corresponding EVTX evidence was identified.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -689,8 +693,8 @@
         }
       ],
       "explanation": [
-        "Evidence of ping.exe execution exists in Prefetch and EVTX, but no two sources are consistent with the same run within the configured correlation window.",
-        "No corresponding Registry evidence was identified.",
+        "Prefetch and EVTX hold records for a program named ping.exe, but no two sources are consistent with the same run within the configured correlation window.",
+        "No BAM/DAM entry for this program was found in the registry hives examined.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
@@ -1008,10 +1012,11 @@
         }
       ],
       "explanation": [
-        "4 independent artifact sources contain evidence consistent with powershell.exe execution.",
+        "4 independent artifact sources hold records for a program named powershell.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch, EVTX, and UserAssist, are within the configured correlation window.",
         "The offset of UserAssist times from process start has not been measured.",
-        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "Registry records an exit after these times, which may be the end of the same run. The correlation window does not limit how much later the exit is.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "Examiner review is recommended."
       ]
     },
@@ -1095,9 +1100,10 @@
         }
       ],
       "explanation": [
-        "Prefetch and Registry contain consistent evidence.",
+        "Prefetch and Registry hold records for a program named tasklist.exe that are consistent with one run.",
         "The correlation window was not what grouped these sources: of them, only Prefetch gives a time that is compared as a process start.",
-        "Registry records the program's exit after these times, consistent with the same run. The correlation window does not limit how much later the exit is.",
+        "Registry records an exit after these times, which may be the end of the same run. The correlation window does not limit how much later the exit is.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "No corresponding EVTX evidence was identified.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -1247,8 +1253,9 @@
         }
       ],
       "explanation": [
-        "Prefetch and EVTX contain consistent evidence.",
+        "Prefetch and EVTX hold records for a program named whoami.exe that are consistent with one run.",
         "The times compared as process starts, from Prefetch and EVTX, are within the configured correlation window.",
+        "Records were matched by file name; their full paths and user accounts were not compared.",
         "Registry evidence was identified, but the exit time it records does not follow the other sources' most recent start. This is expected if the program was still running when the evidence was collected.",
         "No corresponding UserAssist evidence was identified. UserAssist records only programs started through the Windows shell (Explorer), and only for the users whose NTUSER.DAT was examined, so its absence is expected for a program started from a command line or by another program.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
@@ -1312,10 +1319,10 @@
         }
       ],
       "explanation": [
-        "Only UserAssist contains evidence of winver.exe execution. No other examined source corroborates it.",
+        "Only UserAssist holds a record for a program named winver.exe. No other examined source corroborates it.",
         "No corresponding Prefetch evidence was identified.",
         "No corresponding EVTX evidence was identified.",
-        "No corresponding Registry evidence was identified.",
+        "No BAM/DAM entry for this program was found in the registry hives examined.",
         "This discrepancy does not establish deletion or anti-forensic activity. Examiner review is required."
       ]
     }

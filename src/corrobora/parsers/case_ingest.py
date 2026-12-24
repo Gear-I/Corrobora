@@ -427,6 +427,7 @@ def _main(argv: list[str] | None = None) -> None:
     # used purely for discovery (e.g. by the GUI) without requiring the
     # correlation engine's own dependency chain unless --analyze is used.
     from .correlation_engine import (  # pylint: disable=import-outside-toplevel
+        NO_FINDINGS_TEXT,
         CorrelationEngine,
         Severity,
         build_context,
@@ -441,7 +442,7 @@ def _main(argv: list[str] | None = None) -> None:
     findings = CorrelationEngine().run(context)
 
     if not findings:
-        logger.info("No findings.")
+        logger.info("%s", NO_FINDINGS_TEXT)
         return
 
     for finding in findings:

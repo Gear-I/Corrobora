@@ -764,7 +764,7 @@ def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
         if record.filename_hash_matches is False:
             logger.warning(
                 "'%s': filename hash does not match embedded hash "
-                "(file renamed or copied under another name).",
+                "(for example a renamed, copied or damaged file).",
                 pf_file.name,
             )
 

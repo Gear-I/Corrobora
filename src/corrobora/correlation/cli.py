@@ -451,7 +451,9 @@ def render_collection_summary(
     ]
     notes = {
         ArtifactType.EVTX: "other .evtx file(s) not examined (use --all-evtx)",
-        ArtifactType.REGISTRY: "other hive(s) not examined (no BAM/DAM or UserAssist)",
+        ArtifactType.REGISTRY: (
+            "other hive(s) not opened (only SYSTEM and NTUSER.DAT files are read)"
+        ),
     }
     for source, info in collection.sources.items():
         label = SOURCE_LABELS[source]
@@ -491,7 +493,8 @@ def _hindsight_summary_lines(collection: CollectionResult) -> list[str]:
         lines.append(
             f"      read: {file.path} (SHA-256 {file.sha256}; Hindsight "
             f"{', '.join(file.versions)}; {len(file.downloads)} download(s), "
-            f"{len(file.unfinished)} not finished (canceled or interrupted, no file saved), "
+            f"{len(file.unfinished)} not linked (recorded as canceled "
+            f"or interrupted, or with no path and no bytes), "
             f"{file.opened_rows} opened row(s) "
             f"merged, {file.other_records} other record(s) ignored)"
         )
@@ -560,7 +563,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="corrobora-corroborate",
         description=(
             "Assess whether independent artifact sources (Prefetch, EVTX, "
-            "Registry BAM/DAM) corroborate program execution."
+            "Registry BAM/DAM, UserAssist) corroborate program execution."
         ),
     )
     parser.add_argument("case", help="A case folder, a .zip of one, or a disk image.")

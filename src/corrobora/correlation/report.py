@@ -11,7 +11,12 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from corrobora.correlation.download_execution import DOWNLOAD_STATUS_LABELS, DownloadFinding
+from corrobora.correlation.download_execution import (
+    DOWNLOAD_STATUS_LABELS,
+    DownloadFinding,
+    ExecutionMatch,
+    comparable_path,
+)
 from corrobora.correlation.program_execution import (
     SOURCE_LABELS,
     UNMEASURED_STARTS,
@@ -73,12 +78,12 @@ def _source_lines(source: SourceObservation, finding: ProgramExecutionFinding) -
         return lines
 
     if record.timestamp is None:
-        lines.append("Timestamp: none recorded")
+        lines.append("Timestamp: none usable (not stored, or not readable)")
     else:
         stamp = record.timestamp.strftime("%Y-%m-%d %H:%M:%S UTC")
         is_exit = record.timestamp_semantics.anchor is TimestampAnchor.PROCESS_END
         if is_exit:
-            stamp += " (process exit)"
+            stamp += " (read as process exit; measured for BAM on one machine)"
         if record.timestamp_semantics in UNMEASURED_STARTS:
             stamp += " (last run; offset from process start not yet measured)"
         if not source.in_window and finding.status is not CorroborationStatus.NEEDS_REVIEW:
@@ -117,16 +122,22 @@ def _detail_lines(record: EvidenceRecord) -> list[str]:
     if record.artifact_type is ArtifactType.EVTX and metadata.get("event_id") is not None:
         return [f"Event ID: {metadata['event_id']}"]
     if record.artifact_type is ArtifactType.PREFETCH and metadata.get("run_count") is not None:
-        return [f"Run count: {metadata['run_count']}"]
+        return [f"Run count: {metadata['run_count']}{_zero_note(metadata['run_count'])}"]
     if record.artifact_type is ArtifactType.REGISTRY and metadata.get("moderator"):
         return [f"Location: {str(metadata['moderator']).upper()} ({metadata.get('user_sid')})"]
     if record.artifact_type is ArtifactType.USERASSIST:
         if metadata.get("run_count") is not None:
             return [
-                f"Run count: {metadata['run_count']}, focus count: {metadata.get('focus_count')}"
+                f"Run count: {metadata['run_count']}{_zero_note(metadata['run_count'])}, "
+                f"focus count: {metadata.get('focus_count')}"
             ]
         return [f"Data format: {metadata.get('data_format')}"]
     return []
+
+
+def _zero_note(run_count: object) -> str:
+    """Point out a record that names a program but counts no run of it."""
+    return " (no run counted)" if run_count == 0 else ""
 
 
 def _format_window(window: timedelta) -> str:
@@ -135,6 +146,11 @@ def _format_window(window: timedelta) -> str:
         seconds = int(seconds)
     return f"{seconds} second{'s' if seconds != 1 else ''}"
 
+
+_UNMEASURED_LEGEND = (
+    "start? = compared as a process start, but its offset from process start "
+    "has not been measured."
+)
 
 _ANCHOR_LABELS = {
     TimestampAnchor.PROCESS_START: "start",
@@ -194,7 +210,8 @@ def render_evidence_list(
         )
     widths = [max(len(row[col]) for row in rows) for col in range(len(rows[0]) - 1)]
     lines = [
-        f"All execution evidence for {finding.subject} ({summary or 'none'})",
+        f"All execution records for {finding.subject} in the examined files "
+        f"({summary or 'none'})",
         _RULE,
     ]
     for row in rows:
@@ -208,10 +225,7 @@ def render_evidence_list(
     if any(
         r.timestamp is not None and r.timestamp_semantics in UNMEASURED_STARTS for r in relevant
     ):
-        lines.append(
-            "start? = compared as a process start, but its offset from process start "
-            "has not been measured."
-        )
+        lines.append(_UNMEASURED_LEGEND)
     return "\n".join(lines) + "\n"
 
 
@@ -283,22 +297,29 @@ def render_download_report(findings: Sequence[DownloadFinding], not_listed: int)
     """
     lines = ["Downloads (Hindsight)", _RULE]
     if not findings:
-        lines += ["", "No downloaded executables, and no downloads matching execution evidence."]
+        lines += [
+            "",
+            "No download in the files read has a name ending in .exe, .com or .scr, or "
+            "the name of a program with execution evidence (with --subject, only downloads "
+            "of those programs are checked).",
+        ]
     for finding in findings:
         lines += ["", *_download_lines(finding)]
     lines += ["", _RULE]
     if not_listed:
         lines.append(
-            f"{not_listed} other download(s) not listed: not executables, and no execution "
-            "evidence has their names."
+            f"{not_listed} other download(s) not listed: their names do not end in .exe, "
+            ".com or .scr, and no execution evidence has their names."
         )
     lines += [
         "Matching is by file name. Path: same = the execution record has the "
-        "download's full path (drive or volume not compared); name only = it doesn't, "
-        "or records no full path.",
+        "download's full path (drive or volume not compared); different = it has "
+        "another full path; not comparable = one of them has no full path.",
         "Order: after / before = dated after or before the download started; "
         "- = not comparable (no time).",
     ]
+    if any(_mark(m.record).endswith("?") for f in findings for m in f.matches):
+        lines.append(_UNMEASURED_LEGEND)
     return "\n".join(lines) + "\n"
 
 
@@ -322,11 +343,11 @@ def _download_lines(finding: DownloadFinding) -> list[str]:
     details = [
         f"{label}: {meta[key]}"
         for key, label in (
-            ("browser", "browser"),
+            ("browser", "browser engine"),
             ("state", "state"),
-            ("danger_type", "danger"),
-            ("opened_text", "opened"),
-            ("sha256", "SHA-256"),
+            ("danger_type", "browser's danger verdict"),
+            ("opened_text", "opened from browser"),
+            ("sha256", "SHA-256 recorded by browser (not checked)"),
         )
         if meta.get(key) not in (None, "")
     ]
@@ -343,7 +364,7 @@ def _download_lines(finding: DownloadFinding) -> list[str]:
                     _format_time_ms(record),
                     SOURCE_LABELS.get(record.artifact_type, record.artifact_type.value),
                     _mark(record),
-                    "same" if match.path_match else "name only",
+                    _path_cell(match, download),
                     record.subject_raw,
                     f"{_short_ref(record)}; {_list_detail(record)}",
                 )
@@ -355,6 +376,15 @@ def _download_lines(finding: DownloadFinding) -> list[str]:
             lines.append(("    " + "  ".join(cells) + "  " + row[-1]).rstrip())
     lines += [f"  {sentence}" for sentence in finding.explanation]
     return lines
+
+
+def _path_cell(match: ExecutionMatch, download: EvidenceRecord) -> str:
+    """The Path cell: whether two full paths were compared, and the result."""
+    if match.path_match:
+        return "same"
+    if None in (comparable_path(match.record.subject_raw), comparable_path(download.subject_raw)):
+        return "not comparable"
+    return "different"
 
 
 def _iso_as_utc_text(value: str) -> str:

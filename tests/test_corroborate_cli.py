@@ -374,7 +374,7 @@ class TestMain:
         cli._main([str(case), "--window", "300", "--subject", "powershell.exe"])  # pylint: disable=protected-access
         out = capsys.readouterr().out
         assert "Registry: NOT examined" in out
-        assert "1 other hive(s) not examined (no BAM/DAM or UserAssist)" in out
+        assert "1 other hive(s) not opened (only SYSTEM and NTUSER.DAT files are read)" in out
         assert "UserAssist: NOT examined" in out
         # Registry was not examined, so it is not expected: Prefetch and
         # EVTX alone fully corroborate.
@@ -411,7 +411,8 @@ class TestMain:
             [str(case), "--window", "30", "--subject", "powershell.exe", "--list-evidence"]
         )
         out = capsys.readouterr().out
-        assert "All execution evidence for powershell.exe (1 Prefetch, 1 EVTX, 1 Registry)" in out
+        assert "All execution records for powershell.exe in the examined files" in out
+        assert "(1 Prefetch, 1 EVTX, 1 Registry)" in out
         assert "2026-09-27 14:31:42.000  Prefetch  start" in out
         assert "2026-09-27 14:31:51.000  Registry  exit   BAM ControlSet001" in out
 

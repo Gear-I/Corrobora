@@ -106,8 +106,8 @@ class TimestampSemantics(str, Enum):
     """One of up to eight run times stored in a Prefetch file (one on
     pre-Windows 8 formats). Runs older than the eighth-most-recent have
     no Prefetch timestamp at all. Measured: 30-32 ms after process start
-    on three of three runs. This does not support the offset of roughly
-    ten seconds that is commonly reported. All eight run slots held real
+    on three of three runs. These three runs did not show the offset of
+    roughly ten seconds that is commonly reported. All eight run slots held real
     times; no 1601-01-01 placeholders were seen. TO VERIFY: other Windows
     builds, and Prefetch files with fewer than eight recorded runs."""
 
@@ -206,8 +206,9 @@ class EvidenceRecord:  # pylint: disable=too-many-instance-attributes
             matching across artifacts (for executables, the lowercased
             filename with no directory, via
             :func:`normalize_executable_name`).
-        subject_raw: The subject exactly as the source artifact recorded
-            it (e.g. Prefetch's uppercase, possibly truncated
+        subject_raw: The subject as read from the source artifact,
+            decoded where needed (e.g. ROT13 for UserAssist) but not
+            normalized (e.g. Prefetch's uppercase, possibly truncated
             ``POWERSHELL.EXE``, or EVTX's full image path). Retained so
             the examiner can see what the artifact actually said.
         timestamp: The timezone-aware UTC time this evidence refers to,

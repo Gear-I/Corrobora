@@ -9,10 +9,11 @@ Rather than parsing a single artifact type in isolation, Corrobora
 cross-references independent evidence sources -- Windows Event Logs
 (EVTX), the Registry, Prefetch, and the NTFS Master File Table (MFT)
 -- and reports where they agree and where they don't: whether
-Prefetch, a process-creation event, and a BAM entry all place a
-program's execution at the same time; a Prefetch file whose name
-doesn't match its own embedded hash; or a file whose timestamps show
-signs of backdating (timestomping).
+Prefetch, a process-creation event, and a BAM entry hold times that fit
+one run of a program; a Prefetch file whose name doesn't match its own
+embedded hash; or a file whose $STANDARD_INFORMATION times are older
+than its $FILE_NAME creation time, which can be a sign of backdating
+(timestomping).
 
 A missing or disagreeing artifact is reported as a discrepancy for
 examiner review, not as proof of tampering. Artifacts are routinely
@@ -30,10 +31,11 @@ interpretation to the examiner.
 - **Prefetch parser** -- execution history extraction, including
   filename/embedded-hash mismatch detection.
 - **MFT parser** -- a from-scratch NTFS binary parser (no third-party
-  dependency) with built-in timestomping detection via
-  $STANDARD_INFORMATION vs. $FILE_NAME comparison. An older
-  modification or access time alone is not flagged, as it is normal for
-  copied and extracted files.
+  dependency) that flags $STANDARD_INFORMATION creation and
+  MFT-modification times older than the $FILE_NAME creation time. An
+  older modification or access time alone is only counted, as copying or
+  extracting files can cause it; backdating only those fields would look
+  the same.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
@@ -49,7 +51,8 @@ interpretation to the examiner.
   path matches. Run it with `Corrobora-corroborate --hindsight`.
 - **Correlation engine** -- a rule-based, fully deterministic (no AI/ML)
   engine that cross-references all four artifact types to surface
-  discrepancies and anomalies for examiner review, ranked by severity.
+  discrepancies and anomalies for examiner review, ordered by a severity
+  that is fixed for each kind of finding.
 - **Disk image support** *(optional)* -- point Corrobora directly at a
   raw forensic disk image (E01/EWF, VHD/VHDX, VMDK, or raw/dd) instead
   of an already-extracted folder; known artifacts are extracted
@@ -58,8 +61,9 @@ interpretation to the examiner.
 - **Desktop GUI** -- a PyQt5 application for running the full pipeline
   interactively: point it at one evidence source, choose which
   artifact and validation-rule categories to run, and browse
-  browsable results with automatic HTML export. A rule finding's weight
-  is a fixed number for that kind of finding, not a probability.
+  the results. When an output folder is set and there are findings, they
+  are also saved as HTML. A rule finding's weight is a fixed number for
+  that kind of finding, not a probability.
   Enter a correlation window next to **Process** to also run
   program-execution corroboration; selecting a program shows its full
   report and every evidence record. Requires `pip install corrobora[gui]`.
@@ -156,7 +160,7 @@ every platform.
 | `Corrobora-evtx` | Parse `.evtx` file(s) or a folder of them |
 | `Corrobora-registry` | Parse a registry hive file |
 | `Corrobora-prefetch` | Parse `.pf` file(s) or a folder of them |
-| `Corrobora-mft` | Parse a raw `$MFT` file and detect timestomping |
+| `Corrobora-mft` | Parse a raw `$MFT` file and list `$SI` times older than `$FN` creation |
 | `Corrobora-correlate` | Run the full cross-artifact correlation engine |
 | `Corrobora-case` | Auto-discover artifacts in a case folder, `.zip`, or disk image |
 | `Corrobora-corroborate` | Check whether Prefetch, EVTX, Registry (BAM/DAM), and UserAssist corroborate program execution |
@@ -212,14 +216,12 @@ from anywhere:
 ### If you have multiple Python versions installed
 
 If `pip install -e .` fails with something like
-`requires a different Python: 3.11.9 not in '>=3.12'`, either:
+`requires a different Python: 3.10.11 not in '>=3.11'`, install with a
+newer Python explicitly. Corrobora needs 3.11 or later:
 
-- Lower `requires-python` in `pyproject.toml` to `>=3.11` (the
-  codebase doesn't use any Python 3.12-exclusive syntax), or
-- Explicitly install with Python 3.12 if you have it available:
-  ```powershell
-  py -3.12 -m pip install -e .
-  ```
+```powershell
+py -3.12 -m pip install -e .
+```
 
 ## Usage
 
@@ -304,20 +306,21 @@ execution evidence, gets one of three results:
   This does not show that the file never ran.
 
 Matching is by file name. Each match also says whether the full path is
-the same, ignoring the drive letter or `\Device\HarddiskVolumeN`
-prefix. A name-only match may be a different file with the same name.
-Prefetch records only the name and UserAssist a known-folder GUID, so
-they never match by path. Downloads are not an execution source: they
+the same, different, or not comparable, ignoring the drive letter or
+`\Device\HarddiskVolumeN` prefix. A match without the same path may be a
+different file with the same name. Prefetch records only the name, and at
+most its first 29 characters, so longer names are not matched to it. An
+entry that UserAssist stores with a known-folder GUID can't be compared
+by path either. Downloads are not an execution source: they
 never change a program-execution result.
 
 The Hindsight file's SHA-256 and Hindsight version are shown. Lines that
-can't be read are listed with their line numbers. Downloads that didn't
-finish (canceled or interrupted) saved no file that could have run, so
-they are counted, not linked. Only the download
-records are read: Hindsight's author describes them as settled, while
-other record types are still changing. This reader was checked against
-Hindsight 2026.11; output from another version is still read, with a
-warning.
+can't be read are listed with their line numbers. Downloads recorded as
+canceled or interrupted, or with no path and no bytes, are counted, not
+linked; an interrupted download may have left a partial file. Only the
+download records are read. This reader was tested with Hindsight 2026.11
+(see [Status and limitations](#status-and-limitations)); output from
+another version is still read, with a warning.
 
 ## Using Corrobora with Chronoscope
 
@@ -339,7 +342,8 @@ on the timeline:
 Each execution event carries a `timestamp_semantics` attribute with the
 same meaning as Corrobora's `TimestampSemantics` (see
 `src/corrobora/models/evidence.py`). In particular, a BAM time marks when
-the process *exited*, not when it started.
+the process *exited*, not when it started, as measured for one run on one
+machine.
 
 ```powershell
 pip install -e ".[chronoscope,images]"   # images: only for E01/raw disk images
@@ -351,9 +355,11 @@ chronoscope ingest C:\cases\case001-timeline C:\triage\case001 --label WS01
 Chronoscope also reads these files inside zip, 7z and tar archives and
 E01 or raw disk images (the `images` extra provides the libraries for
 both tools). Corrobora itself doesn't need Chronoscope; the plugin is
-loaded only by Chronoscope. As in the rest of Corrobora, registry
-transaction logs (`.LOG1`/`.LOG2`) are not applied: a hive with
-unflushed changes is parsed as it is on disk, with a warning.
+loaded only by Chronoscope. Registry transaction logs
+(`.LOG1`/`.LOG2`) are not applied, here or in the rest of Corrobora: a
+hive with unflushed changes is parsed as it is on disk. Only the
+Chronoscope plugin warns about it. Elsewhere, recent BAM or UserAssist
+entries may be missing without notice.
 
 ## Using Corrobora from Crush
 
@@ -399,11 +405,12 @@ pylint src/Corrobora/parsers/*.py
 ## Design principles
 
 - **No AI/ML.** Every rule is deterministic and explainable
-  -- a finding can always be traced back to the exact fields and
-  comparison that produced it.
+  -- a finding names the rule that produced it, what was compared, and
+  the source file.
 - **Resilient parsing.** A single corrupted or unreadable record,
   file, or artifact never aborts an entire analysis run; failures are
-  isolated, logged, and reported alongside successful results.
+  isolated and logged. `Corrobora-corroborate` also lists them in its
+  output; the rules' findings (console, JSON and HTML) do not.
 - **Testable by design.** Detection logic is decoupled from file I/O
   wherever possible, so rules and extractors can be (and are) unit
   tested against synthetic data without requiring real forensic
@@ -411,7 +418,7 @@ pylint src/Corrobora/parsers/*.py
 
 ## Status and limitations
 
-Corrobora is **alpha software** (0.1.x) under active development.
+Corrobora is **alpha software** (0.x) under active development.
 Output formats, commands, and APIs may change between releases.
 
 **Not validated for evidentiary use.** Results are leads for examiner
@@ -421,40 +428,45 @@ which lists every record behind a result.
 
 What has and hasn't been tested:
 
-- **Real-data testing so far is one controlled test on one machine**
-  (Windows 11 Home, build 26200): `powershell.exe` run three times at
-  known times, then compared against Prefetch, the Security log (4688),
-  and BAM. The measured offsets are documented on `TimestampSemantics`
-  in `src/corrobora/models/evidence.py`. Other Windows versions and
-  builds are untested.
+- **Real-data testing so far is a few small tests on Windows 11.** Other
+  Windows versions are untested.
+  - Timing, on one machine (Home, build 26200): `powershell.exe` run three
+    times at known times, then compared against Prefetch, the Security log
+    (4688), and BAM. The measured offsets are documented on
+    `TimestampSemantics` in `src/corrobora/models/evidence.py`.
+  - The audit-policy coverage and the Hindsight reader, once each (below).
 - **UserAssist's last-run time has not been measured.** It is compared
-  as a launch time, as it is commonly described, and every report that
-  shows one says it is unmeasured. See
+  as a launch time, as it is commonly described, and the program-execution
+  report says it is unmeasured. See
   [docs/userassist-measurement.md](docs/userassist-measurement.md) for
   how to measure it.
 - **The Prefetch-vs-EVTX rule's audit-policy coverage** (Security Event
   ID 4719, with a fallback to the first and last 4688) was tested once,
   on Windows 11 build 26300.
   [docs/audit-policy-4719-test.md](docs/audit-policy-4719-test.md)
-  describes how to repeat that test.
+  gives a repeatable procedure, which has not yet been run end to end.
 - **The correlation window has no validated value.** On the test
   machine, start-time sources agreed within about 30 ms, but that is
   one machine, not a general threshold. The window is a required
-  argument and every report says so.
+  argument, and the program-execution report says that it is not
+  validated. The Prefetch-vs-EVTX rule's 5-minute window is a fixed
+  setting and isn't validated either.
 - **Sysmon Event ID 1 extraction** is tested only against synthetic
   events, not real Sysmon logs.
-- **The Hindsight download reader** is tested only against synthetic
-  JSONL files shaped like Hindsight 2026.11's output, not against output
-  from real browser profiles.
+- **The Hindsight download reader** is tested against synthetic JSONL
+  files, and was run once on a real Chrome profile with Hindsight 2026.11,
+  compared with Prefetch and the Security log only. Firefox and Safari
+  records are tested only with synthetic files.
 
 Known limitations of the evidence itself:
 
 - **Security 4688 needs process-creation auditing**, which is off by
   default on Windows. Without it, the Security log contains no
-  execution evidence.
-- **Prefetch** keeps only the eight most recent runs per program and is
-  disabled by default on Windows Server. Prefetch files with fewer than
-  eight recorded runs have not yet been tested.
+  process-creation events (4688).
+- **Prefetch** keeps at most the eight most recent run times per file (one
+  before Windows 8) and is disabled by default on Windows Server. Real
+  Prefetch files with fewer than eight recorded runs have not yet been
+  tested.
 - **BAM** keeps only the most recent exit time per user and program, so
   it can support at most one run.
 - **UserAssist** records only programs started through the Windows shell

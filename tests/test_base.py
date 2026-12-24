@@ -116,7 +116,7 @@ class TestMftParseCommon:
         parser = MftParser(mft_file)
         common_records = parser.parse_common()
 
-        assert "[LIKELY TIMESTOMPED]" in common_records[0].summary
+        assert "[SI TIME OLDER THAN FN CREATION]" in common_records[0].summary
         assert common_records[0].metadata["likely_timestomped"] is True
 
     @pytest.mark.parametrize(

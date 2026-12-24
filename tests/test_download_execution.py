@@ -14,6 +14,7 @@ from corrobora.correlation.download_execution import (
     comparable_path,
     link_downloads,
 )
+from corrobora.correlation.report import render_download_report
 from corrobora.models.evidence import (
     EvidenceRecord,
     EvidenceType,
@@ -184,6 +185,51 @@ class TestStatus:
     def test_no_execution_source_examined(self):
         (finding,), _ = link([download()], [], examined=())
         assert "no execution source was examined" in finding.explanation[0]
+
+
+class TestWording:
+    """What the text report and the explanations claim."""
+
+    @pytest.mark.parametrize(
+        ("raw", "cell"),
+        [(DOWNLOADED, "same"), (r"C:\Temp\tool.exe", "different"), ("TOOL.EXE", "not comparable")],
+    )
+    def test_path_cell_says_whether_paths_were_compared(self, raw, cell):
+        record = execution(ArtifactType.EVTX, raw, T0 + timedelta(minutes=1))
+        findings, not_listed = link([download()], [record])
+        table = [
+            line
+            for line in render_download_report(findings, not_listed).splitlines()
+            if line.startswith("    after")
+        ]
+        assert len(table) == 1
+        assert f"  {cell}  " in table[0]
+
+    def test_download_without_a_full_path_is_not_called_different(self):
+        record = execution(ArtifactType.EVTX, DOWNLOADED, T0 + timedelta(minutes=1))
+        findings, not_listed = link([download("tool.exe")], [record])
+        assert "no full path was found to match" in findings[0].explanation[-1]
+        report = render_download_report(findings, not_listed)
+        assert "  not comparable  " in report
+        assert "  different  " not in report
+
+    def test_empty_section_does_not_deny_downloads_left_out_by_subject(self):
+        report = render_download_report(*link([download()], [], subjects=["other.exe"]))
+        assert "with --subject, only downloads of those programs are checked" in report
+
+    def test_unmeasured_mark_is_explained(self):
+        record = execution(ArtifactType.USERASSIST, "{GUID}\\tool.exe", T0 + timedelta(minutes=1))
+        report = render_download_report(*link([download()], [record]))
+        assert "start? = compared as a process start" in report
+
+    def test_name_too_long_for_prefetch_is_said(self):
+        long_name = "C:\\Downloads\\" + "a" * 30 + ".exe"
+        (finding,), _ = link([download(long_name)], [])
+        assert any("only the first 29 characters" in s for s in finding.explanation)
+        (finding,), _ = link([download(long_name)], [], examined=(ArtifactType.EVTX,))
+        assert not any("29 characters" in s for s in finding.explanation)
+        (finding,), _ = link([download()], [])
+        assert not any("29 characters" in s for s in finding.explanation)
 
 
 class TestSelection:
