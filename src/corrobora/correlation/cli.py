@@ -111,6 +111,7 @@ from corrobora.parsers.source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
     PARTIAL_COPY_REASON,
+    refuse_evidence_target,
     try_hash_file,
     unread_parts_reason,
 )
@@ -679,7 +680,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "Write the output to FILE (UTF-8, '\\n' line endings) instead of standard "
-            "output, for byte-for-byte comparison."
+            "output, for byte-for-byte comparison. FILE can't be in the case folder, or "
+            "be a --hindsight file."
         ),
     )
     parser.add_argument("--verbose", action="store_true", help="Show parser progress logging.")
@@ -870,6 +872,10 @@ def _main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.list_evidence and not args.subject:
         parser.error("--list-evidence requires --subject")
+    if args.output:
+        refuse_evidence_target(
+            parser, "--output", args.output, [args.case, *(args.hindsight or ())]
+        )
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",

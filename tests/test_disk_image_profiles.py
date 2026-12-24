@@ -169,3 +169,105 @@ def test_files_with_one_name_do_not_share_a_copy(
     assert (tmp_path / "Security.evtx").read_text(encoding="utf-8") == log
     assert unread == ([] if second_is_readable else [(other, None)])
     assert len(discover_artifacts(tmp_path).evtx_paths) == 1 + second_is_readable
+
+
+# --------------------------------------------------------------------------
+# Folders that are missing, or can't be opened
+# --------------------------------------------------------------------------
+
+
+class _FakeVolume:  # pylint: disable=too-few-public-methods
+    """Stands in for ``pytsk3.FS_Info``.
+
+    As measured with pytsk3 20261210 on a synthetic NTFS image: opening a
+    missing folder and one with a damaged record raise the same type of
+    error, a damaged folder is still in its parent's listing, and a deleted
+    one is listed there without the "allocated" flag.
+    """
+
+    def __init__(self, folders: dict[str, list[tuple[str, str]]], damaged: set[str]) -> None:
+        self._folders = folders
+        self._damaged = damaged
+
+    def open_dir(self, path: str):
+        entries = self._folders.get(path.lower())
+        if entries is None or path.lower() in self._damaged:
+            raise OSError("Unable to open directory")
+        return [
+            SimpleNamespace(
+                info=SimpleNamespace(
+                    name=SimpleNamespace(
+                        name=name.encode("utf-8"),
+                        type="file" if kind == "file" else "dir",
+                        flags=2 if kind == "deleted" else 1,
+                    )
+                )
+            )
+            for name, kind in [(".", "dir"), ("..", "dir"), *entries]
+        ]
+
+
+_FOLDERS = {
+    "/": [("WINDOWS", "dir"), ("Users", "dir")],
+    "/windows": [("System32", "dir"), ("Prefetch", "dir")],
+    "/windows/prefetch": [("A.EXE-12345678.pf", "file")],
+    "/windows/system32": [("config", "dir"), ("winevt", "dir")],
+    "/windows/system32/config": [("SYSTEM", "file")],
+    "/windows/system32/winevt": [("Logs", "dir")],
+    "/windows/system32/winevt/logs": [("Security.evtx", "file")],
+    "/users": [("alice", "dir")],
+    "/users/alice": [("NTUSER.DAT", "file")],
+}
+
+
+@pytest.fixture
+def unread_folders(disk_image, monkeypatch, tmp_path):
+    """Extract a stand-in volume; return the folders reported as unread."""
+    tsk = sys.modules["pytsk3"]
+    monkeypatch.setattr(tsk, "TSK_FS_NAME_TYPE_DIR", "dir", raising=False)
+    monkeypatch.setattr(tsk, "TSK_FS_NAME_FLAG_ALLOC", 1, raising=False)
+
+    def fake_extract(_fs_info, path, destination):
+        destination.write_text(path, encoding="utf-8")
+        return True
+
+    def extract(folders=None, damaged=()) -> list[tuple[str, str]]:
+        volume = _FakeVolume(folders or _FOLDERS, set(damaged))
+        monkeypatch.setattr(disk_image, "_extract_file", fake_extract)
+        monkeypatch.setattr(disk_image, "_open_image", lambda _path: None)
+        monkeypatch.setattr(disk_image, "_find_ntfs_filesystems", lambda _image: [volume])
+        monkeypatch.setattr(disk_image.tempfile, "mkdtemp", lambda prefix: str(tmp_path / prefix))
+        image = tmp_path / "case.dd"
+        image.write_bytes(b"")
+        return list(disk_image.load_disk_image(image).unread)
+
+    return extract
+
+
+@pytest.mark.parametrize(
+    ("damaged", "reported"),
+    [
+        ({"/windows/prefetch"}, "/Windows/Prefetch"),
+        ({"/users/alice"}, "/Users/alice"),
+        ({"/users"}, "/Users"),
+        # Three of the folders examined are below this one: reported once.
+        ({"/windows", "/windows/prefetch"}, "/Windows"),
+        ({"/"}, "/"),
+    ],
+)
+def test_a_folder_that_exists_but_cannot_be_opened_is_reported(unread_folders, damaged, reported):
+    [(path, reason)] = unread_folders(damaged=damaged)
+    assert path == f"vol_0:{reported}"
+    assert "could not be opened" in reason
+
+
+def test_missing_folders_are_not_reported(unread_folders):
+    # alice has no AppData folder either.
+    assert not unread_folders()
+    assert not unread_folders({"/": []})
+
+
+@pytest.mark.parametrize("kind", ["deleted", "file"])
+def test_a_deleted_folder_or_a_file_of_that_name_is_not_reported(unread_folders, kind):
+    folders = {"/": [("Windows", "dir")], "/windows": [("Prefetch", kind)]}
+    assert not unread_folders(folders)

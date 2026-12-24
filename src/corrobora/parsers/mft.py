@@ -55,9 +55,13 @@ Command-line usage:
     corrobora-mft <path-to-$MFT-file> [--record-size 1024]
 """
 
+# pylint: disable=too-many-lines
+# Intentionally a single file, like evtx.py (see the docstring above).
+
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -71,6 +75,15 @@ from .Base import (
 )
 from .Base import (
     ParseFailure as CommonParseFailure,
+)
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    ReadStatus,
+    SourceFile,
+    log_source_files,
+    read_result,
+    try_hash_file,
 )
 
 logger = logging.getLogger(__name__)
@@ -771,7 +784,8 @@ class MftParser(BaseArtifactParser):
             A list of successfully extracted :class:`MftRecord`
             objects, in the order they appear in the file. Records
             that fail to parse are omitted from this list but are
-            recorded in :attr:`parse_failures`. Never-allocated
+            recorded in :attr:`parse_failures`, as is a last record that
+            the file holds only part of. Never-allocated
             (all-zero) slots are silently omitted from both.
 
         Raises:
@@ -790,6 +804,7 @@ class MftParser(BaseArtifactParser):
                 while True:
                     raw_record = mft_file.read(self.record_size)
                     if len(raw_record) < self.record_size:
+                        self._note_incomplete_record(raw_record, record_index)
                         break
                     self._process_record(raw_record, record_index, records)
                     record_index += 1
@@ -900,6 +915,18 @@ class MftParser(BaseArtifactParser):
             )
             self.parse_failures.append(ParseFailure(record_number=record_index, reason=str(exc)))
 
+    def _note_incomplete_record(self, remainder: bytes, record_index: int) -> None:
+        """Record leftover bytes at the end that are too few for a record.
+
+        Zeros are ignored, like a never-allocated slot.
+        """
+        if any(remainder):
+            reason = (
+                f"the file ends after {len(remainder)} of this record's {self.record_size} bytes"
+            )
+            logger.warning("Skipping record %d: %s", record_index, reason)
+            self.parse_failures.append(ParseFailure(record_number=record_index, reason=reason))
+
     def _validate_file_path(self) -> None:
         """Validate that the configured file path is a readable file.
 
@@ -918,8 +945,17 @@ class MftParser(BaseArtifactParser):
 # --------------------------------------------------------------------------
 
 
-def _main() -> None:
-    """Run the parser as a script: ``corrobora-mft <path-to-$MFT-file>``."""
+def _main(argv: Sequence[str] | None = None) -> None:
+    """Run the parser as a script: ``corrobora-mft <path-to-$MFT-file>``.
+
+    Exits with 0 if everything was read, 1 if the file could not be
+    opened, 2 for a wrong command line, and 3 if some records could not
+    be read.
+
+    Args:
+        argv: Arguments (without the program name); ``None`` uses
+            ``sys.argv``.
+    """
     import argparse  # pylint: disable=import-outside-toplevel
 
     logging.basicConfig(
@@ -935,13 +971,16 @@ def _main() -> None:
     parser.add_argument(
         "--record-size", type=int, default=_DEFAULT_RECORD_SIZE, help="MFT record size in bytes."
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
+    hashed = try_hash_file(args.target)
     mft_parser = MftParser(args.target, record_size=args.record_size)
     try:
         records = mft_parser.parse()
     except MftFileError as exc:
         logger.error("Parsing failed: %s", exc)
+        failed = SourceFile(args.target, "mft", ReadStatus.FAILED, hashed[0], str(exc))
+        log_source_files(logger, [failed], HASH_NOTES["files"])
         raise SystemExit(1) from exc
 
     flagged = [r for r in records if r.likely_timestomped]
@@ -967,6 +1006,12 @@ def _main() -> None:
             "backdating only these fields would look the same.",
             older_only,
         )
+
+    parts = [(f"record {f.record_number}", f.reason) for f in mft_parser.parse_failures]
+    source_file = read_result(args.target, "mft", hashed, "record(s)", parts)
+    log_source_files(logger, [source_file], HASH_NOTES["files"])
+    if source_file.status is not ReadStatus.READ:
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 if __name__ == "__main__":

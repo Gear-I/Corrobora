@@ -265,12 +265,16 @@ Corrobora-gui
 ### Unread files, hashes and exit codes
 
 The output of `Corrobora-case --analyze`, `Corrobora-correlate`,
-`Corrobora-corroborate`, `Corrobora-evtx` and the GUI's HTML report lists:
+`Corrobora-corroborate`, `Corrobora-evtx`, `Corrobora-prefetch`,
+`Corrobora-registry`, `Corrobora-mft` and the GUI's HTML report lists,
+where it applies:
 
 - each file that could not be read, or only in part, with the reason;
 - files and folders in the case that could not be opened, links to other
   folders (which are not followed), and known files that could not be
-  copied out of a disk image;
+  copied out of a disk image. A folder in a disk image that isn't there is
+  not reported. If a folder's entry in its parent folder is damaged too,
+  Corrobora can't tell that it was there;
 - rules that failed;
 - the SHA-256 of each file read. Corrobora calculates it from the file
   just before reading it. It has no recorded hash to compare with, so
@@ -282,14 +286,17 @@ The output of `Corrobora-case --analyze`, `Corrobora-correlate`,
 | Exit code | Meaning |
 |---|---|
 | 0 | Everything selected was read, and every rule ran |
-| 1 | The command could not run, e.g. the case could not be opened |
-| 2 | Wrong command-line options |
+| 1 | The command could not run, e.g. the case, or the only file given, could not be opened |
+| 2 | Wrong command-line options, including an output inside the evidence |
 | 3 | The output was written, but something could not be (fully) read or a rule failed |
 
-`Corrobora-prefetch`, `Corrobora-registry` and `Corrobora-mft` only print
-what they parse: they log what they couldn't read, but don't show hashes
-or use exit code 3. A folder in a disk image that can't be opened looks
-the same to Corrobora as one that isn't there, and is not reported.
+`--output` of `Corrobora-case` and `Corrobora-corroborate`, and `--html`
+of `Corrobora-evtx`, can't write into the evidence: they refuse a file
+inside the folder being read, or the file being read itself (a zip, disk
+image, `.evtx` or `--hindsight` file). Other files next to a single
+evidence file, such as the further segments of an E01 image, are not
+protected, so write output to a separate folder. `corrobora-ez-run` does
+not check its `--output` folder.
 
 ### From Python
 

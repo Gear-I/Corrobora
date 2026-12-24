@@ -57,6 +57,15 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    ReadStatus,
+    SourceFile,
+    log_source_files,
+    read_result,
+    try_hash_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -693,6 +702,10 @@ class RegistryHiveParser(BaseArtifactParser):
 def _main(argv: Sequence[str] | None = None) -> None:
     """Run the parser as a script: ``corrobora-registry <hive-file> [root_path]``.
 
+    Exits with 0 if everything was read, 1 if the hive could not be
+    opened or doesn't hold ``root_path``, 2 for a wrong command line, and
+    3 if some keys or values could not be read.
+
     Args:
         argv: Arguments (without the program name); ``None`` uses
             ``sys.argv``.
@@ -721,11 +734,14 @@ def _main(argv: Sequence[str] | None = None) -> None:
     hive_path = args.hive
     root_path = args.root_path
 
+    hashed = try_hash_file(hive_path)
     parser = RegistryHiveParser(hive_path)
     try:
         keys, values = parser.parse(root_path=root_path)
     except RegistryFileError as exc:
         logger.error("Parsing failed: %s", exc)
+        failed = SourceFile(hive_path, "registry", ReadStatus.FAILED, hashed[0], str(exc))
+        log_source_files(logger, [failed], HASH_NOTES["files"])
         raise SystemExit(1) from exc
 
     for key in keys:
@@ -745,8 +761,11 @@ def _main(argv: Sequence[str] | None = None) -> None:
             value.data,
         )
 
-    if parser.parse_failures:
-        logger.warning("%d key(s)/value(s) failed to parse.", len(parser.parse_failures))
+    parts = [(f.path or "path unknown", f.reason) for f in parser.parse_failures]
+    source_file = read_result(hive_path, "registry", hashed, "key(s) or value(s)", parts)
+    log_source_files(logger, [source_file], HASH_NOTES["files"])
+    if source_file.status is not ReadStatus.READ:
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 if __name__ == "__main__":

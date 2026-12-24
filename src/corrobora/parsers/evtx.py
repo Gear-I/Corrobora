@@ -70,6 +70,7 @@ from .source_files import (
     SourceFile,
     not_fully_read,
     read_result,
+    refuse_evidence_target,
     try_hash_file,
 )
 
@@ -1239,7 +1240,7 @@ def _log_folder(
         )
 
 
-def _main() -> None:
+def _main(argv: Sequence[str] | None = None) -> None:
     """Run the parser as a script against either a single file or a folder.
 
     Usage:
@@ -1250,10 +1251,16 @@ def _main() -> None:
                              (requires ``pip install tqdm`` for a
                              real bar; otherwise silently ignored).
         --html PATH          Export results to an HTML report at
-                             PATH instead of logging each record.
+                             PATH instead of logging each record. PATH
+                             can't be in the folder being parsed, or be
+                             the file itself.
         --workers N          Max parallel worker processes to use
                              when parsing a folder (default: all
                              available CPU cores).
+
+    Args:
+        argv: Arguments (without the program name); ``None`` uses
+            ``sys.argv``.
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -1274,7 +1281,7 @@ def _main() -> None:
         "--html",
         metavar="PATH",
         default=None,
-        help="Export results to an HTML report at PATH.",
+        help="Export results to an HTML report at PATH, outside the folder being parsed.",
     )
     parser.add_argument(
         "--workers",
@@ -1283,7 +1290,9 @@ def _main() -> None:
         metavar="N",
         help="Max parallel worker processes when parsing a folder (default: all cores).",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.html:
+        refuse_evidence_target(parser, "--html", args.html, [args.target])
 
     if args.progress and not _HAS_TQDM:
         logger.warning("tqdm is not installed; --progress will have no visible effect. "

@@ -54,6 +54,7 @@ class TestRegistryCli:
                 return [], []
 
         monkeypatch.setattr(registry, "RegistryHiveParser", FakeParser)
+        monkeypatch.setattr(registry, "try_hash_file", lambda _path: ("0" * 64, None))
         registry._main(argv)
         assert calls == [expected]
 

@@ -59,6 +59,16 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    ReadStatus,
+    SourceFile,
+    log_source_files,
+    not_fully_read,
+    read_result,
+    try_hash_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -704,7 +714,35 @@ class PrefetchParser(BaseArtifactParser):
 # --------------------------------------------------------------------------
 
 
-def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
+def _parse_file(
+    file_path: Path, hashed: tuple[str | None, str | None]
+) -> tuple[PrefetchRecord, SourceFile]:
+    """Parse one file and describe how much of it was read.
+
+    Args:
+        file_path: Path to the ``.pf`` file to parse.
+        hashed: From :func:`~corrobora.parsers.source_files.try_hash_file`.
+
+    Raises:
+        PrefetchFileError: If the file cannot be opened or parsed.
+    """
+    parser = PrefetchParser(file_path)
+    record = parser.parse()
+    parts = [(f.field_group, f.reason) for f in parser.parse_failures]
+    return record, read_result(str(file_path), "prefetch", hashed, "part(s)", parts)
+
+
+def _failed_file(
+    file_path: Path, hashed: tuple[str | None, str | None], error: Exception
+) -> SourceFile:
+    """Describe a file that could not be opened or parsed."""
+    reason = str(error) or error.__class__.__name__
+    return SourceFile(str(file_path), "prefetch", ReadStatus.FAILED, hashed[0], reason)
+
+
+def parse_folder(
+    folder_path: str | Path, source_files: list[SourceFile] | None = None
+) -> dict[Path, PrefetchRecord]:
     """Parse every ``.pf`` file found directly inside a folder.
 
     This is the most common real-world use case for Prefetch parsing:
@@ -716,14 +754,16 @@ def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
     are logged and skipped so that one corrupt or inaccessible file
     does not prevent the rest of the folder from being processed.
     Field-group-level parse failures within an otherwise-readable
-    file are logged per file but not returned in bulk here; call
-    :meth:`PrefetchParser.parse` directly on a specific file if you
-    need that detail.
+    file are logged per file. Both are described in ``source_files``;
+    call :meth:`PrefetchParser.parse` directly on a specific file if
+    you need every failed field group.
 
     Args:
         folder_path: Path to a directory containing ``.pf`` files.
             Only files directly inside this folder are considered
             (non-recursive).
+        source_files: Gets an entry appended for each file, in name
+            order, with its hash and whether it could be read.
 
     Returns:
         A dict mapping each successfully parsed file's
@@ -732,8 +772,8 @@ def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
         omitted from the returned dict.
 
     Raises:
-        PrefetchFileError: If ``folder_path`` does not exist or is
-            not a directory.
+        PrefetchFileError: If ``folder_path`` does not exist, is not a
+            directory, or cannot be listed.
     """
     folder = Path(folder_path)
     if not folder.exists():
@@ -742,25 +782,30 @@ def parse_folder(folder_path: str | Path) -> dict[Path, PrefetchRecord]:
         raise PrefetchFileError(f"Path is not a directory: {folder}")
 
     results: dict[Path, PrefetchRecord] = {}
-    pf_files = sorted(folder.glob("*.pf"))
+    outcomes: list[SourceFile] = [] if source_files is None else source_files
+    try:
+        # Not Path.glob(), which leaves out a folder it can't open without
+        # saying so, and finds only lowercase ".pf" on Linux.
+        pf_files = sorted(f for f in folder.iterdir() if f.suffix.lower() == _EXPECTED_EXTENSION)
+    except OSError as exc:
+        raise PrefetchFileError(f"Could not list folder {folder}: {exc}") from exc
 
     logger.info("Found %d .pf file(s) in %s", len(pf_files), folder)
 
     for pf_file in pf_files:
-        parser = PrefetchParser(pf_file)
+        hashed = try_hash_file(pf_file)
         try:
-            record = parser.parse()
-        except PrefetchFileError as exc:
-            logger.error("Skipping file '%s': %s", pf_file.name, exc)
+            record, outcome = _parse_file(pf_file, hashed)
+        except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+            # Deliberately broad: one corrupt file must not stop the batch.
+            outcomes.append(_failed_file(pf_file, hashed, exc))
+            logger.error("Skipping file '%s': %s", pf_file.name, outcomes[-1].reason)
             continue
 
         results[pf_file] = record
-        if parser.parse_failures:
-            logger.warning(
-                "'%s': %d field group(s) failed to parse.",
-                pf_file.name,
-                len(parser.parse_failures),
-            )
+        outcomes.append(outcome)
+        if outcome.reason is not None:
+            logger.warning("'%s': %s", pf_file.name, outcome.reason)
         if record.filename_hash_matches is False:
             logger.warning(
                 "'%s': filename hash does not match embedded hash "
@@ -782,11 +827,12 @@ def _run_single_file(file_path: Path) -> None:
     Args:
         file_path: Path to the ``.pf`` file to parse.
     """
-    parser = PrefetchParser(file_path)
+    hashed = try_hash_file(file_path)
     try:
-        record = parser.parse()
+        record, source_file = _parse_file(file_path, hashed)
     except PrefetchFileError as exc:
         logger.error("Parsing failed: %s", exc)
+        log_source_files(logger, [_failed_file(file_path, hashed, exc)], HASH_NOTES["files"])
         raise SystemExit(1) from exc
 
     logger.info(
@@ -808,8 +854,9 @@ def _run_single_file(file_path: Path) -> None:
         )
     logger.info("  Referenced %d file(s).", len(record.referenced_filenames))
 
-    if parser.parse_failures:
-        logger.warning("%d field group(s) failed to parse.", len(parser.parse_failures))
+    log_source_files(logger, [source_file], HASH_NOTES["files"])
+    if source_file.status is not ReadStatus.READ:
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 def _run_folder(folder_path: Path) -> None:
@@ -818,14 +865,15 @@ def _run_folder(folder_path: Path) -> None:
     Args:
         folder_path: Path to a directory containing ``.pf`` files.
     """
+    source_files: list[SourceFile] = []
     try:
-        results = parse_folder(folder_path)
+        results = parse_folder(folder_path, source_files)
     except PrefetchFileError as exc:
         logger.error("Batch parsing failed: %s", exc)
         raise SystemExit(1) from exc
 
-    if not results:
-        logger.warning("No .pf files were successfully parsed in %s", folder_path)
+    if not source_files:
+        logger.warning("No .pf files found in %s", folder_path)
         return
 
     mismatches = 0
@@ -844,6 +892,10 @@ def _run_folder(folder_path: Path) -> None:
         len(results),
         mismatches,
     )
+    log_source_files(logger, source_files, HASH_NOTES["files"])
+    if unread := not_fully_read(source_files):
+        logger.warning("%d file(s) could not be (fully) read.", len(unread))
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 def _main(argv: Sequence[str] | None = None) -> None:
@@ -852,6 +904,10 @@ def _main(argv: Sequence[str] | None = None) -> None:
     Usage:
         corrobora-prefetch <path-to-file.pf>
         corrobora-prefetch <path-to-folder>
+
+    Exits with 0 if everything was read, 1 if the file could not be
+    opened or the folder not listed, 2 for a wrong command line, and 3 if
+    a file in the folder could not be read, or a file only in part.
 
     Args:
         argv: Arguments (without the program name); ``None`` uses

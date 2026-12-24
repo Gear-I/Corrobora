@@ -81,7 +81,7 @@ from .source_files import (
     ReadStatus,
     RunCoverage,
     SourceFile,
-    not_fully_read,
+    log_source_files,
     read_result,
     try_hash_file,
 )
@@ -458,16 +458,7 @@ def log_results(findings: Sequence[CorrelationFinding], coverage: RunCoverage) -
     else:
         logger.info("%s", NO_FINDINGS_TEXT)
 
-    for file in coverage.source_files:
-        logger.info(
-            "Source file: %s | %s | SHA-256 %s",
-            file.path,
-            file.status.value,
-            file.sha256 or "not available",
-        )
-    logger.info("%s", coverage.hash_note)
-    for file in not_fully_read(coverage.source_files):
-        logger.warning("%s: %s: %s", file.status.value.capitalize(), file.path, file.reason)
+    log_source_files(logger, coverage.source_files, coverage.hash_note)
     for path, reason in coverage.unread:
         logger.warning("Not read: %s: %s", path, reason)
     for rule, error in coverage.rule_errors:

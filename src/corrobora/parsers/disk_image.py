@@ -34,6 +34,9 @@ Each user's hives are written to their own ``Users/<name>`` folder under
 their original file names: hives are recognized by exact name, and the
 folder says whose hive it is.
 
+A folder that isn't there is normal and is not reported. One that is
+there but can't be opened is listed in ``DiscoveredArtifacts.unread``.
+
 Known limitations (explicitly out of scope for now, not silently
 unsupported): encrypted/password-protected E01 images, legacy
 ``Documents and Settings\\*`` (Windows XP-style) user profiles, and
@@ -262,8 +265,64 @@ def _find_ntfs_filesystems(img_info: pytsk3.Img_Info) -> list[pytsk3.FS_Info]:
     return filesystems
 
 
+class _UnreadableFolderError(Exception):
+    """A folder that exists in the image but can't be opened.
+
+    Attributes:
+        path: The folder, which can be a parent of the one asked for.
+    """
+
+    def __init__(self, path: str, reason: OSError) -> None:
+        """Initialize the error."""
+        super().__init__(f"'{path}' could not be opened: {reason}")
+        self.path = path
+
+
+def _is_existing_folder(entry: pytsk3.File, name: str) -> bool:
+    """Whether a directory entry is the named folder, and not a deleted one."""
+    info = entry.info.name
+    return (
+        info is not None
+        and info.type == pytsk3.TSK_FS_NAME_TYPE_DIR
+        and bool(int(info.flags) & int(pytsk3.TSK_FS_NAME_FLAG_ALLOC))
+        and info.name.decode("utf-8", errors="replace").lower() == name.lower()
+    )
+
+
+def _raise_if_exists(fs_info: pytsk3.FS_Info, path: str, error: OSError) -> None:
+    """Raise if a folder that can't be opened exists; return if it doesn't.
+
+    pytsk3 raises the same ``OSError`` for both. But a folder's name is
+    stored in its parent, so the parent still lists a folder whose own
+    record is damaged. This goes down from the root to the first folder
+    that is not listed, or can't be opened.
+
+    A folder can't be told from a missing one if its entry in the parent
+    is damaged too.
+
+    Args:
+        fs_info: The filesystem to look in.
+        path: The folder that could not be opened.
+        error: Why.
+
+    Raises:
+        _UnreadableFolderError: For the topmost folder in ``path`` that
+            exists but can't be opened.
+    """
+    folder = ""
+    for name in path.strip("/").split("/"):
+        try:
+            entries = list(fs_info.open_dir(path=folder or "/"))
+        except OSError as exc:
+            raise _UnreadableFolderError(folder or "/", exc) from exc
+        if not any(_is_existing_folder(entry, name) for entry in entries):
+            return
+        folder = f"{folder}/{name}"
+    raise _UnreadableFolderError(folder, error)
+
+
 def _list_directory(fs_info: pytsk3.FS_Info, path: str) -> list[tuple[str, bool]]:
-    """List the immediate entries of a directory, best-effort.
+    """List the immediate entries of a directory.
 
     Args:
         fs_info: The filesystem to look in.
@@ -273,10 +332,15 @@ def _list_directory(fs_info: pytsk3.FS_Info, path: str) -> list[tuple[str, bool]
         ``(name, is_directory)`` pairs, excluding ``.``/``..``. Empty
         (not an error) if the directory doesn't exist -- a real
         image's layout can reasonably differ from the expected one.
+
+    Raises:
+        _UnreadableFolderError: If the directory, or one above it, exists
+            but can't be opened.
     """
     try:
-        directory = fs_info.open_dir(path=path)
-    except OSError:
+        directory = list(fs_info.open_dir(path=path))
+    except OSError as exc:
+        _raise_if_exists(fs_info, path, exc)
         return []
 
     results = []
@@ -370,19 +434,32 @@ def _unused_path(destination: Path) -> Path:
 
 
 def _extract_from_filesystem(
-    fs_info: pytsk3.FS_Info, staging_dir: Path
+    fs_info: pytsk3.FS_Info, staging_dir: Path, unread_folders: list[str] | None = None
 ) -> list[tuple[str, Path | None]]:
     """Extract every well-known artifact type from one NTFS filesystem.
 
     Args:
         fs_info: The NTFS filesystem to extract from.
         staging_dir: Local directory to extract matched files into.
+        unread_folders: Gets the path of each folder appended that exists
+            but can't be opened. Any artifact in it is missing.
 
     Returns:
         For each file not (fully) extracted, its path in the image, and
         the partial copy, or ``None`` if nothing could be read.
     """
     unread: list[tuple[str, Path | None]] = []
+    folders: list[str] = [] if unread_folders is None else unread_folders
+
+    def list_folder(path: str) -> list[tuple[str, bool]]:
+        try:
+            return _list_directory(fs_info, path)
+        except _UnreadableFolderError as exc:
+            # Several paths can lead through the same folder.
+            if exc.path not in folders:
+                logger.warning("Skipping image folder %s", exc)
+                folders.append(exc.path)
+            return []
 
     def extract(path: str, destination: Path) -> None:
         destination = _unused_path(destination)
@@ -392,20 +469,20 @@ def _extract_from_filesystem(
     extract(_MFT_PATH, staging_dir / "$MFT")
 
     for directory_path in (_EVTX_LOGS_DIR, _PREFETCH_DIR, _CONFIG_DIR):
-        for name, is_directory in _list_directory(fs_info, directory_path):
+        for name, is_directory in list_folder(directory_path):
             if is_directory or classify_file(Path(name)) is None:
                 continue
             extract(f"{directory_path}/{name}", staging_dir / name)
 
-    for user_name, is_user_directory in _list_directory(fs_info, _USERS_DIR):
+    for user_name, is_user_directory in list_folder(_USERS_DIR):
         if not is_user_directory:
             continue
         profile_dir = _create_profile_dir(staging_dir / "Users", user_name)
-        for name, _is_dir in _list_directory(fs_info, f"{_USERS_DIR}/{user_name}"):
+        for name, _is_dir in list_folder(f"{_USERS_DIR}/{user_name}"):
             if name.lower() == "ntuser.dat":
                 extract(f"{_USERS_DIR}/{user_name}/{name}", profile_dir / "NTUSER.DAT")
         usrclass_dir = f"{_USERS_DIR}/{user_name}/AppData/Local/Microsoft/Windows"
-        for name, _is_dir in _list_directory(fs_info, usrclass_dir):
+        for name, _is_dir in list_folder(usrclass_dir):
             if name.lower() == "usrclass.dat":
                 extract(f"{usrclass_dir}/{name}", profile_dir / "UsrClass.dat")
     return unread
@@ -446,13 +523,18 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
     for index, fs_info in enumerate(filesystems):
         volume_dir = staging_root / f"vol_{index}"
         volume_dir.mkdir(parents=True, exist_ok=True)
-        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir):
+        unread_folders: list[str] = []
+        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir, unread_folders):
             if partial_copy is None:
                 reason = "could not be read from the image"
             else:
                 reason = "could be read only in part from the image; the partial copy was used"
                 partial_copies.append(str(partial_copy))
             unread.append((f"vol_{index}:{source}", reason))
+        unread.extend(
+            (f"vol_{index}:{folder}", "a folder in the image that could not be opened")
+            for folder in unread_folders
+        )
 
     artifacts = discover_artifacts(staging_root)
     return replace(
