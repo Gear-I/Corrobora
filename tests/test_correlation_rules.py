@@ -896,7 +896,7 @@ class TestMftTimestompingRule:
 
         assert len(findings) == 1
         assert findings[0].severity == Severity.HIGH
-        assert findings[0].rule_name == "mft_timestomping_detected"
+        assert findings[0].rule_name == "mft_si_older_than_fn"
         assert findings[0].score == 90
         assert "creation_time" in findings[0].evidence[0]
 

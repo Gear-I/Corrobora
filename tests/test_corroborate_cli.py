@@ -23,7 +23,8 @@ from corrobora.correlation.json_report import dump_json_document
 from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts
-from corrobora.parsers.evtx import EventRecord
+from corrobora.parsers.evtx import EventRecord, RecordParseFailure
+from corrobora.parsers.prefetch import ParseFailure as PrefetchParseFailure
 from corrobora.parsers.prefetch import PrefetchRecord
 from corrobora.extractors.userassist import USERASSIST_KEY_PATH
 from corrobora.parsers.registry import (
@@ -90,10 +91,18 @@ def _bam_bytes() -> bytes:
 
 
 class FakePrefetchParser:
-    """Parses any path except ones containing 'CORRUPT'."""
+    """Parses any path except ones containing 'CORRUPT'.
+
+    A file whose path contains 'PARTIAL' has one unreadable part.
+    """
 
     def __init__(self, path):
         self.path = str(path)
+        self.parse_failures = (
+            [PrefetchParseFailure(field_group="last_run_times", reason="bad time")]
+            if "PARTIAL" in self.path
+            else []
+        )
 
     def parse(self):
         if "CORRUPT" in self.path:
@@ -102,12 +111,24 @@ class FakePrefetchParser:
 
 
 class FakeEvtxParser:
-    """Records which files were parsed; yields one 4688 event each."""
+    """Records which files were parsed; yields one 4688 event each.
+
+    In a file whose path contains 'PARTIAL', three records can't be read.
+    """
 
     parsed: list[str] = []
 
     def __init__(self, path):
         self.path = str(path)
+        self.parse_failures = (
+            [
+                RecordParseFailure(record_number=7, reason="bad chunk"),
+                RecordParseFailure(record_number=8, reason="bad chunk"),
+                RecordParseFailure(record_number=None, reason="bad header"),
+            ]
+            if "PARTIAL" in self.path
+            else []
+        )
 
     def parse(self):
         FakeEvtxParser.parsed.append(Path(self.path).name)
@@ -243,6 +264,35 @@ class TestCollectEvidence:
         assert path == "PARTIAL/SYSTEM"
         # Select and the BAM subtree each had two unreadable items.
         assert reason.startswith("4 key(s) or value(s) could not be read")
+
+    def test_unread_event_records_are_reported(self):
+        result = cli.collect_evidence(_artifacts(evtx=["PARTIAL/Security.evtx"]))
+        info = result.sources[ArtifactType.EVTX]
+        assert info.parsed == ["PARTIAL/Security.evtx"]
+        assert not info.failed
+        [(path, reason)] = info.incomplete
+        assert path == "PARTIAL/Security.evtx"
+        assert reason == (
+            "3 record(s) could not be read, so evidence in them may be missing; "
+            "first: record 7: bad chunk"
+        )
+        # The records that could be read still count.
+        assert len(result.records) == 1
+        text = cli.render_collection_summary("case", timedelta(seconds=30), result, 0)
+        assert "      incomplete: PARTIAL/Security.evtx (3 record(s) could not be read" in text
+
+    def test_unread_prefetch_parts_are_reported(self):
+        result = cli.collect_evidence(_artifacts(prefetch=["PARTIAL/A.EXE-12345678.pf"]))
+        [(path, reason)] = result.sources[ArtifactType.PREFETCH].incomplete
+        assert path == "PARTIAL/A.EXE-12345678.pf"
+        assert reason.startswith("1 part(s) could not be read")
+        assert "last_run_times: bad time" in reason
+
+    def test_fully_read_files_are_not_incomplete(self):
+        result = cli.collect_evidence(
+            _artifacts(["POWERSHELL.EXE-12345678.pf"], ["Security.evtx"], ["SYSTEM"])
+        )
+        assert not any(info.incomplete for info in result.sources.values())
 
     def test_unreadable_ntuser_hive_is_a_failure(self):
         result = cli.collect_evidence(_artifacts(registry=["CORRUPT/NTUSER.DAT"]))
@@ -666,7 +716,8 @@ class TestHindsight:
         assert "Browser downloads (Hindsight): 1 file(s) read, 0 failed" in out
         assert "Hindsight 2026.11; 2 download(s)" in out
         assert "SHA-256 " in out
-        assert "powershell.exe: RAN AFTER DOWNLOAD" in out
+        assert "powershell.exe: SAME-NAME EXECUTION DATED AFTER DOWNLOAD" in out
+        assert "RAN AFTER" not in out
         assert "setup.exe: NO EXECUTION EVIDENCE" in out
         # The download is not an execution source: the result is unchanged.
         assert "powershell.exe  CORROBORATED" in out
@@ -674,7 +725,7 @@ class TestHindsight:
     def test_subject_limits_downloads(self, tmp_path, capsys):
         out = self._text(tmp_path, capsys, "--subject", "setup.exe")
         assert "setup.exe: NO EXECUTION EVIDENCE" in out
-        assert "powershell.exe: RAN AFTER" not in out
+        assert "powershell.exe: SAME-NAME EXECUTION" not in out
 
     def test_relative_paths_show_only_the_file_name(self, tmp_path, capsys):
         out = self._text(tmp_path, capsys, "--relative-paths")
@@ -730,6 +781,7 @@ class TestHindsight:
         first, second = document["downloads"]
         assert first["subject"] == "powershell.exe"
         assert first["status"] == "ran_after_download"
+        assert first["status_label"] == "SAME-NAME EXECUTION DATED AFTER DOWNLOAD"
         assert first["download"]["timestamp_semantics"] == "browser_download_start"
         assert first["download"]["anchor"] == "not_execution_time"
         evtx = next(m for m in first["matches"] if m["source"] == "evtx")

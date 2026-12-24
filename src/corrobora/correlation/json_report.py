@@ -32,14 +32,18 @@ files were given (``--hindsight``). A download's ``status`` is a
 ``execution_not_after_download``, ``no_execution_evidence``); ``download``
 is a record, and each of ``matches`` is ``{after_download, path_match,
 record}``, earliest first. ``after_download`` is ``null`` when the two
-times cannot be compared.
+times cannot be compared. ``ran_after_download`` means that execution
+evidence for the same *file name* is dated after the download. It does
+not show that the downloaded file ran: see each match's ``path_match``,
+and use ``status_label`` for text shown to an examiner.
 
 A ``source`` is an ``ArtifactType`` value: ``prefetch``, ``evtx``,
 ``registry`` (BAM/DAM) or ``userassist`` (added in 0.6.0). A consumer
 should accept values it doesn't know, since new evidence sources are
 added without a new ``format_version``. ``incomplete`` lists parsed files
-that had parts (e.g. registry keys or values) that could not be read, so
-evidence in them may be missing; these files are also in ``parsed``.
+that had parts (e.g. event log records, or registry keys or values) that
+could not be read, so evidence in them may be missing; these files are
+also in ``parsed``.
 
 Each finding's ``sources`` entry has ``observed``, ``in_window``, every
 ``evidence`` record for the subject from that source (in input order),

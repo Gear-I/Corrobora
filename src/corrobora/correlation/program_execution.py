@@ -63,7 +63,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 
-from corrobora.models.evidence import EvidenceRecord, EvidenceType, TimestampAnchor
+from corrobora.models.evidence import (
+    EvidenceRecord,
+    EvidenceType,
+    TimestampAnchor,
+    TimestampSemantics,
+)
 from corrobora.parsers.Base import ArtifactType
 
 # Display order for sources in findings and reports; any other artifact
@@ -87,6 +92,10 @@ SOURCE_LABELS: dict[ArtifactType, str] = {
     ArtifactType.BROWSER_DOWNLOAD: "Browser downloads (Hindsight)",
     ArtifactType.EXTERNAL_CSV: "External CSV",
 }
+
+# Times compared as process starts whose offset from process start has not
+# been measured (see TimestampSemantics), so reports say so.
+UNMEASURED_STARTS = frozenset({TimestampSemantics.USERASSIST_LAST_RUN})
 
 _NOT_ANTI_FORENSIC = (
     "This discrepancy does not establish deletion or anti-forensic activity. "
@@ -405,13 +414,49 @@ _ABSENCE_NOTES: dict[ArtifactType, str] = {
 }
 
 
-def _absence_sentence(source: SourceObservation) -> str:
+def exit_follows_later_start(
+    source: SourceObservation, sources: Iterable[SourceObservation]
+) -> bool:
+    """Whether an exit time was left out because of a later recorded start.
+
+    An exit time joins the agreeing group only if no other start of the
+    program is recorded between the group's starts and that exit. This
+    tells that case apart from an exit time that precedes the starts.
+
+    Args:
+        source: A source that is not in the agreeing group.
+        sources: Every source of the same finding.
+
+    Returns:
+        ``True`` if ``source`` shows an exit time at or after the latest
+        start in the agreeing group.
+    """
+    record = source.representative
+    if source.in_window or record is None or _anchor(record) is not TimestampAnchor.PROCESS_END:
+        return False
+    starts = [
+        s.representative.timestamp
+        for s in sources
+        if s.in_window
+        and s.representative is not None
+        and _anchor(s.representative) is TimestampAnchor.PROCESS_START
+    ]
+    return bool(starts) and record.timestamp >= max(starts)
+
+
+def _absence_sentence(source: SourceObservation, sources: tuple[SourceObservation, ...]) -> str:
     if not source.observed:
         return (
             f"No corresponding {source.label} evidence was identified."
             + _ABSENCE_NOTES.get(source.artifact_type, "")
         )
     record = source.representative
+    if exit_follows_later_start(source, sources):
+        return (
+            f"{source.label} evidence was identified, but the exit time it records was not "
+            "matched to the other sources' start times: the program has a later recorded "
+            "start at or before that exit."
+        )
     if record is not None and _anchor(record) is TimestampAnchor.PROCESS_END:
         return (
             f"{source.label} evidence was identified, but the exit time it records does "
@@ -426,40 +471,61 @@ def _absence_sentence(source: SourceObservation) -> str:
     return f"{source.label} evidence was identified but has no usable timestamp."
 
 
+def _timing_sentences(sources: tuple[SourceObservation, ...]) -> tuple[str, ...]:
+    """Say which times in the agreeing group the window applies to.
+
+    Only times compared as process starts: how long after them the exit
+    time is depends on how long the program ran, so the window does not
+    limit it.
+    """
+    grouped = [(s.label, s.representative) for s in sources if s.in_window and s.representative]
+    starts = [label for label, r in grouped if _anchor(r) is TimestampAnchor.PROCESS_START]
+    exits = [label for label, r in grouped if _anchor(r) is TimestampAnchor.PROCESS_END]
+    if not starts:
+        return ()
+    if len(starts) > 1:
+        sentences = [
+            f"The times compared as process starts, from {_join(starts)}, are within the "
+            "configured correlation window."
+        ]
+    else:
+        sentences = [
+            "The correlation window was not what grouped these sources: of them, only "
+            f"{starts[0]} gives a time that is compared as a process start."
+        ]
+    unmeasured = [label for label, r in grouped if r.timestamp_semantics in UNMEASURED_STARTS]
+    if unmeasured:
+        sentences.append(
+            f"The offset of {_join(unmeasured)} times from process start has not been measured."
+        )
+    if exits:
+        sentences.append(
+            f"{_join(exits)} records the program's exit after these times, consistent "
+            "with the same run. The correlation window does not limit how much later the exit is."
+        )
+    return tuple(sentences)
+
+
 def _explain(
     status: CorroborationStatus, subject: str, sources: tuple[SourceObservation, ...]
 ) -> tuple[str, ...]:
     agreeing = [s.label for s in sources if s.in_window]
     others = [s for s in sources if not s.in_window]
 
-    exit_labels = [
-        s.label
-        for s in sources
-        if s.in_window
-        and s.representative is not None
-        and _anchor(s.representative) is TimestampAnchor.PROCESS_END
-    ]
-    exit_note = (
-        (
-            f"{_join(exit_labels)} records the program's exit after these start times, "
-            "consistent with the same run.",
-        )
-        if exit_labels
-        else ()
-    )
+    timing = _timing_sentences(sources)
 
     if status is CorroborationStatus.CORROBORATED:
         return (
             f"{len(agreeing)} independent artifact sources contain evidence consistent "
-            f"with {subject} execution within the configured correlation window.",
-            *exit_note,
+            f"with {subject} execution.",
+            *timing,
             "Examiner review is recommended.",
         )
     if status is CorroborationStatus.PARTIALLY_CORROBORATED:
         return (
             f"{_join(agreeing)} contain consistent evidence.",
-            *exit_note,
-            *(_absence_sentence(s) for s in others),
+            *timing,
+            *(_absence_sentence(s, sources) for s in others),
             _NOT_ANTI_FORENSIC,
         )
 
@@ -483,6 +549,6 @@ def _explain(
     missing = [s for s in sources if not s.observed]
     return (
         lead,
-        *(_absence_sentence(s) for s in missing),
+        *(_absence_sentence(s, sources) for s in missing),
         _NOT_ANTI_FORENSIC,
     )

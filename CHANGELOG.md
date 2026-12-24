@@ -7,6 +7,44 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Fixed
+
+- **UserAssist is now examined for disk images.** Each user's hives were
+  extracted from an image under names Corrobora doesn't recognize
+  (`<user>_NTUSER.DAT`), so they were left out and UserAssist was reported
+  as not examined. The other sources could still give *Corroborated*. They
+  are now extracted to `Users/<user>/` under their own names. **Results for
+  disk images may change; run them again if UserAssist matters.**
+- **Unread event log records and Prefetch parts are reported.**
+  `corrobora-corroborate` said a log parsed with "0 failed" even if some of
+  its records could not be read. Such a file is now listed as `incomplete`
+  with the number of records, in the text and JSON output.
+- **The report no longer says an exit time is within the correlation
+  window.** A BAM/DAM exit time was never compared with the window, since
+  it depends on how long the program ran. The report now says which times
+  are within the window, and that the exit is not limited by it. It also
+  repeats that UserAssist's offset from process start is unmeasured.
+  Results (*Corroborated* and so on) don't change.
+- An exit time left out because the program has a later recorded start is
+  now explained that way, instead of as a program that was still running.
+- The GUI's Application Corroboration panel no longer says that no registry
+  value references a program that has a BAM or UserAssist entry. It says
+  that value names are not searched there.
+
+### Changed
+
+- **"RAN AFTER DOWNLOAD" is now "SAME-NAME EXECUTION DATED AFTER
+  DOWNLOAD"**, because the match is by file name. The JSON `status` value
+  is still `ran_after_download`; `status_label` has the new text.
+- **The rule `mft_timestomping_detected` is now `mft_si_older_than_fn`**
+  ("MFT $SI Time Older Than $FN Creation"), since it also names the
+  informational finding about ordinary copied files. Programs that read the
+  rules JSON need the new name. Saved GUI profiles still work.
+- **A rule finding's score is now called "Rule weight"** in the GUI and the
+  HTML report, and the GUI shows it as a plain number, not a percentage bar.
+  It is a fixed number for each kind of finding, not a probability. The JSON
+  field is still `score`.
+
 ## [0.6.1] - 2026-12-20
 
 ### Fixed

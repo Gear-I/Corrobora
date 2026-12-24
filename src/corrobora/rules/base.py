@@ -65,14 +65,12 @@ class CorrelationFinding:
             a report without needing to re-run the correlation.
         source_paths: The artifact source file(s) involved in this
             finding.
-        score: A 0-100 corroboration-strength score, distinct from
-            ``severity``: severity answers "how bad is this if
-            true," score answers "how strong is the evidence that
-            this finding reflects genuine anti-forensic activity."
-            Two findings can share a severity while carrying very
-            different evidentiary weight (e.g. an absence-based
-            "no corroborating evidence found" finding vs. a positive
-            hash-mismatch or timestomping detection).
+        score: A 0-100 weight that the rule assigns to every finding
+            of one kind, used to order findings of equal severity
+            (e.g. a comparison of two recorded values is weighted
+            above a finding that rests on something being absent). It
+            is a fixed number, not calculated from the evidence, and
+            not a probability or a measure of anti-forensic activity.
     """
 
     rule_name: str

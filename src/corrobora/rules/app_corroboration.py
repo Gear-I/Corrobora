@@ -114,7 +114,10 @@ def _check_registry(application: str, context: CorrelationContext) -> ArtifactPr
                 "Registry", True, f"Registry key: {entry.value.key_path}"
             )
     return ArtifactPresence(
-        "Registry", False, "No registry value references this executable."
+        "Registry",
+        False,
+        "Not found in registry value data. Value names, which hold BAM/DAM and "
+        "UserAssist entries, are not searched here.",
     )
 
 

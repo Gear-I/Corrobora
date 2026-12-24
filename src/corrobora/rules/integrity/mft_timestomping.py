@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from ..base import CorrelationContext, CorrelationFinding, CorrelationRule, MftEntry, Severity
 
-# Corroboration-strength score for this rule's findings: a direct
-# positive tamper indicator (a $STANDARD_INFORMATION creation or
-# MFT-modification time that predates $FILE_NAME creation time), not an
-# absence-based inference.
+# Fixed weight for this rule's findings: high, because it compares two
+# recorded times (a $STANDARD_INFORMATION creation or MFT-modification
+# time that predates $FILE_NAME creation time) and does not rest on
+# something being absent. It is not a probability of tampering.
 _SCORE = 90
 
-# Score for the summary of records with only an older modification or
+# Weight for the summary of records with only an older modification or
 # access time, which says nothing about tampering.
 _OLDER_TIMES_SCORE = 0
 
@@ -35,7 +35,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
     only those fields would look the same.
     """
 
-    rule_name = "mft_timestomping_detected"
+    rule_name = "mft_si_older_than_fn"
     category = "integrity"
 
     def evaluate(self, context: CorrelationContext) -> list[CorrelationFinding]:

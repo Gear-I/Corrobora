@@ -30,6 +30,10 @@ well-known paths Windows keeps these artifacts at:
 - ``Users\\*\\NTUSER.DAT``
 - ``Users\\*\\AppData\\Local\\Microsoft\\Windows\\UsrClass.dat``
 
+Each user's hives are written to their own ``Users/<name>`` folder under
+their original file names: hives are recognized by exact name, and the
+folder says whose hive it is.
+
 Known limitations (explicitly out of scope for now, not silently
 unsupported): encrypted/password-protected E01 images, legacy
 ``Documents and Settings\\*`` (Windows XP-style) user profiles, and
@@ -43,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import tempfile
 from pathlib import Path
 
@@ -308,6 +313,40 @@ def _extract_file(fs_info: pytsk3.FS_Info, path: str, destination: Path) -> bool
     return True
 
 
+# Names Windows reserves for devices, with or without an extension.
+_RESERVED_NAME = re.compile(
+    r"(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3]) *(?:\..*)?",
+    re.IGNORECASE,
+)
+
+
+def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
+    """Create the local folder for one user profile's hives.
+
+    The name comes from the image, so characters that are not allowed in
+    a Windows file name (including path separators) are replaced, and a
+    name Windows reserves for a device gets a leading ``_``. Names that
+    become equal get a number, so no profile overwrites another.
+
+    Args:
+        users_dir: Local folder that holds the profile folders.
+        user_name: The profile folder's name in the image.
+
+    Returns:
+        The new, empty folder.
+    """
+    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", user_name).rstrip(". ") or "_"
+    if _RESERVED_NAME.fullmatch(safe_name):
+        safe_name = f"_{safe_name}"
+    candidate = users_dir / safe_name
+    number = 2
+    while candidate.exists():
+        candidate = users_dir / f"{safe_name} ({number})"
+        number += 1
+    candidate.mkdir(parents=True)
+    return candidate
+
+
 def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> None:
     """Extract every well-known artifact type from one NTFS filesystem.
 
@@ -326,19 +365,16 @@ def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> None
     for user_name, is_user_directory in _list_directory(fs_info, _USERS_DIR):
         if not is_user_directory:
             continue
+        profile_dir = _create_profile_dir(staging_dir / "Users", user_name)
         for name, _is_dir in _list_directory(fs_info, f"{_USERS_DIR}/{user_name}"):
             if name.lower() == "ntuser.dat":
                 _extract_file(
-                    fs_info,
-                    f"{_USERS_DIR}/{user_name}/{name}",
-                    staging_dir / f"{user_name}_NTUSER.DAT",
+                    fs_info, f"{_USERS_DIR}/{user_name}/{name}", profile_dir / "NTUSER.DAT"
                 )
         usrclass_dir = f"{_USERS_DIR}/{user_name}/AppData/Local/Microsoft/Windows"
         for name, _is_dir in _list_directory(fs_info, usrclass_dir):
             if name.lower() == "usrclass.dat":
-                _extract_file(
-                    fs_info, f"{usrclass_dir}/{name}", staging_dir / f"{user_name}_UsrClass.dat"
-                )
+                _extract_file(fs_info, f"{usrclass_dir}/{name}", profile_dir / "UsrClass.dat")
 
 
 def load_disk_image(path: str | Path) -> DiscoveredArtifacts:

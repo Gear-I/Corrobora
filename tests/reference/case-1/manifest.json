@@ -32,7 +32,7 @@
         "--list-evidence"
       ],
       "expected_output": "expected-reports.txt",
-      "expected_output_sha256": "806fc1c9138a0db0cb0949941b511babef84a748f3e9ae7e99930f6b533ea8bb"
+      "expected_output_sha256": "0c1a0c8b63fa94bbfa8e33befed69312b4ae7bf03fbbea535e0e9540a9fc7810"
     },
     {
       "name": "json",
@@ -44,7 +44,7 @@
         "json"
       ],
       "expected_output": "expected-summary.json",
-      "expected_output_sha256": "3c178c189d035159a77910ce24451cfb55378cf539cc9db8389990111ec202fd"
+      "expected_output_sha256": "97e263a7da83bc225281992b13596221ecc11f46d745381e4b9bad9205e955f7"
     },
     {
       "name": "rules",
@@ -56,7 +56,7 @@
         "--relative-paths"
       ],
       "expected_output": "expected-rules.json",
-      "expected_output_sha256": "dc0ca1480d61fd5a912d715cf143d7dec903d3673cbd8fe87561fea0c2527c60"
+      "expected_output_sha256": "adcb3dba1e74ad7e012048f0c906a6cec8c99848f09dde230c3bf5c08e289abf"
     }
   ]
 }
