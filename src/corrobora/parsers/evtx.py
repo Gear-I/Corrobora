@@ -43,6 +43,7 @@ import argparse
 import html
 import logging
 import os
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -61,6 +62,15 @@ from .Base import (
 )
 from .Base import (
     ParseFailure as CommonParseFailure,
+)
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    ReadStatus,
+    SourceFile,
+    not_fully_read,
+    read_result,
+    try_hash_file,
 )
 
 try:
@@ -694,7 +704,21 @@ class EvtxParser(BaseArtifactParser):
 # --------------------------------------------------------------------------
 
 
-def _parse_file_worker(file_path: Path) -> tuple[Path, list[EventRecord], int, str | None]:
+def _source_file(
+    file_path: Path, hashed: tuple[str | None, str | None], failures: list[RecordParseFailure]
+) -> SourceFile:
+    """Describe a log that was opened, and any records in it not read."""
+    parts = [
+        (
+            "record number unknown" if f.record_number is None else f"record {f.record_number}",
+            f.reason,
+        )
+        for f in failures
+    ]
+    return read_result(str(file_path), "evtx", hashed, "record(s)", parts)
+
+
+def _parse_file_worker(file_path: Path) -> tuple[Path, list[EventRecord], SourceFile]:
     """Parse a single file; designed to run inside a worker process.
 
     Must be a module-level function (not a method or closure) so it
@@ -705,22 +729,27 @@ def _parse_file_worker(file_path: Path) -> tuple[Path, list[EventRecord], int, s
         file_path: Path to the ``.evtx`` file to parse.
 
     Returns:
-        A tuple of ``(file_path, records, failure_count, error)``.
-        ``error`` is ``None`` on success, or a message describing why
-        the file could not be opened/parsed at all.
+        A tuple of ``(file_path, records, source_file)``, the last
+        saying how much of the file was read, with its hash.
     """
+    hashed = try_hash_file(file_path)
     parser = EvtxParser(file_path)
     try:
         records = parser.parse()
-    except EvtxFileError as exc:
-        return file_path, [], 0, str(exc)
-    return file_path, records, len(parser.parse_failures), None
+    except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+        # Deliberately broad: one corrupt file must not stop the batch.
+        reason = str(exc) or exc.__class__.__name__
+        return file_path, [], SourceFile(
+            str(file_path), "evtx", ReadStatus.FAILED, hashed[0], reason
+        )
+    return file_path, records, _source_file(file_path, hashed, parser.parse_failures)
 
 
-def parse_folder(
+def parse_folder(  # pylint: disable=too-many-locals
     folder_path: str | Path,
     show_progress: bool = False,
     max_workers: int | None = None,
+    source_files: list[SourceFile] | None = None,
 ) -> dict[Path, list[EventRecord]]:
     """Parse every ``.evtx`` file found directly inside a folder.
 
@@ -732,9 +761,9 @@ def parse_folder(
     corrupt or inaccessible file does not prevent the rest of the
     folder from being processed. Per-file parse failures (individual
     bad records within an otherwise-readable file) are logged per
-    file but not returned in bulk here; call
+    file. Both are described in ``source_files``; call
     :meth:`EvtxParser.parse` directly on a specific file if you need
-    that detail.
+    every failed record.
 
     Args:
         folder_path: Path to a directory containing ``.evtx`` files.
@@ -745,6 +774,8 @@ def parse_folder(
             completed. Has no effect if ``tqdm`` is not installed.
         max_workers: Maximum number of worker processes to use.
             Defaults to :func:`os.cpu_count` if not specified.
+        source_files: Gets an entry appended for each file, in name
+            order, with its hash and whether it could be read.
 
     Returns:
         A dict mapping each successfully parsed file's
@@ -753,8 +784,8 @@ def parse_folder(
         omitted from the returned dict.
 
     Raises:
-        EvtxFileError: If ``folder_path`` does not exist or is not a
-            directory.
+        EvtxFileError: If ``folder_path`` does not exist, is not a
+            directory, or cannot be listed.
     """
     folder = Path(folder_path)
     if not folder.exists():
@@ -763,7 +794,11 @@ def parse_folder(
         raise EvtxFileError(f"Path is not a directory: {folder}")
 
     results: dict[Path, list[EventRecord]] = {}
-    evtx_files = sorted(folder.glob("*.evtx"))
+    outcomes: list[SourceFile] = []
+    try:
+        evtx_files = sorted(f for f in folder.iterdir() if f.suffix.lower() == ".evtx")
+    except OSError as exc:
+        raise EvtxFileError(f"Could not list folder {folder}: {exc}") from exc
 
     logger.info("Found %d .evtx file(s) in %s", len(evtx_files), folder)
     if not evtx_files:
@@ -781,16 +816,17 @@ def parse_folder(
             completed = tqdm(completed, total=len(futures), desc="Files", unit="file")
 
         for future in completed:
-            file_path, records, failure_count, error = future.result()
-            if error is not None:
-                logger.error("Skipping file '%s': %s", file_path.name, error)
+            file_path, records, outcome = future.result()
+            outcomes.append(outcome)
+            if outcome.status is ReadStatus.FAILED:
+                logger.error("Skipping file '%s': %s", file_path.name, outcome.reason)
                 continue
             results[file_path] = records
-            if failure_count:
-                logger.warning(
-                    "'%s': %d record(s) failed to parse.", file_path.name, failure_count
-                )
+            if outcome.reason is not None:
+                logger.warning("'%s': %s", file_path.name, outcome.reason)
 
+    if source_files is not None:
+        source_files.extend(sorted(outcomes, key=lambda file: file.path))
     return results
 
 
@@ -962,11 +998,26 @@ def _render_failures(parse_failures: list[RecordParseFailure]) -> str:
     )
 
 
+def _render_source_files(source_files: Sequence[SourceFile]) -> str:
+    """Render each log's read status and hash as an HTML table."""
+    rows = "".join(
+        f"<tr><td>{html.escape(Path(file.path).name)}</td><td>{file.status.value}</td>"
+        f"<td>{file.sha256 or 'not available'}</td><td>{html.escape(file.reason or '')}</td></tr>"
+        for file in source_files
+    )
+    return (
+        '<h2 class="section-title">Source files</h2><table><thead><tr><th>File</th>'
+        f"<th>Read</th><th>SHA-256</th><th>Problem</th></tr></thead><tbody>{rows}</tbody></table>"
+        f'<p class="subtitle">{html.escape(HASH_NOTES["files"])}</p>'
+    )
+
+
 def export_to_html(
     records: list[EventRecord],
     output_path: str | Path,
     source_label: str | None = None,
     parse_failures: list[RecordParseFailure] | None = None,
+    source_file: SourceFile | None = None,
 ) -> Path:
     """Export a list of event records to a self-contained HTML report.
 
@@ -986,6 +1037,8 @@ def export_to_html(
         parse_failures: Optional list of records that failed to
             parse, rendered as a collapsible section for visibility
             into records that are missing from the table.
+        source_file: The log's hash and read status, shown above the
+            table if given.
 
     Returns:
         The :class:`~pathlib.Path` the report was written to.
@@ -995,7 +1048,8 @@ def export_to_html(
 
     title = source_label or "EVTX Report"
     subtitle = f"{len(records)} record(s) extracted"
-    body = _render_records_table(records)
+    body = _render_source_files([source_file]) if source_file is not None else ""
+    body += _render_records_table(records)
     if parse_failures:
         body += _render_failures(parse_failures)
 
@@ -1008,7 +1062,9 @@ def export_to_html(
 
 
 def export_folder_to_html(
-    results: dict[Path, list[EventRecord]], output_path: str | Path
+    results: dict[Path, list[EventRecord]],
+    output_path: str | Path,
+    source_files: Sequence[SourceFile] | None = None,
 ) -> Path:
     """Export folder-level batch parse results to one combined HTML report.
 
@@ -1021,6 +1077,9 @@ def export_folder_to_html(
         output_path: Path to write the combined ``.html`` file to.
             Parent directories are created if they don't already
             exist.
+        source_files: What happened to each file, from
+            :func:`parse_folder`, so files that could not be read are
+            listed too.
 
     Returns:
         The :class:`~pathlib.Path` the report was written to.
@@ -1035,13 +1094,19 @@ def export_folder_to_html(
             f'<h2 class="section-title">{html.escape(file_path.name)}</h2>'
             + _render_records_table(records)
         )
+    if source_files is None:
+        unread_note = "Files and records that could not be read are not listed in this report."
+    else:
+        sections.insert(0, _render_source_files(source_files))
+        failed = sum(file.status is ReadStatus.FAILED for file in source_files)
+        partial = sum(file.status is ReadStatus.INCOMPLETE for file in source_files)
+        unread_note = f"{failed} file(s) could not be read, {partial} only in part."
     body = "".join(sections)
 
     document = _HTML_DOCUMENT_TEMPLATE.format(
         title=html.escape("Corrobora EVTX Batch Report"),
         subtitle=html.escape(
-            f"{len(results)} file(s) read, {total_records} record(s) read. Files and records "
-            "that could not be read are not counted here; the log reports them."
+            f"{len(results)} file(s) opened, {total_records} record(s) read. {unread_note}"
         ),
         body=body,
     )
@@ -1064,12 +1129,15 @@ def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | N
         html_output: If provided, export results to this HTML file
             path instead of (in addition to) logging each record.
     """
+    hashed = try_hash_file(file_path)
     parser = EvtxParser(file_path)
     try:
         records = parser.parse(show_progress=show_progress)
     except EvtxFileError as exc:
         logger.error("Parsing failed: %s", exc)
         raise SystemExit(1) from exc
+    source_file = _source_file(file_path, hashed, parser.parse_failures)
+    logger.info("SHA-256 %s | %s", source_file.sha256 or "not available", file_path)
 
     if html_output is not None:
         export_to_html(
@@ -1077,6 +1145,7 @@ def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | N
             html_output,
             source_label=file_path.name,
             parse_failures=parser.parse_failures,
+            source_file=source_file,
         )
     else:
         for record in records:
@@ -1091,8 +1160,9 @@ def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | N
                 record.computer_name,
             )
 
-    if parser.parse_failures:
-        logger.warning("%d record(s) failed to parse.", len(parser.parse_failures))
+    if source_file.reason is not None:
+        logger.warning("Incomplete read: %s", source_file.reason)
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 def _run_folder(
@@ -1112,22 +1182,35 @@ def _run_folder(
             HTML file path instead of (in addition to) logging a
             per-file summary.
     """
+    source_files: list[SourceFile] = []
     try:
         results = parse_folder(
-            folder_path, show_progress=show_progress, max_workers=max_workers
+            folder_path,
+            show_progress=show_progress,
+            max_workers=max_workers,
+            source_files=source_files,
         )
     except EvtxFileError as exc:
         logger.error("Batch parsing failed: %s", exc)
         raise SystemExit(1) from exc
 
-    if not results:
-        logger.warning("No .evtx files were successfully parsed in %s", folder_path)
+    if not source_files:
+        logger.warning("No .evtx files found in %s", folder_path)
         return
 
     if html_output is not None:
-        export_folder_to_html(results, html_output)
-        return
+        export_folder_to_html(results, html_output, source_files)
+    else:
+        _log_folder(results, source_files)
+    if unread := not_fully_read(source_files):
+        logger.warning("%d file(s) could not be (fully) read.", len(unread))
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
+
+def _log_folder(
+    results: dict[Path, list[EventRecord]], source_files: Sequence[SourceFile]
+) -> None:
+    """Log a summary of each parsed file, then each file's hash and status."""
     total_records = 0
     for file_path, records in results.items():
         total_records += len(records)
@@ -1147,6 +1230,13 @@ def _run_folder(
         len(results),
         total_records,
     )
+    for file in source_files:
+        logger.info(
+            "Source file: %s | %s | SHA-256 %s",
+            file.path,
+            file.status.value,
+            file.sha256 or "not available",
+        )
 
 
 def _main() -> None:

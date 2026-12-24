@@ -13,14 +13,22 @@ Shape (``format_version`` 1)::
       "case": "...",
       "artifacts": {"evtx": [...], "registry": [...], "prefetch": [...], "mft": [...]},
       "unclassified_files": 0,
+      "source_files": [ {path, kind, status, sha256, reason} ],
+      "unread_paths": [ {path, reason} ],
+      "hash_note": "...",
       "rules": [ {rule, category} ],
       "rule_errors": [ {rule, error} ],
       "findings": [ {rule, category, severity, score, description, evidence, source_paths} ]
     }
 
 ``artifacts`` lists the files discovered in the case and passed to the
-parsers. A file that fails to parse is logged and skipped, not listed
-separately. ``rules`` lists every rule that was run, and ``rule_errors``
+parsers, whether or not they could be read. ``source_files`` says what
+happened to each: ``status`` is ``read``, ``incomplete`` (parts could not
+be read, so evidence in them may be missing) or ``failed``, with a
+``reason`` unless it is ``read``. ``sha256`` is ``null`` if the file could
+not be hashed, and ``hash_note`` says what the hashes are of.
+``unread_paths`` lists files and folders that could not be listed, or
+copied out of a disk image. ``rules`` lists every rule that was run, and ``rule_errors``
 any that raised and were skipped, so "no findings" can be told apart from
 "the rule did not run".
 
@@ -41,11 +49,17 @@ on any machine.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from corrobora.parsers.source_files import (
+    HASH_NOTES,
+    ReadStatus,
+    SourceFile,
+    mark_partial_copies,
+)
 from corrobora.rules.base import CorrelationFinding, CorrelationRule
 
 if TYPE_CHECKING:
@@ -100,6 +114,7 @@ def build_rules_document(  # pylint: disable=too-many-arguments
     rules: Sequence[CorrelationRule],
     findings: Sequence[CorrelationFinding],
     rule_errors: Sequence[tuple[str, str]] = (),
+    source_files: Sequence[SourceFile] = (),
     display: CasePathDisplay | None = None,
 ) -> dict[str, Any]:
     """Build the JSON document for a rules-engine run.
@@ -111,6 +126,7 @@ def build_rules_document(  # pylint: disable=too-many-arguments
         findings: Their findings, as the engine returned them.
         rule_errors: ``(rule name, error message)`` for each rule that
             raised and was skipped.
+        source_files: What happened to each file that was parsed.
         display: With relative paths, maps paths to case-relative
             display paths; ``None`` keeps them as they are.
 
@@ -136,6 +152,24 @@ def build_rules_document(  # pylint: disable=too-many-arguments
             kind: [paths.path(path) for path in found] for kind, found in discovered.items()
         },
         "unclassified_files": artifacts.unclassified_count,
+        "source_files": [
+            {
+                "path": paths.path(file.path),
+                "kind": file.kind,
+                "status": file.status.value,
+                "sha256": file.sha256,
+                "reason": None if file.reason is None else paths.text(file.reason),
+            }
+            for file in source_files
+        ],
+        "unread_paths": [
+            {
+                "path": path if display is None else display.unread(path),
+                "reason": paths.text(reason),
+            }
+            for path, reason in artifacts.unread
+        ],
+        "hash_note": HASH_NOTES[artifacts.origin],
         "rules": [{"rule": rule.rule_name, "category": rule.category} for rule in rules],
         "rule_errors": [
             {"rule": name, "error": paths.text(error)} for name, error in rule_errors
@@ -196,5 +230,15 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
         rules=engine.rules,
         findings=findings,
         rule_errors=engine.rule_errors,
+        source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
         display=display,
+    )
+
+
+def is_complete(document: Mapping[str, Any]) -> bool:
+    """Whether every file in a document was fully read and no rule failed."""
+    return (
+        not document["unread_paths"]
+        and not document["rule_errors"]
+        and all(file["status"] == ReadStatus.READ.value for file in document["source_files"])
     )

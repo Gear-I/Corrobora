@@ -49,7 +49,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import TypeVar
 
 from ..rules.base import (
     CorrelationContext,
@@ -68,16 +71,20 @@ from ..rules.integrity.prefetch_hash_mismatch import PrefetchFilenameHashMismatc
 from ..rules.persistence.registry_vs_prefetch import RegistryPersistenceWithoutExecutionRule
 from ..rules.program_execution.prefetch_vs_evtx import PrefetchExecutionWithoutEvtxRule
 from ..rules.rule_registry import DEFAULT_RULES
-from .evtx import EvtxFileError, EvtxParser
-from .mft import MftFileError, MftParser
-from .prefetch import (
-    PrefetchFileError,
-    PrefetchParser,
+from .evtx import EvtxParser
+from .mft import MftParser
+from .prefetch import PrefetchParser
+from .registry import RegistryHiveParser
+from .source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    ReadStatus,
+    RunCoverage,
+    SourceFile,
+    not_fully_read,
+    read_result,
+    try_hash_file,
 )
-from .prefetch import (
-    parse_folder as parse_prefetch_folder,
-)
-from .registry import RegistryFileError, RegistryHiveParser
 
 __all__ = [
     "CorrelationContext",
@@ -100,13 +107,14 @@ __all__ = [
     "load_registry_value_entries",
     "load_prefetch_entries",
     "load_mft_entries",
+    "log_results",
 ]
 
 logger = logging.getLogger(__name__)
 
 NO_FINDINGS_TEXT = (
     "No findings from the rules that ran on the files that could be read. "
-    "Files that could not be read, and rules that failed, are reported in the log."
+    "Files that could not be read, and rules that failed, are listed separately."
 )
 
 
@@ -224,7 +232,57 @@ class CorrelationEngine:  # pylint: disable=too-few-public-methods
 # --------------------------------------------------------------------------
 
 
-def load_evtx_entries(paths: list[str | Path]) -> list[EvtxEntry]:
+_Entry = TypeVar("_Entry")
+
+
+def _read_files(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    paths: Iterable[str | Path],
+    kind: str,
+    what: str,
+    read: Callable[[str], tuple[list[_Entry], list[tuple[str, str]]]],
+    source_files: list[SourceFile] | None,
+) -> list[_Entry]:
+    """Hash and parse files, recording what happened to each.
+
+    Args:
+        paths: The files.
+        kind: Their artifact kind (see :class:`SourceFile`).
+        what: What the parts of such a file are called.
+        read: Parses one file, returning its entries, and ``(where,
+            reason)`` for each part that could not be read.
+        source_files: Gets one entry appended per file, if given.
+
+    Returns:
+        The entries of every file that could be parsed.
+    """
+    entries: list[_Entry] = []
+    outcomes: list[SourceFile] = [] if source_files is None else source_files
+    for path in map(str, paths):
+        hashed = try_hash_file(path)
+        try:
+            file_entries, failures = read(path)
+        except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+            # Deliberately broad: one corrupt file must not stop the
+            # others from being read. It is recorded and reported.
+            logger.error("Skipping %s file '%s': %s", kind, path, exc)
+            reason = str(exc) or exc.__class__.__name__
+            outcomes.append(SourceFile(path, kind, ReadStatus.FAILED, hashed[0], reason))
+            continue
+        entries.extend(file_entries)
+        outcome = read_result(path, kind, hashed, what, failures)
+        if outcome.reason is not None:
+            logger.warning("Incomplete read of '%s': %s", path, outcome.reason)
+        outcomes.append(outcome)
+    return entries
+
+
+def _record_label(number: int | None) -> str:
+    return "record number unknown" if number is None else f"record {number}"
+
+
+def load_evtx_entries(
+    paths: list[str | Path], source_files: list[SourceFile] | None = None
+) -> list[EvtxEntry]:
     """Parse EVTX files and tag each record with its source path.
 
     Files that fail to open entirely are logged and skipped, matching
@@ -232,23 +290,24 @@ def load_evtx_entries(paths: list[str | Path]) -> list[EvtxEntry]:
 
     Args:
         paths: Paths to ``.evtx`` files.
+        source_files: Gets an entry appended for each file, with its
+            hash and whether it could be read.
 
     Returns:
         All successfully extracted records, tagged with source.
     """
-    entries: list[EvtxEntry] = []
-    for path in paths:
+
+    def read(path: str) -> tuple[list[EvtxEntry], list[tuple[str, str]]]:
         parser = EvtxParser(path)
-        try:
-            records = parser.parse()
-        except EvtxFileError as exc:
-            logger.error("Skipping EVTX file '%s': %s", path, exc)
-            continue
-        entries.extend(EvtxEntry(source_path=str(path), record=r) for r in records)
-    return entries
+        entries = [EvtxEntry(source_path=path, record=r) for r in parser.parse()]
+        return entries, [(_record_label(f.record_number), f.reason) for f in parser.parse_failures]
+
+    return _read_files(paths, "evtx", "record(s)", read, source_files)
 
 
-def load_registry_value_entries(paths: list[str | Path]) -> list[RegistryValueEntry]:
+def load_registry_value_entries(
+    paths: list[str | Path], source_files: list[SourceFile] | None = None
+) -> list[RegistryValueEntry]:
     """Parse registry hive files and tag each value with its source path.
 
     Files that fail to open entirely are logged and skipped, matching
@@ -256,59 +315,69 @@ def load_registry_value_entries(paths: list[str | Path]) -> list[RegistryValueEn
 
     Args:
         paths: Paths to registry hive files.
+        source_files: As for :func:`load_evtx_entries`.
 
     Returns:
         All successfully extracted values, tagged with source.
     """
-    entries: list[RegistryValueEntry] = []
-    for path in paths:
+
+    def read(path: str) -> tuple[list[RegistryValueEntry], list[tuple[str, str]]]:
         parser = RegistryHiveParser(path)
-        try:
-            _keys, values = parser.parse()
-        except RegistryFileError as exc:
-            logger.error("Skipping registry file '%s': %s", path, exc)
+        _keys, values = parser.parse()
+        entries = [RegistryValueEntry(source_path=path, value=v) for v in values]
+        return entries, [(f.path, f.reason) for f in parser.parse_failures]
+
+    return _read_files(paths, "registry", "key(s) or value(s)", read, source_files)
+
+
+def _prefetch_files(
+    paths: Iterable[str | Path], source_files: list[SourceFile]
+) -> Iterator[str | Path]:
+    """Replace each folder with the ``.pf`` files directly inside it."""
+    for path in paths:
+        if not Path(path).is_dir():
+            yield path
             continue
-        entries.extend(RegistryValueEntry(source_path=str(path), value=v) for v in values)
-    return entries
+        try:
+            yield from sorted(f for f in Path(path).iterdir() if f.suffix.lower() == ".pf")
+        except OSError as exc:
+            logger.error("Skipping Prefetch folder '%s': %s", path, exc)
+            reason = f"folder could not be listed: {exc.strerror or exc}"
+            source_files.append(
+                SourceFile(str(path), "prefetch", ReadStatus.FAILED, None, reason)
+            )
 
 
-def load_prefetch_entries(paths: list[str | Path]) -> list[PrefetchEntry]:
+def load_prefetch_entries(
+    paths: list[str | Path], source_files: list[SourceFile] | None = None
+) -> list[PrefetchEntry]:
     """Parse Prefetch files or folders and tag each record with its source path.
 
     Each path may be an individual ``.pf`` file or a folder
-    containing ``.pf`` files (folders are expanded via
-    ``prefetch.parse_folder``). Files/folders that fail are logged
+    containing ``.pf`` files. Files/folders that fail are logged
     and skipped, matching the resilience philosophy of ``prefetch.py``.
 
     Args:
         paths: Paths to ``.pf`` files and/or folders of ``.pf`` files.
+        source_files: As for :func:`load_evtx_entries`.
 
     Returns:
         All successfully extracted records, tagged with source.
     """
-    entries: list[PrefetchEntry] = []
-    for path in paths:
-        path_obj = Path(path)
-        if path_obj.is_dir():
-            try:
-                results = parse_prefetch_folder(path_obj)
-            except PrefetchFileError as exc:
-                logger.error("Skipping Prefetch folder '%s': %s", path, exc)
-                continue
-            for file_path, record in results.items():
-                entries.append(PrefetchEntry(source_path=str(file_path), record=record))
-        else:
-            parser = PrefetchParser(path_obj)
-            try:
-                record = parser.parse()
-            except PrefetchFileError as exc:
-                logger.error("Skipping Prefetch file '%s': %s", path, exc)
-                continue
-            entries.append(PrefetchEntry(source_path=str(path_obj), record=record))
-    return entries
+
+    def read(path: str) -> tuple[list[PrefetchEntry], list[tuple[str, str]]]:
+        parser = PrefetchParser(path)
+        entry = PrefetchEntry(source_path=path, record=parser.parse())
+        return [entry], [(f.field_group, f.reason) for f in parser.parse_failures]
+
+    outcomes: list[SourceFile] = [] if source_files is None else source_files
+    files = _prefetch_files(paths, outcomes)
+    return _read_files(files, "prefetch", "part(s)", read, outcomes)
 
 
-def load_mft_entries(paths: list[str | Path]) -> list[MftEntry]:
+def load_mft_entries(
+    paths: list[str | Path], source_files: list[SourceFile] | None = None
+) -> list[MftEntry]:
     """Parse raw ``$MFT`` files and tag each record with its source path.
 
     Files that fail to open entirely are logged and skipped, matching
@@ -316,20 +385,18 @@ def load_mft_entries(paths: list[str | Path]) -> list[MftEntry]:
 
     Args:
         paths: Paths to raw ``$MFT`` files.
+        source_files: As for :func:`load_evtx_entries`.
 
     Returns:
         All successfully extracted records, tagged with source.
     """
-    entries: list[MftEntry] = []
-    for path in paths:
+
+    def read(path: str) -> tuple[list[MftEntry], list[tuple[str, str]]]:
         parser = MftParser(path)
-        try:
-            records = parser.parse()
-        except MftFileError as exc:
-            logger.error("Skipping MFT file '%s': %s", path, exc)
-            continue
-        entries.extend(MftEntry(source_path=str(path), record=r) for r in records)
-    return entries
+        entries = [MftEntry(source_path=path, record=r) for r in parser.parse()]
+        return entries, [(_record_label(f.record_number), f.reason) for f in parser.parse_failures]
+
+    return _read_files(paths, "mft", "record(s)", read, source_files)
 
 
 def build_context(
@@ -345,7 +412,8 @@ def build_context(
     and :func:`load_mft_entries`. Individual file failures are logged
     and skipped rather than raised, so a single unreadable artifact
     does not prevent correlation from running against the rest of
-    the evidence.
+    the evidence. Each file, read or not, is listed with its SHA-256 in
+    :attr:`CorrelationContext.source_files`.
 
     Args:
         evtx_paths: Paths to ``.evtx`` files. Defaults to none.
@@ -358,12 +426,52 @@ def build_context(
     Returns:
         The populated :class:`CorrelationContext`.
     """
+    files: list[SourceFile] = []
+    evtx_entries = tuple(load_evtx_entries(evtx_paths or [], files))
+    registry_value_entries = tuple(load_registry_value_entries(registry_paths or [], files))
+    prefetch_entries = tuple(load_prefetch_entries(prefetch_paths or [], files))
+    mft_entries = tuple(load_mft_entries(mft_paths or [], files))
     return CorrelationContext(
-        evtx_entries=tuple(load_evtx_entries(evtx_paths or [])),
-        registry_value_entries=tuple(load_registry_value_entries(registry_paths or [])),
-        prefetch_entries=tuple(load_prefetch_entries(prefetch_paths or [])),
-        mft_entries=tuple(load_mft_entries(mft_paths or [])),
+        evtx_entries=evtx_entries,
+        registry_value_entries=registry_value_entries,
+        prefetch_entries=prefetch_entries,
+        mft_entries=mft_entries,
+        source_files=tuple(files),
     )
+
+
+def log_results(findings: Sequence[CorrelationFinding], coverage: RunCoverage) -> None:
+    """Log findings, then each source file with its hash and any failure.
+
+    Args:
+        findings: The findings, in display order.
+        coverage: What the run could and could not examine.
+    """
+    for finding in findings:
+        logger.info(
+            "[%s] %s: %s", finding.severity.value.upper(), finding.rule_name, finding.description
+        )
+    if findings:
+        counts = Counter(finding.severity.value for finding in findings)
+        summary = ", ".join(f"{severity}={count}" for severity, count in counts.items())
+        logger.info("Summary: %d total finding(s) (%s).", len(findings), summary)
+    else:
+        logger.info("%s", NO_FINDINGS_TEXT)
+
+    for file in coverage.source_files:
+        logger.info(
+            "Source file: %s | %s | SHA-256 %s",
+            file.path,
+            file.status.value,
+            file.sha256 or "not available",
+        )
+    logger.info("%s", coverage.hash_note)
+    for file in not_fully_read(coverage.source_files):
+        logger.warning("%s: %s: %s", file.status.value.capitalize(), file.path, file.reason)
+    for path, reason in coverage.unread:
+        logger.warning("Not read: %s: %s", path, reason)
+    for rule, error in coverage.rule_errors:
+        logger.warning("Rule failed: %s: %s", rule, error)
 
 
 # --------------------------------------------------------------------------
@@ -382,7 +490,8 @@ def _main() -> None:
     Any of ``--evtx``, ``--registry``, ``--prefetch``, or ``--mft``
     may be omitted if that artifact type isn't available; rules that
     depend on missing artifact types simply won't find anything to
-    flag.
+    flag. Exits with 3 if a file could not be (fully) read or a rule
+    failed.
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -432,21 +541,15 @@ def _main() -> None:
 
     engine = CorrelationEngine()
     findings = engine.run(context)
-
-    if not findings:
-        logger.info("%s", NO_FINDINGS_TEXT)
-        return
-
-    for finding in findings:
-        logger.info(
-            "[%s] %s: %s", finding.severity.value.upper(), finding.rule_name, finding.description
-        )
-
-    counts: dict[Severity, int] = {}
-    for finding in findings:
-        counts[finding.severity] = counts.get(finding.severity, 0) + 1
-    summary = ", ".join(f"{sev.value}={count}" for sev, count in counts.items())
-    logger.info("Summary: %d total finding(s) (%s).", len(findings), summary)
+    coverage = RunCoverage(
+        source_files=context.source_files,
+        unread=(),
+        rule_errors=tuple(engine.rule_errors),
+        hash_note=HASH_NOTES["files"],
+    )
+    log_results(findings, coverage)
+    if not coverage.complete:
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 if __name__ == "__main__":

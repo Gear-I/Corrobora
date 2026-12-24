@@ -7,8 +7,41 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Added
+
+- **Every report shows the SHA-256 of each source file read**: the text and
+  JSON output of `corrobora-corroborate` and `corrobora-case --analyze`,
+  `corrobora-correlate`, `corrobora-evtx` and the GUI's HTML report. The
+  hash is calculated, not compared with a recorded one, and the output says
+  so. For a zip or disk image it is the hash of the extracted file.
+- New JSON fields: `source_files` (rules), `sha256` for each source
+  (corroboration), and `unread_paths` and `hash_note` in both.
+  `format_version` is still 1.
+
 ### Fixed
 
+- **Files that could not be read are listed in every report.** The rules'
+  JSON listed a corrupt file like any other, and the GUI's HTML report and
+  the event log batch report left it out; only the log said so. Files read
+  only in part, and failed rules, are listed too.
+- **Commands exit with 3 when a run is incomplete.** `corrobora-case`,
+  `corrobora-correlate`, `corrobora-corroborate` and `corrobora-evtx` exited
+  with 0 even if a file could not be read or a rule failed. The output is
+  still written. **Scripts that treat every code except 0 as "no output"
+  need to accept 3.**
+- Folders in a case that can't be opened were skipped without a message.
+  They are now reported, as are files that can't be (fully) copied out of a
+  disk image. Links to other folders are reported and not followed.
+- Two files with the same name in different folders of a disk image no
+  longer overwrite each other when extracted.
+- One file that makes a parser fail in an unexpected way no longer stops
+  the whole rules run.
+- The GUI saves its report even when there are no findings, since the
+  report also says what could not be read or was left out.
+- **The GUI no longer writes into the evidence source.** "Generate sample
+  $MFT" suggested the loaded evidence folder. It now suggests another
+  folder, and it and the report exports refuse a location inside the
+  evidence source.
 - **UserAssist is now examined for disk images.** Each user's hives were
   extracted from an image under names Corrobora doesn't recognize
   (`<user>_NTUSER.DAT`), so they were left out and UserAssist was reported
@@ -61,8 +94,7 @@ commands, output formats, and APIs may change between minor releases.
     "TIMESTOMP SUSPECTED".
   - Application Corroboration says in how many artifact types the name was
     found, and that this does not show execution.
-  - "No findings" and the HTML reports say that files which could not be
-    read are reported in the log.
+  - "No findings" says that it covers only the files that could be read.
 - The README's testing status now lists the one test on a real Chrome
   profile, which it had said was never done. Outdated Python version
   advice is removed.

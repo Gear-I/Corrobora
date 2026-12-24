@@ -262,6 +262,35 @@ Corrobora-corroborate "C:\triage\case001" --window 300 --hindsight "C:\work\hind
 Corrobora-gui
 ```
 
+### Unread files, hashes and exit codes
+
+The output of `Corrobora-case --analyze`, `Corrobora-correlate`,
+`Corrobora-corroborate`, `Corrobora-evtx` and the GUI's HTML report lists:
+
+- each file that could not be read, or only in part, with the reason;
+- files and folders in the case that could not be opened, links to other
+  folders (which are not followed), and known files that could not be
+  copied out of a disk image;
+- rules that failed;
+- the SHA-256 of each file read. Corrobora calculates it from the file
+  just before reading it. It has no recorded hash to compare with, so
+  this does not verify the file. For a zip or disk image, it is the hash
+  of the extracted file; the archive or image itself is not hashed.
+  `Corrobora-corroborate`'s text output lists the first five files of each
+  source; add `--list-files` for all of them. The JSON always has all.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Everything selected was read, and every rule ran |
+| 1 | The command could not run, e.g. the case could not be opened |
+| 2 | Wrong command-line options |
+| 3 | The output was written, but something could not be (fully) read or a rule failed |
+
+`Corrobora-prefetch`, `Corrobora-registry` and `Corrobora-mft` only print
+what they parse: they log what they couldn't read, but don't show hashes
+or use exit code 3. A folder in a disk image that can't be opened looks
+the same to Corrobora as one that isn't there, and is not reported.
+
 ### From Python
 
 Programs that use Corrobora as a library can get the same results
@@ -409,8 +438,9 @@ pylint src/Corrobora/parsers/*.py
   the source file.
 - **Resilient parsing.** A single corrupted or unreadable record,
   file, or artifact never aborts an entire analysis run; failures are
-  isolated and logged. `Corrobora-corroborate` also lists them in its
-  output; the rules' findings (console, JSON and HTML) do not.
+  isolated and listed in the output (console, JSON and HTML), and the
+  command's exit code shows that the run was incomplete (see
+  [Unread files, hashes and exit codes](#unread-files-hashes-and-exit-codes)).
 - **Testable by design.** Detection logic is decoupled from file I/O
   wherever possible, so rules and extractors can be (and are) unit
   tested against synthetic data without requiring real forensic

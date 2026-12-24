@@ -12,7 +12,9 @@ Shape (``format_version`` 1)::
       "window_seconds": 30,
       "window_note": "configured; not a validated forensic threshold",
       "sources": [ {source, label, examined, parsed, failed, skipped_count,
-                    incomplete} ],
+                    incomplete, sha256} ],
+      "unread_paths": [ {path, reason} ],
+      "hash_note": "...",
       "mft_files_found": 0,
       "findings": [ {subject, status, status_label, sources, explanation} ],
       "subjects_without_evidence": ["cmd.exe"],
@@ -43,7 +45,10 @@ should accept values it doesn't know, since new evidence sources are
 added without a new ``format_version``. ``incomplete`` lists parsed files
 that had parts (e.g. event log records, or registry keys or values) that
 could not be read, so evidence in them may be missing; these files are
-also in ``parsed``.
+also in ``parsed``. ``sha256`` gives the hash of each file in ``parsed``
+or ``failed``, by path, and ``hash_note`` says what the hashes are of.
+``unread_paths`` lists files and folders that could not be listed, or
+copied out of a disk image.
 
 Each finding's ``sources`` entry has ``observed``, ``in_window``, every
 ``evidence`` record for the subject from that source (in input order),
@@ -140,9 +145,14 @@ def build_json_document(  # pylint: disable=too-many-arguments
                 "incomplete": [
                     {"path": path, "reason": reason} for path, reason in info.incomplete
                 ],
+                "sha256": dict(info.sha256),
             }
             for source, info in collection.sources.items()
         ],
+        "unread_paths": [
+            {"path": path, "reason": reason} for path, reason in collection.unread
+        ],
+        "hash_note": collection.hash_note,
         "mft_files_found": mft_count,
         "findings": [_finding(finding) for finding in findings],
         "subjects_without_evidence": list(subjects_without_evidence),

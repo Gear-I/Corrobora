@@ -49,6 +49,7 @@ import argparse
 import logging
 import re
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import pyewf
@@ -297,10 +298,10 @@ def _extract_file(fs_info: pytsk3.FS_Info, path: str, destination: Path) -> bool
         destination: Local path to write the file's contents to.
 
     Returns:
-        ``True`` if the file was found and extracted, ``False``
-        otherwise. Read failures are logged and treated the same as
-        not-found, matching this codebase's resilience philosophy:
-        one damaged artifact shouldn't abort the whole image scan.
+        ``True`` if the whole file was extracted, ``False`` otherwise.
+        What could be read of a file is still extracted. Failures are
+        logged, not raised, matching this codebase's resilience
+        philosophy: one damaged artifact shouldn't abort the whole image scan.
     """
     try:
         tsk_file = fs_info.open(path)
@@ -310,6 +311,9 @@ def _extract_file(fs_info: pytsk3.FS_Info, path: str, destination: Path) -> bool
         logger.warning("Skipping unreadable image file '%s': %s", path, exc)
         return False
     destination.write_bytes(data)
+    if len(data) != size:
+        logger.warning("Read only %d of %d bytes of image file '%s'", len(data), size, path)
+        return False
     return True
 
 
@@ -347,20 +351,51 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     return candidate
 
 
-def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> None:
+def _unused_path(destination: Path) -> Path:
+    """Keep a file from overwriting another of the same name.
+
+    Files from several image folders are copied into one. The name must
+    stay as it is, since files are recognized by it, so a second file
+    goes into a ``duplicate_<n>`` folder.
+    """
+    candidate = destination
+    number = 0
+    while candidate.exists():
+        number += 1
+        candidate = destination.parent / f"duplicate_{number}" / destination.name
+    if number:
+        candidate.parent.mkdir(exist_ok=True)
+        logger.warning("Another '%s' is already extracted; using %s", destination.name, candidate)
+    return candidate
+
+
+def _extract_from_filesystem(
+    fs_info: pytsk3.FS_Info, staging_dir: Path
+) -> list[tuple[str, Path | None]]:
     """Extract every well-known artifact type from one NTFS filesystem.
 
     Args:
         fs_info: The NTFS filesystem to extract from.
         staging_dir: Local directory to extract matched files into.
+
+    Returns:
+        For each file not (fully) extracted, its path in the image, and
+        the partial copy, or ``None`` if nothing could be read.
     """
-    _extract_file(fs_info, _MFT_PATH, staging_dir / "$MFT")
+    unread: list[tuple[str, Path | None]] = []
+
+    def extract(path: str, destination: Path) -> None:
+        destination = _unused_path(destination)
+        if not _extract_file(fs_info, path, destination):
+            unread.append((path, destination if destination.exists() else None))
+
+    extract(_MFT_PATH, staging_dir / "$MFT")
 
     for directory_path in (_EVTX_LOGS_DIR, _PREFETCH_DIR, _CONFIG_DIR):
         for name, is_directory in _list_directory(fs_info, directory_path):
             if is_directory or classify_file(Path(name)) is None:
                 continue
-            _extract_file(fs_info, f"{directory_path}/{name}", staging_dir / name)
+            extract(f"{directory_path}/{name}", staging_dir / name)
 
     for user_name, is_user_directory in _list_directory(fs_info, _USERS_DIR):
         if not is_user_directory:
@@ -368,13 +403,12 @@ def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> None
         profile_dir = _create_profile_dir(staging_dir / "Users", user_name)
         for name, _is_dir in _list_directory(fs_info, f"{_USERS_DIR}/{user_name}"):
             if name.lower() == "ntuser.dat":
-                _extract_file(
-                    fs_info, f"{_USERS_DIR}/{user_name}/{name}", profile_dir / "NTUSER.DAT"
-                )
+                extract(f"{_USERS_DIR}/{user_name}/{name}", profile_dir / "NTUSER.DAT")
         usrclass_dir = f"{_USERS_DIR}/{user_name}/AppData/Local/Microsoft/Windows"
         for name, _is_dir in _list_directory(fs_info, usrclass_dir):
             if name.lower() == "usrclass.dat":
-                _extract_file(fs_info, f"{usrclass_dir}/{name}", profile_dir / "UsrClass.dat")
+                extract(f"{usrclass_dir}/{name}", profile_dir / "UsrClass.dat")
+    return unread
 
 
 def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
@@ -407,12 +441,26 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
         len(filesystems),
         staging_root,
     )
+    unread: list[tuple[str, str]] = []
+    partial_copies: list[str] = []
     for index, fs_info in enumerate(filesystems):
         volume_dir = staging_root / f"vol_{index}"
         volume_dir.mkdir(parents=True, exist_ok=True)
-        _extract_from_filesystem(fs_info, volume_dir)
+        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir):
+            if partial_copy is None:
+                reason = "could not be read from the image"
+            else:
+                reason = "could be read only in part from the image; the partial copy was used"
+                partial_copies.append(str(partial_copy))
+            unread.append((f"vol_{index}:{source}", reason))
 
-    return discover_artifacts(staging_root)
+    artifacts = discover_artifacts(staging_root)
+    return replace(
+        artifacts,
+        unread=(*unread, *artifacts.unread),
+        origin="disk_image",
+        partial_copies=tuple(partial_copies),
+    )
 
 
 # --------------------------------------------------------------------------

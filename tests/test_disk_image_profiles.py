@@ -14,7 +14,7 @@ from __future__ import annotations
 import importlib
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -124,3 +124,48 @@ def test_profile_folder_stays_inside_the_staging_folder(disk_image, tmp_path, na
     created = disk_image._create_profile_dir(users, name)
     assert created.is_dir()
     assert created.resolve().parent == users.resolve()
+
+
+def test_a_short_read_is_reported_with_its_partial_copy(disk_image, monkeypatch, tmp_path):
+    class FakeFile:  # pylint: disable=too-few-public-methods
+        """An image file of 1024 bytes, of which 512 can be read."""
+
+        info = SimpleNamespace(meta=SimpleNamespace(size=1024))
+
+        def read_random(self, _offset, _size):
+            return b"x" * 512
+
+    fs_info = SimpleNamespace(open=lambda _path: FakeFile())
+    monkeypatch.setattr(disk_image, "_list_directory", lambda _fs, _path: [])
+
+    assert disk_image._extract_from_filesystem(fs_info, tmp_path) == [
+        ("/$MFT", tmp_path / "$MFT")
+    ]
+    assert (tmp_path / "$MFT").stat().st_size == 512
+
+
+@pytest.mark.parametrize("second_is_readable", [True, False])
+def test_files_with_one_name_do_not_share_a_copy(
+    disk_image, monkeypatch, tmp_path, second_is_readable
+):
+    log = f"{disk_image._EVTX_LOGS_DIR}/Security.evtx"
+    other = f"{disk_image._CONFIG_DIR}/Security.evtx"
+    listing = {
+        disk_image._EVTX_LOGS_DIR: [("Security.evtx", False)],
+        disk_image._CONFIG_DIR: [("Security.evtx", False)],
+    }
+
+    def fake_extract(_fs_info, path, destination):
+        if path == other and not second_is_readable:
+            return False
+        destination.write_text(path, encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(disk_image, "_list_directory", lambda _fs, path: listing.get(path, []))
+    monkeypatch.setattr(disk_image, "_extract_file", fake_extract)
+
+    unread = disk_image._extract_from_filesystem(None, tmp_path)
+
+    assert (tmp_path / "Security.evtx").read_text(encoding="utf-8") == log
+    assert unread == ([] if second_is_readable else [(other, None)])
+    assert len(discover_artifacts(tmp_path).evtx_paths) == 1 + second_is_readable

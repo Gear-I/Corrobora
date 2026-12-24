@@ -1,0 +1,194 @@
+"""What happened to each source file: read or not, and its SHA-256.
+
+Shared by every report, so a file that could not be read, or only partly,
+is listed in the output and not only in the log, and each result can be
+traced to the hash of the file it came from.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from enum import Enum
+from pathlib import Path
+
+INCOMPLETE_EXIT_CODE = 3
+"""Exit code of a command that finished, but could not read everything or
+had a rule fail. 1 means that it could not run, 2 a wrong command line."""
+
+_NOT_COMPARED = (
+    "Calculated by Corrobora just before reading the file; not compared with any recorded hash."
+)
+
+HASH_NOTES: dict[str, str] = {
+    "files": f"SHA-256 of each file given. {_NOT_COMPARED}",
+    "folder": f"SHA-256 of each file read from the case folder. {_NOT_COMPARED}",
+    "zip": (
+        "SHA-256 of each file read, as extracted from the zip archive. The archive itself was "
+        f"not hashed. {_NOT_COMPARED}"
+    ),
+    "disk_image": (
+        "SHA-256 of each file read, as extracted from the disk image. The image itself was not "
+        f"hashed. {_NOT_COMPARED}"
+    ),
+}
+"""What the hashes are of, by :attr:`DiscoveredArtifacts.origin`."""
+
+
+class ReadStatus(str, Enum):
+    """How much of a source file was read."""
+
+    READ = "read"
+    INCOMPLETE = "incomplete"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFile:
+    """One source file and what happened when it was read.
+
+    Attributes:
+        path: The file.
+        kind: ``"evtx"``, ``"registry"``, ``"prefetch"`` or ``"mft"``.
+        status: Whether it was read, read in part, or not read.
+        sha256: SHA-256 of its bytes on disk, or ``None`` if it could not
+            be hashed.
+        reason: Why it is not :attr:`ReadStatus.READ`; ``None`` if it is.
+    """
+
+    path: str
+    kind: str
+    status: ReadStatus
+    sha256: str | None
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RunCoverage:
+    """What a run could and could not examine, for its report.
+
+    Attributes:
+        source_files: Every file that was parsed, or could not be.
+        unread: ``(path, reason)`` for each file or folder that could not
+            be listed, or copied out of a disk image.
+        rule_errors: ``(rule, error)`` for each rule that failed.
+        hash_note: What the hashes are of (see :data:`HASH_NOTES`).
+        skipped: What was found but left out by the examiner's choice.
+    """
+
+    source_files: tuple[SourceFile, ...]
+    unread: tuple[tuple[str, str], ...]
+    rule_errors: tuple[tuple[str, str], ...]
+    hash_note: str
+    skipped: tuple[str, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Whether everything was fully read and no rule failed."""
+        return not (self.unread or self.rule_errors or not_fully_read(self.source_files))
+
+
+def hash_file(path: str | Path) -> str:
+    """Return the SHA-256 of a file's bytes on disk, as lowercase hex.
+
+    Raises:
+        OSError: If the file cannot be read.
+    """
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def try_hash_file(path: str | Path) -> tuple[str | None, str | None]:
+    """Hash a file, returning ``(sha256, None)`` or ``(None, reason)``."""
+    try:
+        return hash_file(path), None
+    except OSError as exc:
+        return None, f"could not be hashed: {exc.strerror or exc}"
+
+
+def unread_parts_reason(what: str, failures: Sequence[tuple[str, str]]) -> str:
+    """Describe the parts of a file that could not be read.
+
+    Args:
+        what: What could not be read (e.g. ``record(s)``).
+        failures: ``(where, reason)`` for each part. Must not be empty.
+    """
+    where, why = failures[0]
+    return (
+        f"{len(failures)} {what} could not be read, so evidence in them "
+        f"may be missing; first: {where}: {why}"
+    )
+
+
+def read_result(
+    path: str,
+    kind: str,
+    hashed: tuple[str | None, str | None],
+    what: str,
+    failures: Sequence[tuple[str, str]],
+) -> SourceFile:
+    """Build the entry for a file that was opened and parsed.
+
+    Args:
+        path: The file.
+        kind: Its artifact kind.
+        hashed: From :func:`try_hash_file`.
+        what: What its parts are called (e.g. ``record(s)``).
+        failures: ``(where, reason)`` for each part that was not read.
+    """
+    sha256, hash_error = hashed
+    reasons = [unread_parts_reason(what, failures)] if failures else []
+    if hash_error:
+        reasons.append(hash_error)
+    return SourceFile(
+        path=path,
+        kind=kind,
+        status=ReadStatus.INCOMPLETE if reasons else ReadStatus.READ,
+        sha256=sha256,
+        reason="; ".join(reasons) or None,
+    )
+
+
+PARTIAL_COPY_REASON = (
+    "only part of this file could be copied out of the disk image, so evidence may be "
+    "missing; the hash is of the partial copy"
+)
+
+
+def mark_partial_copies(
+    source_files: Iterable[SourceFile], partial_copies: Sequence[str]
+) -> tuple[SourceFile, ...]:
+    """Mark files as incomplete if only part of them was extracted.
+
+    Such a file can parse without an error, so the parser can't tell.
+    """
+    marked = []
+    for file in source_files:
+        if file.path in partial_copies:
+            status = ReadStatus.INCOMPLETE if file.status is ReadStatus.READ else file.status
+            reasons = [PARTIAL_COPY_REASON] + ([file.reason] if file.reason else [])
+            file = replace(file, status=status, reason="; ".join(reasons))
+        marked.append(file)
+    return tuple(marked)
+
+
+def is_inside(source: str | Path, target: str | Path) -> bool:
+    """Whether ``target`` is ``source`` itself, or anywhere below it.
+
+    Compares the folders themselves, so links, letter case and ``..``
+    don't matter. ``target`` does not have to exist.
+    """
+    resolved = Path(target).resolve()
+    for candidate in (resolved, *resolved.parents):
+        try:
+            if candidate.samefile(source):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def not_fully_read(source_files: Iterable[SourceFile]) -> list[SourceFile]:
+    """The files that failed or were read only in part."""
+    return [file for file in source_files if file.status is not ReadStatus.READ]
