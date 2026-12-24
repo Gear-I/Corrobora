@@ -351,7 +351,9 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     return candidate
 
 
-def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> list[str]:
+def _extract_from_filesystem(
+    fs_info: pytsk3.FS_Info, staging_dir: Path
+) -> list[tuple[str, Path | None]]:
     """Extract every well-known artifact type from one NTFS filesystem.
 
     Args:
@@ -359,13 +361,14 @@ def _extract_from_filesystem(fs_info: pytsk3.FS_Info, staging_dir: Path) -> list
         staging_dir: Local directory to extract matched files into.
 
     Returns:
-        The path in the image of each file not (fully) extracted.
+        For each file not (fully) extracted, its path in the image, and
+        the partial copy, or ``None`` if nothing could be read.
     """
-    unread: list[str] = []
+    unread: list[tuple[str, Path | None]] = []
 
     def extract(path: str, destination: Path) -> None:
         if not _extract_file(fs_info, path, destination):
-            unread.append(path)
+            unread.append((path, destination if destination.exists() else None))
 
     extract(_MFT_PATH, staging_dir / "$MFT")
 
@@ -420,16 +423,25 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
         staging_root,
     )
     unread: list[tuple[str, str]] = []
+    partial_copies: list[str] = []
     for index, fs_info in enumerate(filesystems):
         volume_dir = staging_root / f"vol_{index}"
         volume_dir.mkdir(parents=True, exist_ok=True)
-        unread.extend(
-            (f"vol_{index}:{image_path_}", "could not be read from the image, or only in part")
-            for image_path_ in _extract_from_filesystem(fs_info, volume_dir)
-        )
+        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir):
+            if partial_copy is None:
+                reason = "could not be read from the image"
+            else:
+                reason = "could be read only in part from the image; the partial copy was used"
+                partial_copies.append(str(partial_copy))
+            unread.append((f"vol_{index}:{source}", reason))
 
     artifacts = discover_artifacts(staging_root)
-    return replace(artifacts, unread=(*unread, *artifacts.unread), origin="disk_image")
+    return replace(
+        artifacts,
+        unread=(*unread, *artifacts.unread),
+        origin="disk_image",
+        partial_copies=tuple(partial_copies),
+    )
 
 
 # --------------------------------------------------------------------------

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
@@ -148,6 +148,29 @@ def read_result(
         sha256=sha256,
         reason="; ".join(reasons) or None,
     )
+
+
+PARTIAL_COPY_REASON = (
+    "only part of this file could be copied out of the disk image, so evidence may be "
+    "missing; the hash is of the partial copy"
+)
+
+
+def mark_partial_copies(
+    source_files: Iterable[SourceFile], partial_copies: Sequence[str]
+) -> tuple[SourceFile, ...]:
+    """Mark files as incomplete if only part of them was extracted.
+
+    Such a file can parse without an error, so the parser can't tell.
+    """
+    marked = []
+    for file in source_files:
+        if file.path in partial_copies:
+            status = ReadStatus.INCOMPLETE if file.status is ReadStatus.READ else file.status
+            reasons = [PARTIAL_COPY_REASON] + ([file.reason] if file.reason else [])
+            file = replace(file, status=status, reason="; ".join(reasons))
+        marked.append(file)
+    return tuple(marked)
 
 
 def is_inside(source: str | Path, target: str | Path) -> bool:

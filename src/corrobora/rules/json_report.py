@@ -54,7 +54,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from corrobora.parsers.source_files import HASH_NOTES, ReadStatus, SourceFile
+from corrobora.parsers.source_files import (
+    HASH_NOTES,
+    ReadStatus,
+    SourceFile,
+    mark_partial_copies,
+)
 from corrobora.rules.base import CorrelationFinding, CorrelationRule
 
 if TYPE_CHECKING:
@@ -225,7 +230,7 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
         rules=engine.rules,
         findings=findings,
         rule_errors=engine.rule_errors,
-        source_files=context.source_files,
+        source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
         display=display,
     )
 

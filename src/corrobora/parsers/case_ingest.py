@@ -59,7 +59,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .source_files import HASH_NOTES, INCOMPLETE_EXIT_CODE, RunCoverage
+from .source_files import HASH_NOTES, INCOMPLETE_EXIT_CODE, RunCoverage, mark_partial_copies
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ class InvalidCasePathError(CaseIngestError):
 
 
 @dataclass(frozen=True, slots=True)
-class DiscoveredArtifacts:
+class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
     """The artifact files found within a case folder, grouped by type.
 
     Attributes:
@@ -125,6 +125,9 @@ class DiscoveredArtifacts:
             them is missing from the lists above.
         origin: Where the files are: ``"folder"``, ``"zip"`` or
             ``"disk_image"`` (the last two are extracted copies).
+        partial_copies: The files above that were only partly copied out
+            of a disk image. They may parse without an error, but are
+            incomplete.
     """
 
     evtx_paths: tuple[str, ...]
@@ -134,6 +137,7 @@ class DiscoveredArtifacts:
     unclassified_count: int
     unread: tuple[tuple[str, str], ...] = ()
     origin: str = "folder"
+    partial_copies: tuple[str, ...] = ()
 
     @property
     def total_count(self) -> int:
@@ -210,10 +214,11 @@ def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterato
         for name in names:
             entry = Path(parent, name)
             try:
-                if entry.is_file():
+                # Not Path.is_file(), which can return False when access is denied.
+                if stat.S_ISREG(entry.stat().st_mode):
                     yield entry
                 else:
-                    on_unread(str(entry), "not a regular file, or a link that leads nowhere")
+                    on_unread(str(entry), "not a regular file")
             except OSError as exc:
                 on_error(exc)
 
@@ -497,7 +502,7 @@ def _main(argv: list[str] | None = None) -> None:
     engine = CorrelationEngine()
     findings = engine.run(context)
     coverage = RunCoverage(
-        source_files=context.source_files,
+        source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
         unread=artifacts.unread,
         rule_errors=tuple(engine.rule_errors),
         hash_note=HASH_NOTES[artifacts.origin],

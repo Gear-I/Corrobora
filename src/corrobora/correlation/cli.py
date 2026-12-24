@@ -110,6 +110,7 @@ from corrobora.parsers.registry import (
 from corrobora.parsers.source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
+    PARTIAL_COPY_REASON,
     try_hash_file,
     unread_parts_reason,
 )
@@ -274,6 +275,13 @@ def collect_evidence(
         result.records,
         lambda path: _extract_ntuser_hive(path, userassist_info.incomplete),
     )
+
+    for info in result.sources.values():
+        info.incomplete.extend(
+            (path, PARTIAL_COPY_REASON)
+            for path in artifacts.partial_copies
+            if path in info.parsed
+        )
 
     for path in hindsight_paths:
         try:

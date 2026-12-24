@@ -14,7 +14,7 @@ from __future__ import annotations
 import importlib
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -124,3 +124,21 @@ def test_profile_folder_stays_inside_the_staging_folder(disk_image, tmp_path, na
     created = disk_image._create_profile_dir(users, name)
     assert created.is_dir()
     assert created.resolve().parent == users.resolve()
+
+
+def test_a_short_read_is_reported_with_its_partial_copy(disk_image, monkeypatch, tmp_path):
+    class FakeFile:  # pylint: disable=too-few-public-methods
+        """An image file of 1024 bytes, of which 512 can be read."""
+
+        info = SimpleNamespace(meta=SimpleNamespace(size=1024))
+
+        def read_random(self, _offset, _size):
+            return b"x" * 512
+
+    fs_info = SimpleNamespace(open=lambda _path: FakeFile())
+    monkeypatch.setattr(disk_image, "_list_directory", lambda _fs, _path: [])
+
+    assert disk_image._extract_from_filesystem(fs_info, tmp_path) == [
+        ("/$MFT", tmp_path / "$MFT")
+    ]
+    assert (tmp_path / "$MFT").stat().st_size == 512

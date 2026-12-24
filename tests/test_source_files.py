@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -22,6 +23,7 @@ from unittest import mock
 import pytest
 
 from corrobora.correlation import cli
+from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers import case_ingest, correlation_engine, corrobora_gui, evtx
 from corrobora.parsers.case_ingest import discover_artifacts
 from corrobora.parsers.corrobora_gui import (
@@ -34,6 +36,7 @@ from corrobora.parsers.evtx import EvtxFileError, RecordParseFailure
 from corrobora.parsers.source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
+    PARTIAL_COPY_REASON,
     ReadStatus,
     RunCoverage,
     SourceFile,
@@ -196,6 +199,57 @@ def test_a_folder_that_cannot_be_opened_is_listed(tmp_path, monkeypatch):
     assert discover_artifacts(tmp_path).unread == ((str(locked), "Permission denied"),)
 
 
+def test_a_file_without_access_is_called_that(tmp_path, monkeypatch):
+    log = tmp_path / "Security.evtx"
+    log.write_bytes(_BAD)
+    real_stat = Path.stat
+
+    def stat(self, **kwargs):
+        if self == log:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    # What Python 3.14 returns when access is denied.
+    monkeypatch.setattr(Path, "is_file", lambda self: False)
+
+    assert discover_artifacts(tmp_path).unread == ((str(log), "Permission denied"),)
+
+
+def test_a_partial_copy_that_parses_is_incomplete_everywhere(tmp_path, monkeypatch):
+    folder = tmp_path / "staging"
+    folder.mkdir()
+    mft = folder / "$MFT"
+    mft.write_bytes(generate_sample_mft_bytes()[:1024])  # Cut at a record boundary.
+    artifacts = replace(
+        discover_artifacts(folder), origin="disk_image", partial_copies=(str(mft),)
+    )
+    monkeypatch.setattr("corrobora.parsers.case_ingest.load_case", lambda _path: artifacts)
+
+    code, document = _analyze(folder, tmp_path / "out.json")
+
+    assert code == INCOMPLETE_EXIT_CODE
+    [file] = document["source_files"]
+    assert file["status"] == "incomplete"
+    assert "partial copy" in file["reason"]
+
+    window = _finished_window(folder, tmp_path / "out", artifacts, [str(mft)])
+    [file] = window._last_coverage.source_files
+    assert file.status is ReadStatus.INCOMPLETE
+
+
+def test_corroborate_marks_a_partial_copy(tmp_path, monkeypatch):
+    log = tmp_path / "Security.evtx"
+    log.write_bytes(_BAD)
+    monkeypatch.setattr(cli, "_extract_evtx_file", lambda _path, _incomplete: [])
+    artifacts = replace(discover_artifacts(tmp_path), partial_copies=(str(log),))
+
+    result = cli.collect_evidence(artifacts)
+
+    assert not result.complete
+    assert result.sources[ArtifactType.EVTX].incomplete == [(str(log), PARTIAL_COPY_REASON)]
+
+
 def test_a_linked_folder_is_listed_and_not_followed(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -356,16 +410,31 @@ def test_sample_mft_is_never_written_into_the_evidence(case, tmp_path, monkeypat
     assert messages == ["refused" if inside else "saved"]
 
 
-def _finished_window(case: Path, output: Path) -> mock.MagicMock:
+def test_sample_mft_suggestion_when_home_is_the_evidence(case, monkeypatch):
+    suggested = []
+
+    def ask(_parent, _title, initial):
+        suggested.append(initial)
+        return "", ""
+
+    monkeypatch.setattr(corrobora_gui.QFileDialog, "getSaveFileName", ask)
+    monkeypatch.setattr(Path, "home", lambda: case)
+
+    CorroboraMainWindow._generate_sample_mft(_sample_window(case))
+
+    assert not is_inside(case, suggested[0])
+
+
+def _finished_window(case: Path, output: Path, artifacts=None, mft=()) -> mock.MagicMock:
     """A stand-in for the main window at the end of a run without findings."""
     window = mock.MagicMock(_case_path=str(case), _case_data={}, _run_skipped=("2 MFT file(s)",))
-    window._run_artifacts = discover_artifacts(case)
+    window._run_artifacts = artifacts or discover_artifacts(case)
     window._effective_output_dir.return_value = output
     window._refuse_evidence_target = lambda target: CorroboraMainWindow._refuse_evidence_target(
         window, target
     )
     window._auto_export = lambda findings: CorroboraMainWindow._auto_export(window, findings)
-    outcome = run_analysis([str(case / "Security.evtx")], [], [], [])
+    outcome = run_analysis([] if mft else [str(case / "Security.evtx")], [], [], list(mft))
     assert not outcome.findings
     CorroboraMainWindow._handle_analysis_result(window, outcome)
     return window

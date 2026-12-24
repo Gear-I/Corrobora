@@ -88,6 +88,7 @@ from .source_files import (  # pylint: disable=wrong-import-position
     HASH_NOTES,
     RunCoverage,
     is_inside,
+    mark_partial_copies,
     not_fully_read,
 )
 from ..correlation.context import (  # pylint: disable=wrong-import-position
@@ -2506,7 +2507,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._last_findings = all_findings
         artifacts = self._run_artifacts
         self._last_coverage = RunCoverage(
-            source_files=outcome.context.source_files,
+            source_files=mark_partial_copies(
+                outcome.context.source_files, artifacts.partial_copies if artifacts else ()
+            ),
             unread=artifacts.unread if artifacts else (),
             rule_errors=outcome.rule_errors,
             hash_note=HASH_NOTES[artifacts.origin if artifacts else "files"],
@@ -2868,10 +2871,16 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
 
     def _generate_sample_mft(self) -> None:
         """Save a synthetic sample $MFT file, outside the evidence source."""
-        folder = self._effective_output_dir() or Path.home()
-        if self._case_path is not None and is_inside(self._case_path, folder):
-            folder = Path.home()
-        initial_path = str(folder / "sample_MFT")
+        folders = [self._effective_output_dir(), Path.home()]
+        if self._case_path is not None:
+            folders.append(Path(self._case_path).resolve().parent)
+        initial_path = "sample_MFT"
+        for folder in folders:
+            if folder is not None and not (
+                self._case_path is not None and is_inside(self._case_path, folder)
+            ):
+                initial_path = str(folder / "sample_MFT")
+                break
         target, _selected_filter = QFileDialog.getSaveFileName(
             self, "Save sample $MFT file as", initial_path
         )
