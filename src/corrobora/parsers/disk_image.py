@@ -351,6 +351,24 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     return candidate
 
 
+def _unused_path(destination: Path) -> Path:
+    """Keep a file from overwriting another of the same name.
+
+    Files from several image folders are copied into one. The name must
+    stay as it is, since files are recognized by it, so a second file
+    goes into a ``duplicate_<n>`` folder.
+    """
+    candidate = destination
+    number = 0
+    while candidate.exists():
+        number += 1
+        candidate = destination.parent / f"duplicate_{number}" / destination.name
+    if number:
+        candidate.parent.mkdir(exist_ok=True)
+        logger.warning("Another '%s' is already extracted; using %s", destination.name, candidate)
+    return candidate
+
+
 def _extract_from_filesystem(
     fs_info: pytsk3.FS_Info, staging_dir: Path
 ) -> list[tuple[str, Path | None]]:
@@ -367,6 +385,7 @@ def _extract_from_filesystem(
     unread: list[tuple[str, Path | None]] = []
 
     def extract(path: str, destination: Path) -> None:
+        destination = _unused_path(destination)
         if not _extract_file(fs_info, path, destination):
             unread.append((path, destination if destination.exists() else None))
 

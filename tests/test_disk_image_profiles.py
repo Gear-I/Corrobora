@@ -142,3 +142,30 @@ def test_a_short_read_is_reported_with_its_partial_copy(disk_image, monkeypatch,
         ("/$MFT", tmp_path / "$MFT")
     ]
     assert (tmp_path / "$MFT").stat().st_size == 512
+
+
+@pytest.mark.parametrize("second_is_readable", [True, False])
+def test_files_with_one_name_do_not_share_a_copy(
+    disk_image, monkeypatch, tmp_path, second_is_readable
+):
+    log = f"{disk_image._EVTX_LOGS_DIR}/Security.evtx"
+    other = f"{disk_image._CONFIG_DIR}/Security.evtx"
+    listing = {
+        disk_image._EVTX_LOGS_DIR: [("Security.evtx", False)],
+        disk_image._CONFIG_DIR: [("Security.evtx", False)],
+    }
+
+    def fake_extract(_fs_info, path, destination):
+        if path == other and not second_is_readable:
+            return False
+        destination.write_text(path, encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(disk_image, "_list_directory", lambda _fs, path: listing.get(path, []))
+    monkeypatch.setattr(disk_image, "_extract_file", fake_extract)
+
+    unread = disk_image._extract_from_filesystem(None, tmp_path)
+
+    assert (tmp_path / "Security.evtx").read_text(encoding="utf-8") == log
+    assert unread == ([] if second_is_readable else [(other, None)])
+    assert len(discover_artifacts(tmp_path).evtx_paths) == 1 + second_is_readable

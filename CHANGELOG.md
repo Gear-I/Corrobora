@@ -32,6 +32,8 @@ commands, output formats, and APIs may change between minor releases.
 - Folders in a case that can't be opened were skipped without a message.
   They are now reported, as are files that can't be (fully) copied out of a
   disk image. Links to other folders are reported and not followed.
+- Two files with the same name in different folders of a disk image no
+  longer overwrite each other when extracted.
 - One file that makes a parser fail in an unexpected way no longer stops
   the whole rules run.
 - The GUI saves its report even when there are no findings, since the
