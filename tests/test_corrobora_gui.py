@@ -17,6 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from corrobora.parsers.corrobora_gui import (
+    _share_cell,
     findings_to_html,
     generate_sample_mft_bytes,
     run_analysis,
@@ -72,6 +73,17 @@ class TestRunAnalysis:
         assert outcome.error is None
         applications = {app.application for app in outcome.app_corroboration}
         assert "svchost_updater.exe" in applications
+
+    def test_a_name_found_in_the_only_type_examined_is_not_shown_as_zero(
+        self, tmp_path: Path
+    ) -> None:
+        mft_file = tmp_path / "MFT"
+        mft_file.write_bytes(generate_sample_mft_bytes())
+
+        app = run_analysis([], [], [], [str(mft_file)]).app_corroboration[0]
+
+        assert app.score == 0
+        assert _share_cell(app) == "1 of 1 examined"
 
     def test_nonexistent_path_is_skipped_not_raised(self, tmp_path: Path) -> None:
         # build_context's per-file loaders catch and log file-level

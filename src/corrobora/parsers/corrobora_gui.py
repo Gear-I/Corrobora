@@ -1423,6 +1423,18 @@ def _score_bar_color(score: int) -> QColor:
     return QColor(_SCORE_BAR_COLORS[-1][1])
 
 
+def _share_cell(app: AppCorroboration) -> str:
+    """The panel's cell for one application: a number is drawn as a bar.
+
+    The score is set to 0 when fewer than two artifact types were
+    examined, which is not the share that has the name, so the counts are
+    shown as text instead.
+    """
+    if app.examined_count < 2:
+        return f"{app.found_count} of {app.examined_count} examined"
+    return str(app.score)
+
+
 def _presence_status(presence: ArtifactPresence) -> tuple[tuple[str, str], str]:
     """Return the display symbol, label, and color for one artifact presence.
 
@@ -2511,7 +2523,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         """
         self._corroboration_tree.clear()
         for index, app in enumerate(app_corroboration):
-            top_item = QTreeWidgetItem(self._corroboration_tree, [app.application, str(app.score)])
+            top_item = QTreeWidgetItem(
+                self._corroboration_tree, [app.application, _share_cell(app)]
+            )
             top_item.setData(0, Qt.UserRole, index)
             for presence in app.presence:
                 (symbol, label), color = _presence_status(presence)
@@ -2582,7 +2596,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         app = self._last_app_corroboration[index]
         detail = (
             f"Application: {app.application}\n"
-            f"Share of examined artifact types with this name: {app.score}%\n\n"
+            f"Artifact types with this name: {app.found_count} of {app.examined_count} examined\n\n"
             f"{app.assessment}\n\n"
             + "\n".join(
                 f"  - {p.artifact_type}: {_presence_status(p)[0][1]} ({p.detail})"
