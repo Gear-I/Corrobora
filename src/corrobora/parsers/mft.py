@@ -842,7 +842,7 @@ class MftParser(BaseArtifactParser):
         Returns:
             The normalized :class:`ArtifactRecord`.
         """
-        tamper_note = " [LIKELY TIMESTOMPED]" if record.likely_timestomped else ""
+        tamper_note = " [SI TIME OLDER THAN FN CREATION]" if record.likely_timestomped else ""
         si_creation = (
             record.standard_information.creation_time if record.standard_information else None
         )
@@ -928,7 +928,8 @@ def _main() -> None:
     )
 
     parser = argparse.ArgumentParser(
-        prog="mft.py", description="Parse an NTFS $MFT file and detect timestomping."
+        prog="mft.py",
+        description="Parse an NTFS $MFT file and list $SI times older than $FN creation.",
     )
     parser.add_argument("target", help="Path to the raw $MFT file.")
     parser.add_argument(
@@ -945,14 +946,15 @@ def _main() -> None:
 
     flagged = [r for r in records if r.likely_timestomped]
     logger.info(
-        "Parsed %d record(s), %d failure(s), %d likely timestomped.",
+        "Parsed %d record(s), %d failure(s), %d with an older $STANDARD_INFORMATION creation "
+        "or MFT-modification time.",
         len(records),
         len(mft_parser.parse_failures),
         len(flagged),
     )
     for record in flagged:
         logger.warning(
-            "TIMESTOMP SUSPECTED: record #%d '%s' -- anomalous fields: %s",
+            "SI TIME OLDER THAN FN CREATION: record #%d '%s' -- older fields: %s",
             record.record_number,
             record.filename,
             ", ".join(record.timestamp_anomalies),
@@ -961,7 +963,8 @@ def _main() -> None:
     if older_only:
         logger.info(
             "%d record(s) have only a modification or access time older than their "
-            "$FILE_NAME creation time, which is normal for copied or extracted files.",
+            "$FILE_NAME creation time. Copying or extracting files can cause this; "
+            "backdating only these fields would look the same.",
             older_only,
         )
 

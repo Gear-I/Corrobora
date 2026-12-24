@@ -46,6 +46,7 @@ from enum import Enum
 
 from corrobora.correlation.program_execution import SOURCE_LABELS
 from corrobora.extractors.hindsight import file_path_from_uri
+from corrobora.extractors.prefetch import PREFETCH_MAX_EXECUTABLE_NAME_LENGTH
 from corrobora.models.evidence import EvidenceRecord, EvidenceType, TimestampAnchor
 from corrobora.parsers.Base import ArtifactType
 
@@ -268,8 +269,8 @@ def _explain(
             )
         else:
             sentences.append(
-                "Only the file name matches: none of these records has the download's "
-                "full path, so they may concern a different file with the same name."
+                "Only the file name matches: no full path was found to match the "
+                "download's, so these records may concern a different file with the same name."
             )
         return tuple(sentences)
 
@@ -291,8 +292,15 @@ def _explain(
         where = "the examined sources (" + ", ".join(SOURCE_LABELS[s] for s in examined) + ")"
     else:
         where = "any source, because no execution source was examined"
-    return (
-        f"{started}. No execution evidence for a program of that name was found in "
-        f"{where}.",
-        _NOT_PROOF,
-    )
+    sentences = [
+        f"{started}. No execution evidence for a program of that name was found in {where}."
+    ]
+    if (
+        ArtifactType.PREFETCH in examined
+        and len(subject) > PREFETCH_MAX_EXECUTABLE_NAME_LENGTH
+    ):
+        sentences.append(
+            f"Prefetch stores only the first {PREFETCH_MAX_EXECUTABLE_NAME_LENGTH} characters "
+            "of a name, so a Prefetch record of this longer name would not be matched."
+        )
+    return (*sentences, _NOT_PROOF)

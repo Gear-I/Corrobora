@@ -44,6 +44,28 @@ commands, output formats, and APIs may change between minor releases.
   HTML report, and the GUI shows it as a plain number, not a percentage bar.
   It is a fixed number for each kind of finding, not a probability. The JSON
   field is still `score`.
+- **Findings and reports now say what was compared, without drawing
+  conclusions the evidence can't support.** No result, severity or score
+  changes, but programs that match on the text need updating:
+  - Program execution: sources "hold records for a program named X that are
+    consistent with one run", with a note that paths and user accounts are
+    not compared. A missing Registry source is described as no BAM/DAM
+    entry. A record with a run count of 0 says so.
+  - Downloads: the Path column says *same*, *different* or *not
+    comparable*, and a name too long for Prefetch is pointed out.
+  - Event log gaps: record numbers are "not among the records read", since
+    Corrobora may have failed to read them. The text no longer calls small
+    gaps routine or large ones less consistent with filtering.
+  - A Prefetch hash mismatch can also come from a damaged file.
+  - MFT findings show the compared times, and the console no longer prints
+    "TIMESTOMP SUSPECTED".
+  - Application Corroboration says in how many artifact types the name was
+    found, and that this does not show execution.
+  - "No findings" and the HTML reports say that files which could not be
+    read are reported in the log.
+- The README's testing status now lists the one test on a real Chrome
+  profile, which it had said was never done. Outdated Python version
+  advice is removed.
 
 ## [0.6.1] - 2026-12-20
 

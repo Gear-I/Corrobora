@@ -77,6 +77,7 @@ from .case_ingest import (  # pylint: disable=wrong-import-position
     load_case,
 )
 from .correlation_engine import (  # pylint: disable=wrong-import-position
+    NO_FINDINGS_TEXT,
     CorrelationContext,
     CorrelationEngine,
     CorrelationFinding,
@@ -1061,8 +1062,15 @@ def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-argu
 
 
 RULE_WEIGHT_NOTE = (
-    "Rule weight (0-100) is a fixed number for each kind of finding. It is not "
-    "calculated from the evidence and is not a probability."
+    "Severity and rule weight (0-100) are fixed for each kind of finding, to set the "
+    "order of review. They are not calculated from the evidence, and the weight is not a "
+    "probability."
+)
+
+
+UNREAD_FILES_NOTE = (
+    "Files and records that could not be read, and rules that failed, are not listed "
+    "in this report; the log reports them."
 )
 
 
@@ -1110,7 +1118,9 @@ def findings_to_html(
             f"<td>{sources_html}</td>"
             f"</tr>"
         )
-    table_rows = "\n".join(rows) if rows else '<tr><td colspan="6">No findings.</td></tr>'
+    table_rows = "\n".join(rows) if rows else (
+        f'<tr><td colspan="6">{html.escape(NO_FINDINGS_TEXT)}</td></tr>'
+    )
     generated_at = datetime.now(UTC).isoformat()
 
     return f"""<!DOCTYPE html>
@@ -1151,6 +1161,7 @@ Generated {html.escape(generated_at)} &middot; {len(findings)} finding(s)
 </tbody>
 </table>
 <p class="subtitle">{html.escape(RULE_WEIGHT_NOTE)}</p>
+<p class="subtitle">{html.escape(UNREAD_FILES_NOTE)}</p>
 </body>
 </html>
 """
@@ -1410,6 +1421,18 @@ def _score_bar_color(score: int) -> QColor:
         if score >= threshold:
             return QColor(color)
     return QColor(_SCORE_BAR_COLORS[-1][1])
+
+
+def _share_cell(app: AppCorroboration) -> str:
+    """The panel's cell for one application: a number is drawn as a bar.
+
+    The score is set to 0 when fewer than two artifact types were
+    examined, which is not the share that has the name, so the counts are
+    shown as text instead.
+    """
+    if app.examined_count < 2:
+        return f"{app.found_count} of {app.examined_count} examined"
+    return str(app.score)
 
 
 def _presence_status(presence: ArtifactPresence) -> tuple[tuple[str, str], str]:
@@ -2136,7 +2159,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         group_layout = QVBoxLayout(group)
 
         self._corroboration_tree = QTreeWidget()
-        self._corroboration_tree.setHeaderLabels(["Application", "Score"])
+        self._corroboration_tree.setHeaderLabels(["Application", "Artifact types with name"])
         self._corroboration_tree.setMaximumHeight(180)
         # The delegate falls back to plain-text rendering for non-numeric
         # cell text (see _ScoreBarDelegate.paint), so it renders a bar for
@@ -2500,7 +2523,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         """
         self._corroboration_tree.clear()
         for index, app in enumerate(app_corroboration):
-            top_item = QTreeWidgetItem(self._corroboration_tree, [app.application, str(app.score)])
+            top_item = QTreeWidgetItem(
+                self._corroboration_tree, [app.application, _share_cell(app)]
+            )
             top_item.setData(0, Qt.UserRole, index)
             for presence in app.presence:
                 (symbol, label), color = _presence_status(presence)
@@ -2571,7 +2596,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         app = self._last_app_corroboration[index]
         detail = (
             f"Application: {app.application}\n"
-            f"Corroboration score: {app.score}/100\n\n"
+            f"Artifact types with this name: {app.found_count} of {app.examined_count} examined\n\n"
             f"{app.assessment}\n\n"
             + "\n".join(
                 f"  - {p.artifact_type}: {_presence_status(p)[0][1]} ({p.detail})"

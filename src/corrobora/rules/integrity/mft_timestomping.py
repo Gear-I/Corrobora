@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...parsers.mft import MftRecord
 from ..base import CorrelationContext, CorrelationFinding, CorrelationRule, MftEntry, Severity
 
 # Fixed weight for this rule's findings: high, because it compares two
@@ -18,6 +19,19 @@ _OLDER_TIMES_SCORE = 0
 _MAX_LISTED_RECORDS = 5
 
 
+def _compared_times(record: MftRecord) -> tuple[str, ...]:
+    """The times behind a finding: $FILE_NAME creation, then each older field."""
+    si, fn = record.standard_information, record.file_name_information
+    lines = []
+    if fn is not None and fn.creation_time is not None:
+        lines.append(f"$FILE_NAME creation_time: {fn.creation_time.isoformat()}")
+    for name in record.timestamp_anomalies:
+        moment = getattr(si, name, None)
+        shown = "not available" if moment is None else moment.isoformat()
+        lines.append(f"Older $STANDARD_INFORMATION {name}: {shown}")
+    return tuple(lines)
+
+
 class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-methods
     """Flags MFT records with $STANDARD_INFORMATION/$FILE_NAME timestamp anomalies.
 
@@ -29,7 +43,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
     workflow.
 
     Records in which only the modification or access time is older than
-    the $FILE_NAME creation time are normal for copied and extracted
+    the $FILE_NAME creation time can come from copying or extracting
     files. They are counted in one ``INFO`` finding instead of being
     flagged one by one, so the report still says they exist: backdating
     only those fields would look the same.
@@ -59,9 +73,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
                         f"that restores original creation times, or a move from "
                         f"another volume, can also cause this."
                     ),
-                    evidence=(
-                        f"Anomalous fields: {', '.join(record.timestamp_anomalies)}",
-                    ),
+                    evidence=_compared_times(record),
                     source_paths=(entry.source_path,),
                     score=_SCORE,
                 )
@@ -75,7 +87,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
         listed = entries[:_MAX_LISTED_RECORDS]
         evidence = tuple(
             f"MFT record #{entry.record.record_number} ('{entry.record.filename}'): "
-            f"{', '.join(entry.record.timestamp_anomalies)} (in {entry.source_path})"
+            f"{'; '.join(_compared_times(entry.record))} (in {entry.source_path})"
             for entry in listed
         )
         if len(entries) > len(listed):
@@ -86,8 +98,8 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
             description=(
                 f"{len(entries)} MFT record(s) have a modification or access time "
                 f"older than their $FILE_NAME creation time, but no older creation "
-                f"or MFT-modification time. This is normal for copied and extracted "
-                f"files and is not an indication of timestomping by itself."
+                f"or MFT-modification time. Copying or extracting files can cause this. "
+                f"Backdating only these fields would look the same."
             ),
             evidence=evidence,
             source_paths=tuple(sorted({entry.source_path for entry in entries})),

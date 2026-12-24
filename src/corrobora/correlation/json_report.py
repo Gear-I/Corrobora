@@ -51,8 +51,8 @@ and ``representative_index``: the position in ``evidence`` of the record
 the text report shows for that source (the one in the agreeing group
 when ``in_window`` is true), or ``null`` when there is no evidence.
 
-A record carries its ``timestamp`` (ISO 8601, UTC, full precision, or
-``null``), ``timestamp_semantics``, ``anchor`` (a ``TimestampAnchor``
+A record carries its ``timestamp`` (ISO 8601, UTC, to the microsecond,
+or ``null``), ``timestamp_semantics``, ``anchor`` (a ``TimestampAnchor``
 value such as ``process_start`` or ``process_end``), ``source_path``,
 ``record_ref`` and ``metadata``.
 

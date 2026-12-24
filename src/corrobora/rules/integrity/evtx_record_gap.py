@@ -7,12 +7,16 @@ from pathlib import Path
 
 from ..base import CorrelationContext, CorrelationFinding, CorrelationRule, Severity
 
-# Corroboration-strength scores for this rule's two finding shapes.
-# A significant, individually-reported gap is a more deliberate-looking
-# anomaly than the small, scattered gaps that get aggregated into a
-# routine-behavior summary -- see the rule's own docstring.
+# Fixed weights for this rule's two finding shapes: a large gap reported
+# on its own, and the summary of small ones.
 _SIGNIFICANT_GAP_SCORE = 55
 _MINOR_GAP_SUMMARY_SCORE = 10
+
+# A record this tool failed to read leaves the same gap as an absent one.
+_GAP_CAUSES = (
+    "Possible causes include records that this tool could not read, a filtered "
+    "export, and removed records."
+)
 
 
 class EvtxRecordNumberGapRule(CorrelationRule):  # pylint: disable=too-few-public-methods
@@ -20,20 +24,14 @@ class EvtxRecordNumberGapRule(CorrelationRule):  # pylint: disable=too-few-publi
 
     EVTX record numbers are assigned sequentially. A gap in the
     sequence can indicate normal log rotation/overwrite behavior, but
-    can also indicate selective record wiping by an anti-forensic
-    tool. In practice, small (often size-1) gaps are extremely common
-    in normal Windows telemetry -- Operational/Diagnostic channels in
-    particular routinely skip record numbers for filtered or
-    unlogged event types, with no forensic significance at all.
-    Reporting every such gap as its own finding buries any genuinely
-    suspicious gap in noise and trains analysts to ignore this rule.
-
-    To keep the signal meaningful, this rule distinguishes two cases:
+    can also come from records this tool could not read, a filtered
+    export, or records that were removed. The rule can't tell these
+    apart. Reporting every small gap as its own finding would bury the
+    large ones, so it distinguishes two cases:
 
     - Gaps at or above ``significant_gap_size`` are reported
-      individually at MEDIUM severity -- a run of several
-      consecutive missing records is much less consistent with
-      routine filtering and more worth a specific look.
+      individually at MEDIUM severity. The default size is a choice
+      made to keep the list readable, not a validated threshold.
     - Smaller gaps are aggregated into a single INFO-severity summary
       finding per source file (count, total records missing, largest
       gap seen), so the information isn't hidden entirely but also
@@ -114,10 +112,9 @@ class EvtxRecordNumberGapRule(CorrelationRule):  # pylint: disable=too-few-publi
             severity=Severity.MEDIUM,
             description=(
                 f"EVTX record number gap in '{Path(source_path).name}': "
-                f"{gap_size} consecutive missing record(s) between "
-                f"#{previous} and #{current}. A gap this large is less "
-                f"consistent with routine channel filtering and may "
-                f"warrant a closer look."
+                f"{gap_size} consecutive record number(s) between "
+                f"#{previous} and #{current} are not among the records read. "
+                f"{_GAP_CAUSES} Examiner review is required."
             ),
             evidence=(
                 f"EVTX source: {source_path}",
@@ -149,13 +146,11 @@ class EvtxRecordNumberGapRule(CorrelationRule):  # pylint: disable=too-few-publi
             description=(
                 f"EVTX record number gaps in '{Path(source_path).name}': "
                 f"{len(minor_gaps)} small gap(s) totaling {total_missing} "
-                f"missing record(s) (largest single gap: {largest}). "
-                f"Small, scattered gaps like this are common in "
-                f"Operational/Diagnostic channels and are usually routine "
-                f"log behavior rather than tampering."
+                f"record number(s) not among the records read (largest single "
+                f"gap: {largest}). {_GAP_CAUSES}"
             ),
             evidence=tuple(
-                f"Gap range: {previous + 1}-{current - 1} ({gap_size} missing)"
+                f"Gap range: {previous + 1}-{current - 1} ({gap_size} not read)"
                 for previous, current, gap_size in minor_gaps[:10]
             )
             + ((f"... and {len(minor_gaps) - 10} more",) if len(minor_gaps) > 10 else ()),

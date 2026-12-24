@@ -404,6 +404,10 @@ def _join(labels: list[str]) -> str:
 
 # Why a source may hold no evidence of a run that did happen, for sources
 # where that is routine and not only the general caveat.
+_MATCHED_BY_NAME = (
+    "Records were matched by file name; their full paths and user accounts were not compared."
+)
+
 _ABSENCE_NOTES: dict[ArtifactType, str] = {
     ArtifactType.USERASSIST: (
         " UserAssist records only programs started through the Windows shell "
@@ -445,6 +449,8 @@ def exit_follows_later_start(
 
 
 def _absence_sentence(source: SourceObservation, sources: tuple[SourceObservation, ...]) -> str:
+    if source.artifact_type is ArtifactType.REGISTRY and not source.observed:
+        return "No BAM/DAM entry for this program was found in the registry hives examined."
     if not source.observed:
         return (
             f"No corresponding {source.label} evidence was identified."
@@ -500,8 +506,8 @@ def _timing_sentences(sources: tuple[SourceObservation, ...]) -> tuple[str, ...]
         )
     if exits:
         sentences.append(
-            f"{_join(exits)} records the program's exit after these times, consistent "
-            "with the same run. The correlation window does not limit how much later the exit is."
+            f"{_join(exits)} records an exit after these times, which may be the end of the "
+            "same run. The correlation window does not limit how much later the exit is."
         )
     return tuple(sentences)
 
@@ -516,15 +522,18 @@ def _explain(
 
     if status is CorroborationStatus.CORROBORATED:
         return (
-            f"{len(agreeing)} independent artifact sources contain evidence consistent "
-            f"with {subject} execution.",
+            f"{len(agreeing)} independent artifact sources hold records for a program named "
+            f"{subject} that are consistent with one run.",
             *timing,
+            _MATCHED_BY_NAME,
             "Examiner review is recommended.",
         )
     if status is CorroborationStatus.PARTIALLY_CORROBORATED:
         return (
-            f"{_join(agreeing)} contain consistent evidence.",
+            f"{_join(agreeing)} hold records for a program named {subject} that are "
+            "consistent with one run.",
             *timing,
+            _MATCHED_BY_NAME,
             *(_absence_sentence(s, sources) for s in others),
             _NOT_ANTI_FORENSIC,
         )
@@ -537,12 +546,12 @@ def _explain(
         )
     elif len(observed) == 1:
         lead = (
-            f"Only {observed[0].label} contains evidence of {subject} execution. "
+            f"Only {observed[0].label} holds a record for a program named {subject}. "
             "No other examined source corroborates it."
         )
     else:
         lead = (
-            f"Evidence of {subject} execution exists in {_join([s.label for s in observed])}, "
+            f"{_join([s.label for s in observed])} hold records for a program named {subject}, "
             "but no two sources are consistent with the same run within the "
             "configured correlation window."
         )

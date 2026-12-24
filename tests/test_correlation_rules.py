@@ -14,13 +14,14 @@ functions of in-memory data.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from corrobora.parsers.correlation_engine import CorrelationEngine
 from corrobora.parsers.evtx import EventRecord
-from corrobora.parsers.mft import MftRecord
+from corrobora.parsers.mft import MftRecord, MftTimestamps
 from corrobora.parsers.prefetch import PrefetchRecord
 from corrobora.parsers.registry import RegistryValue
 from corrobora.rules.base import (
@@ -278,7 +279,7 @@ class TestPrefetchExecutionWithoutEvtxRule:
         assert findings[0].description.startswith(
             "4 Prefetch-recorded execution(s) have no matching EVTX event"
         )
-        assert "not an indication of tampering" in findings[0].description
+        assert "does not by itself show tampering" in findings[0].description
         assert findings[0].source_paths == ("Security.evtx",)
 
     def test_run_just_before_first_event_is_not_covered(self) -> None:
@@ -418,7 +419,7 @@ class TestPrefetchExecutionWithoutEvtxRule:
         assert findings[0].severity == Severity.INFO
         assert findings[0].score == 10
         assert findings[0].description.startswith("4 Prefetch-recorded execution(s)")
-        assert "not an indication of tampering" in findings[0].description
+        assert "does not by itself show tampering" in findings[0].description
         assert findings[0].evidence == ("EVTX source checked: Security.evtx",)
         assert findings[0].source_paths == ("Security.evtx",)
 
@@ -592,7 +593,7 @@ class TestPrefetchVsEvtxAuditPolicyCoverage:
         info = findings[1]
         assert info.description.startswith("3 Prefetch-recorded execution(s)")
         assert "Security Event ID 4719" in info.description
-        assert "not an indication of tampering" in info.description
+        assert "does not by itself show tampering" in info.description
         assert info.evidence[:3] == (
             "Covered periods set from: Security Event ID 4719",
             f"Covered period: {self.START.isoformat()} to {(self.START + 2 * hour).isoformat()}",
@@ -947,6 +948,34 @@ class TestMftTimestompingRule:
         assert "copy0.txt" in summary.evidence[0]
         assert summary.evidence[-1] == "... and 2 more record(s)"
 
+    def test_evidence_gives_the_compared_times(self) -> None:
+        created = datetime(2026, 9, 20, 14, 0, tzinfo=UTC)
+        older = datetime(2020, 1, 1, tzinfo=UTC)
+        record = replace(
+            _make_mft_record(
+                record_number=7,
+                filename="evil.exe",
+                timestamp_anomalies=("creation_time",),
+            ),
+            likely_timestomped=True,
+            standard_information=MftTimestamps(older, created, created, created),
+            file_name_information=MftTimestamps(created, created, created, created),
+        )
+        context = CorrelationContext(
+            evtx_entries=(),
+            registry_value_entries=(),
+            prefetch_entries=(),
+            mft_entries=(MftEntry("MFT", record),),
+        )
+
+        findings = MftTimestompingRule().evaluate(context)
+
+        assert len(findings) == 1
+        assert findings[0].evidence == (
+            "$FILE_NAME creation_time: 2026-09-20T14:00:00+00:00",
+            "Older $STANDARD_INFORMATION creation_time: 2020-01-01T00:00:00+00:00",
+        )
+
     def test_older_times_summary_names_each_records_mft_file(self) -> None:
         # Record numbers repeat between volumes, so each line needs its file.
         record = _make_mft_record(
@@ -963,8 +992,10 @@ class TestMftTimestompingRule:
 
         assert len(findings) == 1
         assert findings[0].evidence == (
-            "MFT record #43 ('copy.txt'): modification_time (in D_MFT)",
-            "MFT record #43 ('copy.txt'): modification_time (in C_MFT)",
+            "MFT record #43 ('copy.txt'): Older $STANDARD_INFORMATION "
+            "modification_time: not available (in D_MFT)",
+            "MFT record #43 ('copy.txt'): Older $STANDARD_INFORMATION "
+            "modification_time: not available (in C_MFT)",
         )
         assert findings[0].source_paths == ("C_MFT", "D_MFT")
 
@@ -1010,7 +1041,7 @@ class TestEvtxRecordNumberGapRule:
         assert findings[0].severity == Severity.INFO
         assert findings[0].score == 10
         assert "5 small gap(s)" in findings[0].description
-        assert "totaling 5 missing record(s)" in findings[0].description
+        assert "totaling 5 record number(s) not among the records read" in findings[0].description
 
     def test_significant_gap_is_reported_individually_at_medium_severity(self) -> None:
         # A gap of 15 missing records, well above the default threshold of 10.
@@ -1026,7 +1057,7 @@ class TestEvtxRecordNumberGapRule:
         assert len(findings) == 1
         assert findings[0].severity == Severity.MEDIUM
         assert findings[0].score == 55
-        assert "15 consecutive missing record(s)" in findings[0].description
+        assert "15 consecutive record number(s)" in findings[0].description
 
     def test_mixed_small_and_significant_gaps_in_one_file(self) -> None:
         # One small gap (size 1) and one significant gap (size 15).

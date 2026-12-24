@@ -15,10 +15,10 @@ Which records are read:
     that row repeats the download, so it is counted and skipped, and the
     first row's ``last_access_time`` is kept instead. A download that
     did not finish (state canceled or interrupted, or no path and no
-    bytes received) saved no file that could have been run: Chromium
-    deletes the in-progress file on cancel, and stores no path at all if
-    the download was canceled before its location was chosen. Such
-    downloads are counted, by line number, and not linked to execution.
+    bytes received) is counted, by line number, and not linked to
+    execution. Chromium deletes the in-progress file on cancel, and
+    stores no path at all if the download was canceled before its
+    location was chosen; an interrupted download may leave a partial file.
     Every other record
     type is ignored: its format is still changing (Hindsight's author
     describes the download records as settled, and cache, IndexedDB and
@@ -63,7 +63,8 @@ from corrobora.parsers.Base import ArtifactType
 
 TESTED_HINDSIGHT_VERSIONS = frozenset({"2026.11"})
 """Hindsight versions whose JSONL download records this reader was
-checked against (field names and time format, from Hindsight's source)."""
+tested with: field names and time format from Hindsight's source, and one
+run on a real Chrome profile (see the README's testing status)."""
 
 _DOWNLOAD_DATA_TYPE_SUFFIX = ":history:file_downloaded"
 _OPENED_ROW_DESC = "Last Access Time"

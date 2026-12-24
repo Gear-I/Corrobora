@@ -132,23 +132,19 @@ def _check_evtx(application: str, context: CorrelationContext) -> ArtifactPresen
                 f"EVTX record #{entry.record.record_number} ({entry.source_path})",
             )
     return ArtifactPresence(
-        "Event Log", False, "No EVTX event message references this executable."
+        "Event Log", False, "Not found in the event data text of the event logs read."
     )
 
 
-def _assess(score: int, found: int, examined: int) -> str:
+def _assess(found: int, examined: int) -> str:
     """Return a short human-readable summary of an application's corroboration.
 
-    Score thresholds match the two labeled examples in this feature's
-    original design mockup: 75% ("3 of 4") reads as supported by
-    multiple artifacts, and 25% ("1 of 4") as limited corroboration.
     Every assessment states the counts, so a score computed over fewer
-    examined types is never mistaken for one over all four. A low score
-    describes how few sources mention the application, not a detected
-    problem (see :data:`DISCLAIMER`).
+    examined types is never mistaken for one over all four. It describes
+    how many sources mention the name, not whether the program ran and
+    not a detected problem (see :data:`DISCLAIMER`).
 
     Args:
-        score: The 0-100 corroboration score.
         found: Number of artifact types that mention the application.
         examined: Number of artifact types with data loaded.
 
@@ -159,12 +155,10 @@ def _assess(score: int, found: int, examined: int) -> str:
         return (
             "Cannot be corroborated -- only one artifact type was examined."
         )
-    counts = f"{found} of {examined} examined artifact types"
-    if found >= 2 and score >= 75:
-        return f"Supported by multiple artifacts ({counts})."
-    if found >= 2:
-        return f"Partially corroborated ({counts})."
-    return f"Limited corroboration -- found in only {counts}."
+    return (
+        f"Name found in {found} of {examined} examined artifact types. "
+        "This does not show execution."
+    )
 
 
 def _candidate_applications(context: CorrelationContext) -> set[str]:
@@ -225,7 +219,7 @@ def build_app_corroboration(context: CorrelationContext) -> list[AppCorroboratio
                 application=application,
                 presence=presence,
                 score=score,
-                assessment=_assess(score, found_count, examined_count),
+                assessment=_assess(found_count, examined_count),
                 found_count=found_count,
                 examined_count=examined_count,
             )

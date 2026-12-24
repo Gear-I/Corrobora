@@ -104,6 +104,11 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+NO_FINDINGS_TEXT = (
+    "No findings from the rules that ran on the files that could be read. "
+    "Files that could not be read, and rules that failed, are reported in the log."
+)
+
 
 # --------------------------------------------------------------------------
 # Exceptions
@@ -387,7 +392,7 @@ def _main() -> None:
     parser = argparse.ArgumentParser(
         prog="correlation_engine.py",
         description="Cross-reference EVTX, Registry, Prefetch, and MFT artifacts "
-        "to surface anti-forensic indicators.",
+        "and list differences for examiner review.",
     )
     parser.add_argument("--evtx", nargs="*", default=[], metavar="FILE", help=".evtx file(s).")
     parser.add_argument(
@@ -429,7 +434,7 @@ def _main() -> None:
     findings = engine.run(context)
 
     if not findings:
-        logger.info("No findings.")
+        logger.info("%s", NO_FINDINGS_TEXT)
         return
 
     for finding in findings:

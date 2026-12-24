@@ -26,8 +26,8 @@ and the computer (`DEMO-WS01`), account (`analyst`), SID, programs, and
 times are fictional. No real system's data is included, so it is safe to
 share and inspect.
 
-The files are minimal but valid instances of the real formats that
-Corrobora's parsers read:
+The files are minimal versions of the real formats, which Corrobora's
+parsers read without errors:
 
 | File | Format |
 |---|---|

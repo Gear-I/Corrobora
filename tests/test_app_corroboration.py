@@ -103,7 +103,7 @@ def test_app_found_in_all_four_sources_scores_100() -> None:
     assert results[0].application == "malware.exe"
     assert results[0].score == 100
     assert results[0].assessment == (
-        "Supported by multiple artifacts (4 of 4 examined artifact types)."
+        "Name found in 4 of 4 examined artifact types. This does not show execution."
     )
     assert (results[0].found_count, results[0].examined_count) == (4, 4)
     assert all(p.found and p.examined for p in results[0].presence)
@@ -118,7 +118,7 @@ def test_app_found_in_prefetch_only_of_four_examined_scores_25() -> None:
     malware = results["malware.exe"]
     assert malware.score == 25
     assert malware.assessment == (
-        "Limited corroboration -- found in only 1 of 4 examined artifact types."
+        "Name found in 1 of 4 examined artifact types. This does not show execution."
     )
     assert {p.artifact_type for p in malware.presence if p.found} == {"Prefetch"}
 
@@ -130,7 +130,7 @@ def test_three_of_four_scores_75_supported() -> None:
 
     assert malware.score == 75
     assert malware.assessment == (
-        "Supported by multiple artifacts (3 of 4 examined artifact types)."
+        "Name found in 3 of 4 examined artifact types. This does not show execution."
     )
 
 
@@ -171,7 +171,7 @@ def test_unloaded_types_are_not_examined_and_not_counted() -> None:
 
     assert results[0].score == 100
     assert results[0].assessment == (
-        "Supported by multiple artifacts (2 of 2 examined artifact types)."
+        "Name found in 2 of 2 examined artifact types. This does not show execution."
     )
     presence = {p.artifact_type: p for p in results[0].presence}
     assert [p.artifact_type for p in results[0].presence] == [
@@ -198,7 +198,7 @@ def test_one_of_two_examined_is_limited() -> None:
 
     assert results[0].score == 50
     assert results[0].assessment == (
-        "Limited corroboration -- found in only 1 of 2 examined artifact types."
+        "Name found in 1 of 2 examined artifact types. This does not show execution."
     )
 
 
