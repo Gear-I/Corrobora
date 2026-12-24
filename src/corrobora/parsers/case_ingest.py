@@ -50,11 +50,16 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import stat
 import sys
 import tempfile
 import zipfile
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from .source_files import HASH_NOTES, INCOMPLETE_EXIT_CODE, RunCoverage
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +120,11 @@ class DiscoveredArtifacts:
             can gauge how much of the collection wasn't recognized,
             without needing the full (potentially large) list of
             every non-matching file.
+        unread: ``(path, reason)`` for each file or folder that could not
+            be listed, or copied out of a disk image. Any artifact in
+            them is missing from the lists above.
+        origin: Where the files are: ``"folder"``, ``"zip"`` or
+            ``"disk_image"`` (the last two are extracted copies).
     """
 
     evtx_paths: tuple[str, ...]
@@ -122,6 +132,8 @@ class DiscoveredArtifacts:
     prefetch_paths: tuple[str, ...]
     mft_paths: tuple[str, ...]
     unclassified_count: int
+    unread: tuple[tuple[str, str], ...] = ()
+    origin: str = "folder"
 
     @property
     def total_count(self) -> int:
@@ -168,6 +180,44 @@ def classify_file(path: Path) -> str | None:
     return None
 
 
+def _is_folder_link(path: str) -> bool:
+    """Whether a folder is a symbolic link or a Windows junction."""
+    tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    return os.path.islink(path) or tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterator[Path]:
+    """Yield every file below a folder, passing on what can't be listed.
+
+    ``Path.rglob`` leaves out folders it can't open without saying so.
+    Links to folders are not followed, since they can lead out of the
+    case (a copied ``C:\\Documents and Settings`` points at this
+    computer's own users), but they are passed on too.
+    """
+
+    def on_error(exc: OSError) -> None:
+        on_unread(str(exc.filename or folder), exc.strerror or str(exc))
+
+    for parent, folders, names in os.walk(folder, onerror=on_error):
+        for name in list(folders):
+            path = os.path.join(parent, name)
+            try:
+                if _is_folder_link(path):
+                    folders.remove(name)
+                    on_unread(path, "a link to another folder, which was not followed")
+            except OSError:
+                pass  # os.walk reports it when it tries to open the folder.
+        for name in names:
+            entry = Path(parent, name)
+            try:
+                if entry.is_file():
+                    yield entry
+                else:
+                    on_unread(str(entry), "not a regular file, or a link that leads nowhere")
+            except OSError as exc:
+                on_error(exc)
+
+
 def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
     """Recursively scan a folder and classify Corrobora-recognized artifacts.
 
@@ -197,15 +247,13 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
     prefetch: list[str] = []
     mft: list[str] = []
     unclassified = 0
+    unread: list[tuple[str, str]] = []
 
-    for entry in folder_path.rglob("*"):
-        try:
-            if not entry.is_file():
-                continue
-        except OSError as exc:
-            logger.warning("Skipping unreadable path '%s': %s", entry, exc)
-            continue
+    def note_unread(path: str, reason: str) -> None:
+        logger.warning("Skipping unreadable path '%s': %s", path, reason)
+        unread.append((path, reason))
 
+    for entry in _files_below(folder_path, note_unread):
         category = classify_file(entry)
         if category == "evtx":
             evtx.append(str(entry))
@@ -235,6 +283,7 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
         prefetch_paths=tuple(sorted(prefetch)),
         mft_paths=tuple(sorted(mft)),
         unclassified_count=unclassified,
+        unread=tuple(sorted(unread)),
     )
 
 
@@ -316,7 +365,7 @@ def load_case(path: str | Path) -> DiscoveredArtifacts:
         temp_dir = Path(tempfile.mkdtemp(prefix="corrobora_case_"))
         logger.info("Extracting '%s' to temporary directory '%s'", case_path, temp_dir)
         _safe_extract_zip(case_path, temp_dir)
-        return discover_artifacts(temp_dir)
+        return replace(discover_artifacts(temp_dir), origin="zip")
 
     if case_path.is_file() and case_path.suffix.lower() in _IMAGE_SUFFIXES:
         try:
@@ -351,6 +400,11 @@ def _main(argv: list[str] | None = None) -> None:
     Usage:
         python case_ingest.py <path-to-folder-or-zip> [--analyze]
             [--format {text,json}] [--relative-paths] [--output FILE]
+
+    Exits with 0 if everything was read, 1 if the case could not be
+    loaded, 2 for a wrong command line, and 3 if it finished but a file
+    could not be (fully) read or a rule failed. The output is written
+    either way.
 
     Args:
         argv: Arguments (without the program name); ``None`` uses
@@ -419,18 +473,19 @@ def _main(argv: list[str] | None = None) -> None:
         len(artifacts.mft_paths),
         artifacts.unclassified_count,
     )
-
     if not args.analyze:
+        if artifacts.unread:
+            logger.warning("%d path(s) could not be read; see above.", len(artifacts.unread))
+            raise SystemExit(INCOMPLETE_EXIT_CODE)
         return
 
     # Imported here rather than at module level so `case_ingest.py` can be
     # used purely for discovery (e.g. by the GUI) without requiring the
     # correlation engine's own dependency chain unless --analyze is used.
     from .correlation_engine import (  # pylint: disable=import-outside-toplevel
-        NO_FINDINGS_TEXT,
         CorrelationEngine,
-        Severity,
         build_context,
+        log_results,
     )
 
     context = build_context(
@@ -439,29 +494,24 @@ def _main(argv: list[str] | None = None) -> None:
         prefetch_paths=list(artifacts.prefetch_paths),
         mft_paths=list(artifacts.mft_paths),
     )
-    findings = CorrelationEngine().run(context)
-
-    if not findings:
-        logger.info("%s", NO_FINDINGS_TEXT)
-        return
-
-    for finding in findings:
-        logger.info(
-            "[%s] %s: %s", finding.severity.value.upper(), finding.rule_name, finding.description
-        )
-
-    counts: dict[Severity, int] = {}
-    for finding in findings:
-        counts[finding.severity] = counts.get(finding.severity, 0) + 1
-    summary = ", ".join(f"{sev.value}={count}" for sev, count in counts.items())
-    logger.info("Summary: %d total finding(s) (%s).", len(findings), summary)
+    engine = CorrelationEngine()
+    findings = engine.run(context)
+    coverage = RunCoverage(
+        source_files=context.source_files,
+        unread=artifacts.unread,
+        rule_errors=tuple(engine.rule_errors),
+        hash_note=HASH_NOTES[artifacts.origin],
+    )
+    log_results(findings, coverage)
+    if not coverage.complete:
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 def _write_json(target: str, *, relative_paths: bool, output: str | None) -> None:
     """Run the rules on a case and write the JSON document."""
     # pylint: disable=import-outside-toplevel
     from ..correlation.json_report import dump_json_document
-    from ..rules.json_report import analyze_case_document
+    from ..rules.json_report import analyze_case_document, is_complete
 
     try:
         document = analyze_case_document(target, relative_paths=relative_paths)
@@ -474,6 +524,9 @@ def _write_json(target: str, *, relative_paths: bool, output: str | None) -> Non
             handle.write(text)
     else:
         sys.stdout.write(text)
+    if not is_complete(document):
+        logger.warning("Not everything could be read, or a rule failed; see the output.")
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 if __name__ == "__main__":

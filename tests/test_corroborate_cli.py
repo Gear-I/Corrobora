@@ -193,6 +193,8 @@ def fake_parsers(monkeypatch):
     monkeypatch.setattr(cli, "PrefetchParser", FakePrefetchParser)
     monkeypatch.setattr(cli, "EvtxParser", FakeEvtxParser)
     monkeypatch.setattr(cli, "RegistryHiveParser", FakeRegistryParser)
+    # The fake parsers read no files, so there are none to hash.
+    monkeypatch.setattr(cli, "try_hash_file", lambda path: ("0" * 64, None))
 
 
 def _artifacts(prefetch=(), evtx=(), registry=(), mft=()) -> DiscoveredArtifacts:
@@ -341,7 +343,7 @@ class TestCollectionSummary:
     def test_parsed_files_truncated_by_default(self):
         text = cli.render_collection_summary("case", timedelta(seconds=30), self._collection(), 0)
         assert text.count("parsed: APP") == 5
-        assert "... and 3 more (use --list-files to show all)" in text
+        assert "... and 3 more (use --list-files to show all, with their SHA-256)" in text
 
     def test_failed_files_always_listed(self):
         text = cli.render_collection_summary("case", timedelta(seconds=30), self._collection(), 0)
@@ -545,7 +547,7 @@ class TestJsonOutput:
                 *extra,
             ]
         )
-        assert code == 0
+        assert code == 3  # The case has a corrupt Prefetch file.
         data = out_file.read_bytes()
         assert b"\r\n" not in data
         assert data.endswith(b"\n")
@@ -751,7 +753,7 @@ class TestHindsight:
             [str(case), "--window", "300", "--hindsight", str(other)]
         )
         out = capsys.readouterr().out
-        assert code == 0
+        assert code == 3
         assert "0 file(s) read, 1 failed" in out
         assert "not Hindsight JSONL" in out
 

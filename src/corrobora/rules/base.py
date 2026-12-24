@@ -21,6 +21,7 @@ from corrobora.parsers.evtx import EventRecord
 from corrobora.parsers.mft import MftRecord
 from corrobora.parsers.prefetch import PrefetchRecord
 from corrobora.parsers.registry import RegistryValue
+from corrobora.parsers.source_files import SourceFile
 
 # --------------------------------------------------------------------------
 # Data models
@@ -155,12 +156,15 @@ class CorrelationContext:
             with its source file.
         mft_entries: All parsed MFT records, each tagged with its
             source file.
+        source_files: Every file the entries were read from, or that
+            could not be read, with its hash.
     """
 
     evtx_entries: tuple[EvtxEntry, ...]
     registry_value_entries: tuple[RegistryValueEntry, ...]
     prefetch_entries: tuple[PrefetchEntry, ...]
     mft_entries: tuple[MftEntry, ...] = ()
+    source_files: tuple[SourceFile, ...] = ()
 
 
 # --------------------------------------------------------------------------

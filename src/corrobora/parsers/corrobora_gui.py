@@ -84,6 +84,12 @@ from .correlation_engine import (  # pylint: disable=wrong-import-position
     Severity,
     build_context,
 )
+from .source_files import (  # pylint: disable=wrong-import-position
+    HASH_NOTES,
+    RunCoverage,
+    is_inside,
+    not_fully_read,
+)
 from ..correlation.context import (  # pylint: disable=wrong-import-position
     evidence_from_context,
 )
@@ -939,7 +945,7 @@ _LOGO_ICON_PNG_B64 = (
 
 
 @dataclass(frozen=True, slots=True)
-class AnalysisOutcome:
+class AnalysisOutcome:  # pylint: disable=too-many-instance-attributes
     """The result of a background analysis run.
 
     Attributes:
@@ -958,6 +964,7 @@ class AnalysisOutcome:
             computed from, for the per-program evidence listing.
         execution_window: The correlation window used, or ``None`` if
             program-execution corroboration was not run.
+        rule_errors: ``(rule, error)`` for each rule that failed.
     """
 
     findings: tuple[CorrelationFinding, ...]
@@ -967,6 +974,7 @@ class AnalysisOutcome:
     execution_findings: tuple[ProgramExecutionFinding, ...] = ()
     execution_evidence: tuple[EvidenceRecord, ...] = ()
     execution_window: timedelta | None = None
+    rule_errors: tuple[tuple[str, str], ...] = ()
 
 
 def _parse_window(text: str) -> timedelta | None | bool:
@@ -1058,6 +1066,7 @@ def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-argu
         execution_findings=execution_findings,
         execution_evidence=execution_evidence,
         execution_window=execution_window,
+        rule_errors=tuple(engine.rule_errors),
     )
 
 
@@ -1068,16 +1077,43 @@ RULE_WEIGHT_NOTE = (
 )
 
 
-UNREAD_FILES_NOTE = (
-    "Files and records that could not be read, and rules that failed, are not listed "
-    "in this report; the log reports them."
+NO_COVERAGE_NOTE = (
+    "This report was made without a list of the files examined, so it does not say "
+    "whether any file could not be read or any rule failed."
 )
+
+
+def _coverage_html(coverage: RunCoverage | None) -> str:
+    """Render what could not be examined, then every source file's hash."""
+    if coverage is None:
+        return f'<p class="subtitle">{html.escape(NO_COVERAGE_NOTE)}</p>'
+    problems = [
+        f"{file.status.value.capitalize()}: {file.path}: {file.reason}"
+        for file in not_fully_read(coverage.source_files)
+    ]
+    problems += [f"Not read: {path}: {reason}" for path, reason in coverage.unread]
+    problems += [f"Rule failed: {rule}: {error}" for rule, error in coverage.rule_errors]
+    problems += [f"Not examined, by choice: {text}" for text in coverage.skipped]
+    items = "".join(f"<li>{html.escape(problem)}</li>" for problem in problems)
+    rows = "".join(
+        f"<tr><td>{html.escape(file.path)}</td><td>{file.status.value}</td>"
+        f"<td>{file.sha256 or 'not available'}</td></tr>"
+        for file in coverage.source_files
+    )
+    listed = f"<ul>{items}</ul>" if items else "<p>Nothing to report.</p>"
+    return (
+        f"<h2>Not examined, or only in part</h2>{listed}"
+        "<h2>Source files</h2><table><thead><tr><th>File</th><th>Read</th><th>SHA-256</th>"
+        f"</tr></thead><tbody>{rows}</tbody></table>"
+        f'<p class="subtitle">{html.escape(coverage.hash_note)}</p>'
+    )
 
 
 def findings_to_html(
     findings: list[CorrelationFinding],
     title: str = "Corrobora Findings",
     case_data: dict[str, str] | None = None,
+    coverage: RunCoverage | None = None,
 ) -> str:
     """Render correlation findings as a self-contained HTML report.
 
@@ -1092,6 +1128,8 @@ def findings_to_html(
             a header block above the findings table. Blank values are
             omitted; no block is rendered if ``case_data`` is ``None``
             or every value is blank.
+        coverage: What the run could and could not examine. Without it,
+            the report says that this is not known.
 
     Returns:
         A complete, self-contained HTML document as a string.
@@ -1161,7 +1199,7 @@ Generated {html.escape(generated_at)} &middot; {len(findings)} finding(s)
 </tbody>
 </table>
 <p class="subtitle">{html.escape(RULE_WEIGHT_NOTE)}</p>
-<p class="subtitle">{html.escape(UNREAD_FILES_NOTE)}</p>
+{_coverage_html(coverage)}
 </body>
 </html>
 """
@@ -1672,6 +1710,11 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
 
         self._discovered: DiscoveredArtifacts | None = None
         self._last_findings: list[CorrelationFinding] = []
+        # What the last run examined; None until a run has completed.
+        self._last_coverage: RunCoverage | None = None
+        # The case, and the categories left out, of the current run.
+        self._run_artifacts: DiscoveredArtifacts | None = None
+        self._run_skipped: tuple[str, ...] = ()
         self._last_app_corroboration: list[AppCorroboration] = []
         self._last_execution_findings: list[ProgramExecutionFinding] = []
         self._last_execution_evidence: tuple[EvidenceRecord, ...] = ()
@@ -2298,7 +2341,10 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._path_display = CasePathDisplay(path, artifacts)
         self._refresh_path_display()
         self._update_category_labels()
-        self._status_label.setText(f"Loaded case: {artifacts.total_count} artifact(s) found.")
+        status = f"Loaded case: {artifacts.total_count} artifact(s) found."
+        if artifacts.unread:
+            status += f" {len(artifacts.unread)} path(s) could not be read; see the log."
+        self._status_label.setText(status)
         logger.info(
             "Case loaded: %d EVTX, %d registry, %d Prefetch, %d MFT "
             "(%d file(s) unclassified).",
@@ -2354,6 +2400,15 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                 filtered.append([])
         return filtered[0], filtered[1], filtered[2], filtered[3]
 
+    def _skipped_categories(self) -> tuple[str, ...]:
+        """Describe the files found but left out by an unchecked category."""
+        counts = [
+            (len(getattr(self._discovered, field)), label)
+            for field, label in _ARTIFACT_CATEGORIES
+            if self._artifact_items[field].checkState() != Qt.Checked
+        ]
+        return tuple(f"{count} {label} file(s)" for count, label in counts if count)
+
     def _selected_rules(self) -> list[CorrelationRule]:
         """Return one instance of every individually checked rule.
 
@@ -2402,6 +2457,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             return
 
         self._analysis_running = True
+        self._run_artifacts = self._discovered
+        self._run_skipped = self._skipped_categories()
+        self._last_coverage = None
         self._run_button.setEnabled(False)
         self._export_button.setEnabled(False)
         self._status_label.setText("Running analysis...")
@@ -2436,9 +2494,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._run_button.setEnabled(True)
         self._analysis_running = False
 
-        if outcome.error is not None:
+        if outcome.error is not None or outcome.context is None:
             self._status_label.setText("Analysis failed.")
-            QMessageBox.critical(self, "Analysis failed", outcome.error)
+            QMessageBox.critical(self, "Analysis failed", outcome.error or "")
             return
 
         all_findings = list(outcome.findings)
@@ -2446,6 +2504,14 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             key=lambda f: (list(Severity).index(f.severity), f.score), reverse=True
         )
         self._last_findings = all_findings
+        artifacts = self._run_artifacts
+        self._last_coverage = RunCoverage(
+            source_files=outcome.context.source_files,
+            unread=artifacts.unread if artifacts else (),
+            rule_errors=outcome.rule_errors,
+            hash_note=HASH_NOTES[artifacts.origin if artifacts else "files"],
+            skipped=self._run_skipped,
+        )
 
         # Worst-corroborated applications (most forensically interesting)
         # surface first, mirroring the severity-descending sort above.
@@ -2462,27 +2528,33 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._populate_results(all_findings)
         self._populate_app_corroboration(self._last_app_corroboration)
         self._populate_execution(outcome.execution_window)
-        self._export_button.setEnabled(bool(all_findings))
+        self._export_button.setEnabled(True)
         status = f"Done. {len(all_findings)} finding(s)"
         if outcome.execution_window is not None:
             status += f", {len(self._last_execution_findings)} program(s) assessed"
-        self._status_label.setText(status + ".")
+        status += "."
+        if not self._last_coverage.complete:
+            status += " Not everything could be read, or a rule failed; see the report or log."
+        self._status_label.setText(status)
         self._auto_export(all_findings)
 
     def _auto_export(self, findings: list[CorrelationFinding]) -> None:
-        """Auto-save a report to the configured output directory, if any and non-empty.
+        """Auto-save a report to the configured output directory, if any.
+
+        Saved even without findings, since the report also lists what
+        could not be read.
 
         Args:
             findings: The findings from the just-completed run.
         """
-        if not findings:
-            return
         output_dir = self._effective_output_dir()
         if output_dir is None:
             logger.info(
                 "No output directory set; skipping auto-export. "
                 "Use 'Export a Copy...' to save a report manually."
             )
+            return
+        if self._refuse_evidence_target(output_dir):
             return
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -2493,7 +2565,10 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         try:
             target.write_text(
                 findings_to_html(
-                    findings, title="Corrobora Findings Report", case_data=self._case_data
+                    findings,
+                    title="Corrobora Findings Report",
+                    case_data=self._case_data,
+                    coverage=self._last_coverage,
                 ),
                 encoding="utf-8",
             )
@@ -2705,16 +2780,19 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
 
     def _export_html(self) -> None:
         """Save a copy of the current findings to an HTML report file."""
-        if not self._last_findings:
+        if self._last_coverage is None:
             return
         target, _selected_filter = QFileDialog.getSaveFileName(
             self, "Save findings report", "corrobora_report.html", "HTML files (*.html)"
         )
-        if not target:
+        if not target or self._refuse_evidence_target(target):
             return
         try:
             document = findings_to_html(
-                self._last_findings, title="Corrobora Findings Report", case_data=self._case_data
+                self._last_findings,
+                title="Corrobora Findings Report",
+                case_data=self._case_data,
+                coverage=self._last_coverage,
             )
             Path(target).write_text(document, encoding="utf-8")
         except OSError as exc:
@@ -2723,6 +2801,19 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._last_report_path = Path(target)
         self._open_report_button.setEnabled(True)
         QMessageBox.information(self, "Export complete", f"Report saved to:\n{target}")
+
+    def _refuse_evidence_target(self, target: str | Path) -> bool:
+        """Refuse, with a message, to write into the loaded evidence source."""
+        if self._case_path is None or not is_inside(self._case_path, target):
+            return False
+        logger.error("Not saved: %s is inside the evidence source.", target)
+        QMessageBox.critical(
+            self,
+            "Not saved",
+            "That location is inside the evidence source, which Corrobora does not "
+            f"write to. Choose another folder.\n\n{target}",
+        )
+        return True
 
     def _open_report(self) -> None:
         """Open the most recently saved report in the default browser.
@@ -2776,13 +2867,15 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             }
 
     def _generate_sample_mft(self) -> None:
-        """Generate a synthetic sample $MFT file and offer to re-scan the evidence source."""
-        initial_dir = self._case_path or ""
-        initial_path = str(Path(initial_dir) / "sample_MFT") if initial_dir else "sample_MFT"
+        """Save a synthetic sample $MFT file, outside the evidence source."""
+        folder = self._effective_output_dir() or Path.home()
+        if self._case_path is not None and is_inside(self._case_path, folder):
+            folder = Path.home()
+        initial_path = str(folder / "sample_MFT")
         target, _selected_filter = QFileDialog.getSaveFileName(
             self, "Save sample $MFT file as", initial_path
         )
-        if not target:
+        if not target or self._refuse_evidence_target(target):
             return
         try:
             Path(target).write_bytes(generate_sample_mft_bytes())
@@ -2792,19 +2885,10 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
 
         message = (
             "A synthetic $MFT file was created with one ordinary file, one "
-            "directory, and one deliberately timestomped file."
+            "directory, and one deliberately timestomped file.\n\nTo try it, load the "
+            "folder it is in as the evidence source."
         )
-        if self._case_path:
-            reply = QMessageBox.question(
-                self,
-                "Sample data generated",
-                message + "\n\nRe-scan the evidence source to include it now?",
-                QMessageBox.Yes | QMessageBox.No,
-            )
-            if reply == QMessageBox.Yes:
-                self._scan_evidence(self._case_path)
-        else:
-            QMessageBox.information(self, "Sample data generated", message)
+        QMessageBox.information(self, "Sample data generated", message)
 
 
 def _configure_logging() -> None:

@@ -49,6 +49,11 @@ class CasePathDisplay:
         """Return ``path`` relative to the case root, with ``/`` separators."""
         return Path(os.path.relpath(path, self.root)).as_posix()
 
+    def unread(self, path: str) -> str:
+        """Display an entry of :attr:`DiscoveredArtifacts.unread`, which can
+        be a path inside a disk image instead of a file on this computer."""
+        return self(path) if Path(path).is_relative_to(self.root) else path
+
     def scrub(self, text: str) -> str:
         """Remove the case root from free text such as reports and log lines.
 

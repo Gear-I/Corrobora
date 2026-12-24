@@ -16,6 +16,7 @@ from corrobora.correlation.paths import CasePathDisplay
 from corrobora.parsers import case_ingest
 from corrobora.parsers.case_ingest import DiscoveredArtifacts
 from corrobora.parsers.correlation_engine import CorrelationEngine
+from corrobora.parsers.source_files import HASH_NOTES, ReadStatus, SourceFile
 from corrobora.rules.base import (
     CorrelationContext,
     CorrelationFinding,
@@ -105,6 +106,7 @@ def test_document_shape_without_relative_paths():
         rules=[rule, _BrokenRule()],
         findings=[finding],
         rule_errors=[("always_fails", "boom")],
+        source_files=[SourceFile(pf, "prefetch", ReadStatus.FAILED, None, "bad")],
     )
 
     assert document == {
@@ -113,6 +115,11 @@ def test_document_shape_without_relative_paths():
         "case": "C:/case",
         "artifacts": {"evtx": [], "registry": [], "prefetch": [pf], "mft": []},
         "unclassified_files": 3,
+        "source_files": [
+            {"path": pf, "kind": "prefetch", "status": "failed", "sha256": None, "reason": "bad"}
+        ],
+        "unread_paths": [],
+        "hash_note": HASH_NOTES["folder"],
         "rules": [
             {"rule": "finds_something", "category": "integrity"},
             {"rule": "always_fails", "category": "integrity"},

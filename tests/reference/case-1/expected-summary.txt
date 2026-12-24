@@ -7,20 +7,33 @@ Correlation window: 30 seconds (configured; not a validated forensic threshold)
 Sources
   Prefetch: examined -- 9 file(s) parsed, 0 failed
       parsed: CERTUTIL.EXE-2B3C4D5E.pf
+          SHA-256: 62ba88b9df7e0f78d0db2c83a1566667650b99890f03e1136ef5fa9cb6c44c07
       parsed: CMD.EXE-3C4D5E6F.pf
+          SHA-256: 3cb0746ff76da9c1a4157e9f18f22d199d45e5a1f2243853f0c288daae4a3d55
       parsed: MSPAINT.EXE-708192A3.pf
+          SHA-256: a7428333470eb944d9cbd7a6dedeb7ed5cdac3db4975c48873a18d786b436406
       parsed: NET.EXE-8192A3B4.pf
+          SHA-256: 38295a691eb6f6a067491d72610656a2d11f35183d6185c993082f559b8515e6
       parsed: NOTEPAD.EXE-5E6F7081.pf
+          SHA-256: 38b2ba35f4d98e0ca87e5a088864b74a79df48593488ce7b26f632443042ad2f
       parsed: PING.EXE-6F708192.pf
+          SHA-256: 6231d88c2d4fc5a25a543fb18a6f56e67481e0b921137e9fac22c41296086be1
       parsed: POWERSHELL.EXE-1A2B3C4D.pf
+          SHA-256: ee54ef45cdb3c68cf93783bf170425c0e13b204b0f8aebb65565acf24b4cd060
       parsed: TASKLIST.EXE-92A3B4C5.pf
+          SHA-256: 29356da432e3ce592c701b9b258827fe45837ef18ef863eeea3bf1c5fdad09c9
       parsed: WHOAMI.EXE-4D5E6F70.pf
+          SHA-256: e4729a06f52f6557bc14452047dfd57523170e54eeeeb8a3a1064135ac446fd8
   EVTX: examined -- 1 file(s) parsed, 0 failed
       parsed: Security.evtx
+          SHA-256: 64d06051514cc5aad7f013dafa0f06fdeb0d34647e61de2ad9acbe5bc4cfc060
   Registry: examined -- 1 file(s) parsed, 0 failed
       parsed: SYSTEM
+          SHA-256: e20a9dd38c6e7857c0bb27261e15c6f9147f8bd6fc5505506fc0ca3cc9e07324
   UserAssist: examined -- 1 file(s) parsed, 0 failed
       parsed: Users/analyst/NTUSER.DAT
+          SHA-256: 242dc2d044c816223fb82b8e3356f2e5c3df6973db45fb9f193a19f2bfe80ac0
+  SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash.
 
 Subject         Result                  Sources agreeing
 certutil.exe    PARTIALLY CORROBORATED  Prefetch, EVTX, Registry

@@ -24,6 +24,94 @@
     "mft": []
   },
   "unclassified_files": 2,
+  "source_files": [
+    {
+      "path": "Security.evtx",
+      "kind": "evtx",
+      "status": "read",
+      "sha256": "64d06051514cc5aad7f013dafa0f06fdeb0d34647e61de2ad9acbe5bc4cfc060",
+      "reason": null
+    },
+    {
+      "path": "SYSTEM",
+      "kind": "registry",
+      "status": "read",
+      "sha256": "e20a9dd38c6e7857c0bb27261e15c6f9147f8bd6fc5505506fc0ca3cc9e07324",
+      "reason": null
+    },
+    {
+      "path": "Users/analyst/NTUSER.DAT",
+      "kind": "registry",
+      "status": "read",
+      "sha256": "242dc2d044c816223fb82b8e3356f2e5c3df6973db45fb9f193a19f2bfe80ac0",
+      "reason": null
+    },
+    {
+      "path": "CERTUTIL.EXE-2B3C4D5E.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "62ba88b9df7e0f78d0db2c83a1566667650b99890f03e1136ef5fa9cb6c44c07",
+      "reason": null
+    },
+    {
+      "path": "CMD.EXE-3C4D5E6F.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "3cb0746ff76da9c1a4157e9f18f22d199d45e5a1f2243853f0c288daae4a3d55",
+      "reason": null
+    },
+    {
+      "path": "MSPAINT.EXE-708192A3.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "a7428333470eb944d9cbd7a6dedeb7ed5cdac3db4975c48873a18d786b436406",
+      "reason": null
+    },
+    {
+      "path": "NET.EXE-8192A3B4.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "38295a691eb6f6a067491d72610656a2d11f35183d6185c993082f559b8515e6",
+      "reason": null
+    },
+    {
+      "path": "NOTEPAD.EXE-5E6F7081.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "38b2ba35f4d98e0ca87e5a088864b74a79df48593488ce7b26f632443042ad2f",
+      "reason": null
+    },
+    {
+      "path": "PING.EXE-6F708192.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "6231d88c2d4fc5a25a543fb18a6f56e67481e0b921137e9fac22c41296086be1",
+      "reason": null
+    },
+    {
+      "path": "POWERSHELL.EXE-1A2B3C4D.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "ee54ef45cdb3c68cf93783bf170425c0e13b204b0f8aebb65565acf24b4cd060",
+      "reason": null
+    },
+    {
+      "path": "TASKLIST.EXE-92A3B4C5.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "29356da432e3ce592c701b9b258827fe45837ef18ef863eeea3bf1c5fdad09c9",
+      "reason": null
+    },
+    {
+      "path": "WHOAMI.EXE-4D5E6F70.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "e4729a06f52f6557bc14452047dfd57523170e54eeeeb8a3a1064135ac446fd8",
+      "reason": null
+    }
+  ],
+  "unread_paths": [],
+  "hash_note": "SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash.",
   "rules": [
     {
       "rule": "prefetch_execution_without_evtx",

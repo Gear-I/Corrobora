@@ -107,6 +107,12 @@ from corrobora.parsers.registry import (
     RegistryKeyNotFoundError,
     RegistryValue,
 )
+from corrobora.parsers.source_files import (
+    HASH_NOTES,
+    INCOMPLETE_EXIT_CODE,
+    try_hash_file,
+    unread_parts_reason,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -135,12 +141,15 @@ class SourceCollection:
             parts that could not be read (e.g. event log records, or
             registry keys or values), so evidence in those parts may be
             missing. These files are also in ``parsed``.
+        sha256: The SHA-256 of each file in ``parsed`` or ``failed``
+            that could be hashed, by path.
     """
 
     parsed: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     incomplete: list[tuple[str, str]] = field(default_factory=list)
+    sha256: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -153,6 +162,9 @@ class CollectionResult:
         hindsight: Each Hindsight JSONL file that was read.
         hindsight_failed: ``(file, reason)`` for each Hindsight file that
             could not be read.
+        unread: ``(path, reason)`` for each file or folder that could not
+            be listed, or copied out of a disk image.
+        hash_note: What the source files' hashes are of.
     """
 
     records: list[EvidenceRecord] = field(default_factory=list)
@@ -166,6 +178,18 @@ class CollectionResult:
     )
     hindsight: list[HindsightFile] = field(default_factory=list)
     hindsight_failed: list[tuple[str, str]] = field(default_factory=list)
+    unread: list[tuple[str, str]] = field(default_factory=list)
+    hash_note: str = HASH_NOTES["folder"]
+
+    @property
+    def complete(self) -> bool:
+        """Whether everything selected for reading was fully read."""
+        return not (
+            self.unread
+            or self.hindsight_failed
+            or any(file.problems for file in self.hindsight)
+            or any(info.failed or info.incomplete for info in self.sources.values())
+        )
 
     @property
     def hindsight_requested(self) -> bool:
@@ -200,7 +224,9 @@ def collect_evidence(
         The extracted evidence and a per-source account of which files
         were parsed, failed, or skipped.
     """
-    result = CollectionResult()
+    result = CollectionResult(
+        unread=list(artifacts.unread), hash_note=HASH_NOTES[artifacts.origin]
+    )
 
     _collect(
         artifacts.prefetch_paths,
@@ -270,6 +296,9 @@ def _collect(
     extract: Callable[[str], list[EvidenceRecord]],
 ) -> None:
     for path in paths:
+        sha256, hash_error = try_hash_file(path)
+        if sha256 is not None:
+            info.sha256[path] = sha256
         try:
             extracted = extract(path)
         except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
@@ -280,6 +309,9 @@ def _collect(
             info.failed.append((path, str(exc)))
             continue
         info.parsed.append(path)
+        if hash_error is not None:
+            logger.warning("'%s' %s", path, hash_error)
+            info.incomplete.append((path, hash_error))
         records.extend(extracted)
 
 
@@ -393,11 +425,7 @@ def _note_incomplete(
     """
     if not failures:
         return
-    where, why = failures[0]
-    reason = (
-        f"{len(failures)} {what} could not be read, so evidence in them "
-        f"may be missing; first: {where}: {why}"
-    )
+    reason = unread_parts_reason(what, failures)
     logger.warning("Incomplete read of '%s': %s", path, reason)
     incomplete.append((path, reason))
 
@@ -465,18 +493,24 @@ def render_collection_summary(
         shown = info.parsed if list_all_files else info.parsed[:_MAX_LISTED_FILES]
         for path in shown:
             lines.append(f"      parsed: {path}")
+            lines.append(f"          SHA-256: {info.sha256.get(path, 'not available')}")
         if len(info.parsed) > len(shown):
             lines.append(
-                f"      ... and {len(info.parsed) - len(shown)} more (use --list-files to show all)"
+                f"      ... and {len(info.parsed) - len(shown)} more "
+                "(use --list-files to show all, with their SHA-256)"
             )
         for path, reason in info.failed:
             lines.append(f"      failed: {path} ({reason})")
+            lines.append(f"          SHA-256: {info.sha256.get(path, 'not available')}")
         for path, reason in info.incomplete:
             lines.append(f"      incomplete: {path} ({reason})")
         if info.skipped:
             lines.append(f"      {len(info.skipped)} {notes[source]}")
     if mft_count:
         lines.append(f"  MFT: {mft_count} file(s) found; not used by this analysis")
+    for path, reason in collection.unread:
+        lines.append(f"  Not read: {path} ({reason})")
+    lines.append(f"  {collection.hash_note}")
     if collection.hindsight_requested:
         lines.extend(_hindsight_summary_lines(collection))
     return "\n".join(lines) + "\n"
@@ -666,7 +700,11 @@ def _sorted_for_display(
 def _relativize(collection: CollectionResult, display: CasePathDisplay) -> CollectionResult:
     """Rewrite every path in a collection result as a display path."""
     result = CollectionResult(
-        records=[replace(r, source_path=display(r.source_path)) for r in collection.records]
+        records=[replace(r, source_path=display(r.source_path)) for r in collection.records],
+        unread=[
+            (display.unread(path), display.scrub(reason)) for path, reason in collection.unread
+        ],
+        hash_note=collection.hash_note,
     )
     # A Hindsight file is the examiner's own output, outside the case:
     # show only its name, so no folder (or user name) appears. Files that
@@ -694,6 +732,7 @@ def _relativize(collection: CollectionResult, display: CasePathDisplay) -> Colle
             incomplete=[
                 (display(path), display.scrub(reason)) for path, reason in info.incomplete
             ],
+            sha256={display(path): sha256 for path, sha256 in info.sha256.items()},
         )
     return result
 
@@ -816,7 +855,8 @@ def _main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         The process exit code: 0 on success, 1 if the case cannot be
-        loaded or a ``--hindsight`` file does not exist.
+        loaded or a ``--hindsight`` file does not exist, and 3 if the
+        output was written but something could not be (fully) read.
     """
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -851,6 +891,9 @@ def _main(argv: Sequence[str] | None = None) -> int:
             handle.write(text)
     else:
         sys.stdout.write(text)
+    if not case.collection.complete:
+        logger.warning("Not everything could be read; the output lists what could not.")
+        return INCOMPLETE_EXIT_CODE
     return 0
 
 
