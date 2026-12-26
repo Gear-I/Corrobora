@@ -80,6 +80,7 @@ Issues = "https://github.com/Gear-I/Corrobora/issues"
 [project.scripts]
 corrobora-evtx = "corrobora.parsers.evtx:_main"
 corrobora-registry = "corrobora.parsers.registry:_main"
+corrobora-shellbags = "corrobora.parsers.shellbags:_main"
 corrobora-prefetch = "corrobora.parsers.prefetch:_main"
 corrobora-mft = "corrobora.parsers.mft:_main"
 corrobora-correlate = "corrobora.parsers.correlation_engine:_main"

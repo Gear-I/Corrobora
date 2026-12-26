@@ -39,7 +39,12 @@ interpretation to the examiner.
   them; backdating only those fields can look the same. If a ZIP file in the
   case holds a file with the same name and time, and the `SYSTEM` hive gives
   the time zone, a high finding becomes informational and names the ZIP, as
-  extracting it with Windows Explorer can cause this.
+  extracting it with Windows Explorer can cause this. If ShellBags show that
+  Explorer opened a ZIP of that name as a folder, the finding says so.
+- **ShellBags parser** -- lists the folders in a user's ShellBags with their
+  full path, times and `$MFT` record number, including ZIP files opened as a
+  folder and the folders in them. Items of other types are listed as not
+  recognized.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
@@ -163,6 +168,7 @@ every platform.
 |---|---|
 | `Corrobora-evtx` | Parse `.evtx` file(s) or a folder of them |
 | `Corrobora-registry` | Parse a registry hive file |
+| `Corrobora-shellbags` | List the folders in a user's ShellBags, from `UsrClass.dat` or `NTUSER.DAT` |
 | `Corrobora-prefetch` | Parse `.pf` file(s) or a folder of them |
 | `Corrobora-mft` | Parse a raw `$MFT` file and list `$SI` times older than `$FN` creation |
 | `Corrobora-correlate` | Run the full cross-artifact correlation engine |
@@ -569,6 +575,13 @@ Known limitations of the evidence itself:
   extraction under another time zone setting is not matched. Only files named
   `.zip` are checked and, in a disk image, only those on NTFS volumes that
   are not deleted.
+- **ShellBags show that Explorer kept settings for a folder**, not when it
+  was opened or what was done there. A ZIP in them was shown as a folder,
+  which does not mean that files were extracted, and a ZIP that is not in
+  them can still have been extracted. The parser was checked against items
+  that one Windows 11 Insider build (10.0.26300) made for synthetic files,
+  not against a hive written by Windows. Network locations, phones and
+  Control Panel pages are not decoded.
 
 Scope:
 

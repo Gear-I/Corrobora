@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, timedelta
+from pathlib import Path
 
 from ...extractors.time_zone import offset_label, utc_offsets
 from ...parsers.mft import MftRecord
+from ...parsers.registry import RegistryValue
+from ...parsers.shellbags import ShellBag, read_shellbags
 from ...parsers.zip_times import fits_some_time_zone, is_whole_second_creation
 from ..base import (
     CorrelationContext,
@@ -130,13 +133,29 @@ class _ZipMatcher:
         return f"{held}. {reason}", tuple(dict.fromkeys(entry.source_path for entry in near))
 
 
+def _zips_shown_as_folders(context: CorrelationContext) -> list[tuple[str, ShellBag]]:
+    """The ZIP files in the ShellBags of each hive, with the hive's path."""
+    by_hive: dict[str, list[RegistryValue]] = {}
+    for entry in context.registry_value_entries:
+        by_hive.setdefault(entry.source_path, []).append(entry.value)
+    return [
+        (hive, bag)
+        for hive, values in by_hive.items()
+        for bag in read_shellbags(values)
+        if bag.is_zip_file
+    ]
+
+
 def _zip_finding(
-    rule_name: str, matched: Sequence[tuple[MftEntry, list[_ZipMatch]]]
+    rule_name: str,
+    matched: Sequence[tuple[MftEntry, list[_ZipMatch]]],
+    shown: Sequence[tuple[str, ShellBag]],
 ) -> CorrelationFinding:
     """Report the records of one ``$MFT`` whose times one ZIP could explain.
 
     Every record is listed, as each would be a finding of its own without
-    the ZIP. Other ZIPs that match a record too are named with it.
+    the ZIP. Other ZIPs that match a record too are named with it, and so
+    are ShellBags of a ZIP with the same name.
     """
     evidence = []
     source_paths = []
@@ -156,6 +175,22 @@ def _zip_finding(
         source_paths.append(entry.source_path)
         for match in matches:
             source_paths += [match.zip_entry.source_path, match.hive]
+    names = {
+        Path(match.zip_entry.source_path).name.lower()
+        for _entry, matches in matched
+        for match in matches
+    }
+    for hive, bag in shown:
+        if bag.item.name.lower() not in names:
+            continue
+        record_number = bag.item.mft_record
+        evidence.append(
+            f"ShellBags in {hive}: Explorer showed a ZIP file of this name as a folder, "
+            f"'{bag.path}'"
+            + (f" (MFT record #{record_number})" if record_number is not None else "")
+            + ". This does not show that files were extracted from it."
+        )
+        source_paths.append(hive)
     zip_path = matched[0][1][0].zip_entry.source_path
     return CorrelationFinding(
         rule_name=rule_name,
@@ -264,7 +299,11 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
                 by_zip.setdefault(key, []).append((entry, matches))
                 continue
             findings.append(_creation_time_finding(self.rule_name, entry, zips))
-        findings += [_zip_finding(self.rule_name, matched) for matched in by_zip.values()]
+        if by_zip:
+            shown = _zips_shown_as_folders(context)
+            findings += [
+                _zip_finding(self.rule_name, matched, shown) for matched in by_zip.values()
+            ]
         if older_times_only:
             findings.append(self._older_times_finding(older_times_only))
         return findings
