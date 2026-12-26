@@ -88,7 +88,7 @@ def test_the_log_starts_with_versions_and_options(case, log_of):
     assert f"Python: {sys.version.split()[0]}" in log
     assert "libscca-python" in log
     assert f"target = {str(case)!r}" in log
-    assert "Finished" in log
+    assert "Ended with exit code 0" in log
 
 
 def test_debug_says_why_a_file_was_skipped(case, log_of):
@@ -119,7 +119,7 @@ def test_the_exit_code_is_logged(case, log_of):
     code, log = log_of(cli._main, case, "--window", "30")
 
     assert code == 3
-    assert "Exit code: 3" in log
+    assert "Ended with exit code 3" in log
 
 
 def test_an_unexpected_error_is_logged_and_still_raised(tmp_path, case, monkeypatch):
@@ -202,7 +202,81 @@ def test_the_log_and_the_output_must_differ(case, tmp_path, capsys):
     args = [case, "--window", "30", "--output", path, "--log-file", path]
 
     assert _exit_code(cli._main, *args) == 2
-    assert "same file as the output" in capsys.readouterr().err
+    assert "same as the output" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", ["", " "])
+def test_an_empty_log_path_is_an_error(case, capsys, path):
+    assert _exit_code(case_ingest._main, case, "--debug", "--log-file", path) == 2
+    assert "--log-file needs a file name" in capsys.readouterr().err
+
+
+def test_a_log_with_the_name_of_the_output_is_removed_again(case, tmp_path):
+    path = tmp_path / "out.txt"
+    _exit_code(cli._main, case, "--window", "30", "--output", path, "--log-file", path)
+
+    assert not path.exists()
+
+
+def test_letter_case_counts_as_the_file_system_says(case, tmp_path):
+    output, log = tmp_path / "out.txt", tmp_path / "OUT.txt"
+    code = _exit_code(cli._main, case, "--window", "30", "--output", output, "--log-file", log)
+
+    output.touch()
+    assert (code == 2) == (log.exists() and log.samefile(output))
+
+
+def test_the_log_is_not_the_output_folder_of_an_ez_tool(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["ez", "--tool", "mftecmd", "--tools-dir", str(tmp_path), "--input", "mft",
+         "--output", str(out), "--log-file", str(out)],
+    )  # fmt: skip
+    with pytest.raises(SystemExit) as exc:
+        ez_tool_orchestrator._main()
+
+    assert exc.value.code == 2
+    assert "same as the output" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_an_option_set_to_zero_is_in_the_log(case, tmp_path):
+    path = tmp_path / "run.log"
+    with pytest.raises(ValueError):
+        evtx._main([str(case), "--workers", "0", "--log-file", str(path)])
+
+    assert "workers = 0" in path.read_text(encoding="utf-8")
+
+
+def test_verbose_shows_the_same_with_a_log_file(case, tmp_path):
+    command = [
+        sys.executable, "-m", "corrobora.correlation.cli", str(case), "--window", "30", "--verbose",
+    ]  # fmt: skip
+    plain, logged = (
+        subprocess.run([*command, *extra], capture_output=True, text=True, check=False)
+        for extra in ([], ["--debug", "--log-file", str(tmp_path / "run.log")])
+    )
+
+    assert "INFO" in plain.stderr
+    assert "exit code" not in plain.stderr.lower()
+    assert plain.stderr == logged.stderr
+
+
+@pytest.mark.parametrize("to_file", [False, True])
+def test_a_module_run_with_python_m_logs_its_own_messages(case, tmp_path, to_file):
+    prefetch_file = next(path for path in case.iterdir() if path.name.startswith("CMD.EXE"))
+    log = tmp_path / "run.log"
+    command = [sys.executable, "-m", "corrobora.parsers.prefetch", str(prefetch_file), "--debug"]
+    result = subprocess.run(
+        [*command, *(["--log-file", str(log)] if to_file else [])],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+
+    assert "Executable=CMD.EXE" in result.stderr
+    if to_file:
+        assert "Executable=CMD.EXE" in log.read_text(encoding="utf-8")
 
 
 def test_logging_is_restored_afterwards(case, log_of):

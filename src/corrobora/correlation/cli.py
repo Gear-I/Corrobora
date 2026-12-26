@@ -888,10 +888,9 @@ def _main(argv: Sequence[str] | None = None) -> int:
         outputs=[args.output] if args.output else [],
         console_level=logging.INFO if args.verbose else logging.WARNING,
         console_format="%(levelname)s %(name)s: %(message)s",
-    ):
-        code = _run_command(args)
-        logger.info("Exit code: %d", code)
-        return code
+    ) as result:
+        result.exit_code = _run_command(args)
+        return result.exit_code
 
 
 def _run_command(args: argparse.Namespace) -> int:

@@ -491,7 +491,7 @@ def _main() -> None:
     if args.tool == "recmd" and not args.batch_file:
         parser.error("--tool recmd requires --batch-file")
 
-    with command_log(parser, args, evidence=[args.input]):
+    with command_log(parser, args, evidence=[args.input], outputs=[args.output]):
         _run_command(args)
 
 
