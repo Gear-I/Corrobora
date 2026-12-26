@@ -797,7 +797,7 @@ def load_case_evidence(
     Raises:
         InvalidCasePathError: If the case cannot be loaded.
     """
-    artifacts = load_case(case)
+    artifacts = load_case(case, with_zips=False)
     label = case
     display: CasePathDisplay | None = None
     if relative_paths:

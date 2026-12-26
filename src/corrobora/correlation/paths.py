@@ -41,6 +41,7 @@ class CasePathDisplay:
                 *artifacts.registry_paths,
                 *artifacts.prefetch_paths,
                 *artifacts.mft_paths,
+                *artifacts.zip_paths,
             ]
             parents = [str(Path(path).parent) for path in paths]
             self.root = os.path.commonpath(parents) if parents else str(case_path.parent)

@@ -36,7 +36,10 @@ interpretation to the examiner.
   the older time has zero fractional seconds, as some timestomping tools set
   whole seconds, and medium if not. Other older times alone are summarized
   in one informational finding, as copying or extracting files can cause
-  them; backdating only those fields can look the same.
+  them; backdating only those fields can look the same. If a ZIP file in the
+  case holds a file with the same name and time, and the `SYSTEM` hive gives
+  the time zone, a high finding becomes informational and names the ZIP, as
+  extracting it with Windows Explorer can cause this.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
@@ -554,12 +557,18 @@ Known limitations of the evidence itself:
   logs; use `--all-evtx` to parse every `.evtx` file.
 - **An older $STANDARD_INFORMATION creation time is not proof of
   timestomping**, at either severity. In one scripted test with synthetic
-  files on one Windows 11 Insider build (10.0.26300), robocopy and Explorer moves from
-  another volume gave medium findings, and extracting a ZIP with Explorer
-  gave a high one. A tool that sets a creation time with a fraction gets
-  only a medium finding. See
-  [issue 81](https://github.com/Gear-I/Corrobora/issues/81) for the
-  measurements.
+  files on one Windows 11 Insider build (10.0.26300), robocopy and Explorer
+  moves from another volume gave medium findings, and extracting a ZIP with
+  Explorer gave a high one. A tool that sets a creation time with a
+  fraction gets only a medium finding. See [issue
+  81](https://github.com/Gear-I/Corrobora/issues/81) for the measurements.
+- **A matching ZIP is a possible explanation, not proof that the file came
+  from it.** Only file names and times are compared, using every time zone
+  found in the case's `SYSTEM` hives. A ZIP made later from a backdated file
+  matches too. A ZIP that was deleted, a file renamed after extraction, or an
+  extraction under another time zone setting is not matched. Only files named
+  `.zip` are checked and, in a disk image, only those on NTFS volumes that
+  are not deleted.
 
 Scope:
 

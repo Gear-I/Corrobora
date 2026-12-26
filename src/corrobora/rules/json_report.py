@@ -23,14 +23,15 @@ Shape (``format_version`` 1)::
 
 ``artifacts`` lists the files discovered in the case and passed to the
 parsers, whether or not they could be read. ``source_files`` says what
-happened to each: ``status`` is ``read``, ``incomplete`` (parts could not
-be read, so evidence in them may be missing) or ``failed``, with a
-``reason`` unless it is ``read``. ``sha256`` is ``null`` if the file could
-not be hashed, and ``hash_note`` says what the hashes are of.
-``unread_paths`` lists files and folders that could not be listed, or
-copied out of a disk image. ``rules`` lists every rule that was run, and ``rule_errors``
-any that raised and were skipped, so "no findings" can be told apart from
-"the rule did not run".
+happened to each, and to each ZIP file that was read because it could
+explain an older creation time (kind ``zip``): ``status`` is ``read``,
+``incomplete`` (parts could not be read, so evidence in them may be missing)
+or ``failed``, with a ``reason`` unless it is ``read``. ``sha256`` is
+``null`` if the file could not be hashed, and ``hash_note`` says what the
+hashes are of. ``unread_paths`` lists files and folders that could not be
+listed, or copied out of a disk image. ``rules`` lists every rule that was
+run, and ``rule_errors`` any that raised and were skipped, so "no findings"
+can be told apart from "the rule did not run".
 
 Findings are ordered by severity, highest first (``high``, ``medium``,
 ``low``, ``info``), then in the order the rules ran. ``score`` is the
@@ -80,6 +81,7 @@ def sorted_for_display(
         registry_paths=tuple(sorted(artifacts.registry_paths, key=display)),
         prefetch_paths=tuple(sorted(artifacts.prefetch_paths, key=display)),
         mft_paths=tuple(sorted(artifacts.mft_paths, key=display)),
+        zip_paths=tuple(sorted(artifacts.zip_paths, key=display)),
     )
 
 
@@ -220,6 +222,7 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
         registry_paths=list(artifacts.registry_paths),
         prefetch_paths=list(artifacts.prefetch_paths),
         mft_paths=list(artifacts.mft_paths),
+        zip_paths=artifacts.zip_paths,
     )
     engine = CorrelationEngine()
     findings = engine.run(context)

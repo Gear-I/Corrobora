@@ -22,6 +22,7 @@ from corrobora.parsers.mft import MftRecord
 from corrobora.parsers.prefetch import PrefetchRecord
 from corrobora.parsers.registry import RegistryValue
 from corrobora.parsers.source_files import SourceFile
+from corrobora.parsers.zip_times import ZipMember
 
 # --------------------------------------------------------------------------
 # Data models
@@ -139,6 +140,19 @@ class MftEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class ZipEntry:
+    """A file in a ZIP archive, tagged with the archive.
+
+    Attributes:
+        source_path: Path to the ZIP archive.
+        member: The file's path in the archive, and the time stored for it.
+    """
+
+    source_path: str
+    member: ZipMember
+
+
+@dataclass(frozen=True, slots=True)
 class CorrelationContext:
     """An in-memory bundle of parsed artifacts to run correlation rules against.
 
@@ -158,6 +172,8 @@ class CorrelationContext:
             source file.
         source_files: Every file the entries were read from, or that
             could not be read, with its hash.
+        zip_entries: The files in each ZIP archive that could explain an
+            older creation time, not in every archive of the case.
     """
 
     evtx_entries: tuple[EvtxEntry, ...]
@@ -165,6 +181,7 @@ class CorrelationContext:
     prefetch_entries: tuple[PrefetchEntry, ...]
     mft_entries: tuple[MftEntry, ...] = ()
     source_files: tuple[SourceFile, ...] = ()
+    zip_entries: tuple[ZipEntry, ...] = ()
 
 
 # --------------------------------------------------------------------------

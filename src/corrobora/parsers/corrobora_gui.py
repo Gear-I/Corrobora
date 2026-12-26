@@ -29,6 +29,7 @@ import html
 import json
 import logging
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1001,13 +1002,14 @@ def _parse_window(text: str) -> timedelta | None | bool:
     return timedelta(seconds=seconds)
 
 
-def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
     evtx_paths: list[str | Path],
     registry_paths: list[str | Path],
     prefetch_paths: list[str | Path],
     mft_paths: list[str | Path],
     rules: list[CorrelationRule] | None = None,
     execution_window: timedelta | None = None,
+    zip_paths: Sequence[str | Path] = (),
 ) -> AnalysisOutcome:
     """Parse the given artifact sources and run the correlation engine.
 
@@ -1030,6 +1032,8 @@ def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-argu
             window has no validated default, so it runs only when the
             examiner chooses one. Evidence is extracted from the context
             already parsed for the rules, so no file is parsed twice.
+        zip_paths: Paths to ZIP archives that may explain older creation
+            times in the ``$MFT``.
 
     Returns:
         An :class:`AnalysisOutcome` describing the result.
@@ -1040,6 +1044,7 @@ def run_analysis(  # pylint: disable=too-many-arguments,too-many-positional-argu
             registry_paths=registry_paths,
             prefetch_paths=prefetch_paths,
             mft_paths=mft_paths,
+            zip_paths=zip_paths,
         )
         engine = CorrelationEngine(rules=rules)
         findings = tuple(engine.run(context))
@@ -1423,15 +1428,16 @@ class AnalysisWorker(QObject):  # pylint: disable=too-few-public-methods
         mft_paths: list[str | Path],
         rules: list[CorrelationRule] | None,
         execution_window: timedelta | None = None,
+        zip_paths: Sequence[str | Path] = (),
     ) -> None:
         """Initialize the worker with the arguments to pass to :func:`run_analysis`."""
         super().__init__()
         self._args = (evtx_paths, registry_paths, prefetch_paths, mft_paths, rules)
-        self._execution_window = execution_window
+        self._options = {"execution_window": execution_window, "zip_paths": zip_paths}
 
     def run(self) -> None:
         """Run the analysis and emit :attr:`finished` with the outcome."""
-        self.finished.emit(run_analysis(*self._args, execution_window=self._execution_window))
+        self.finished.emit(run_analysis(*self._args, **self._options))
 
 
 # Corroboration-score fill colors, bucketed by strength. Deliberately the
@@ -2475,6 +2481,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             mft_paths,
             self._selected_rules(),
             execution_window=execution_window,
+            zip_paths=self._discovered.zip_paths if mft_paths else (),
         )
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)

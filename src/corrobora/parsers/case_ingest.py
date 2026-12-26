@@ -68,6 +68,7 @@ from .source_files import (
     mark_partial_copies,
     refuse_evidence_target,
 )
+from .zip_times import ZIP_SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +139,12 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
             incomplete.
         stream_sources: ``(copy, source)`` for each file above that was
             copied out of an alternate data stream in a disk image.
+        zip_paths: Paths to ZIP files, which may explain older creation
+            times in the ``$MFT``. They are not searched for artifacts,
+            and are still part of ``unclassified_count``. For a disk image,
+            only those that could match, or could be copied only in part.
+        zip_sources: ``(copy, source)`` for each ZIP file that was copied
+            out of a disk image.
     """
 
     evtx_paths: tuple[str, ...]
@@ -149,6 +156,8 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
     origin: str = "folder"
     partial_copies: tuple[str, ...] = ()
     stream_sources: tuple[tuple[str, str], ...] = ()
+    zip_paths: tuple[str, ...] = ()
+    zip_sources: tuple[tuple[str, str], ...] = ()
 
     @property
     def hash_note(self) -> str:
@@ -157,7 +166,8 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
             f"'{copy}' was copied from the alternate data stream '{source}'."
             for copy, source in self.stream_sources
         ]
-        return " ".join([HASH_NOTES[self.origin], *streams])
+        zips = [f"'{copy}' was copied from '{source}'." for copy, source in self.zip_sources]
+        return " ".join([HASH_NOTES[self.origin], *streams, *zips])
 
     @property
     def total_count(self) -> int:
@@ -280,6 +290,7 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
     registry: list[str] = []
     prefetch: list[str] = []
     mft: list[str] = []
+    zips: list[str] = []
     unclassified = 0
     unread: list[tuple[str, str]] = []
 
@@ -299,6 +310,9 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
             mft.append(str(entry))
         else:
             unclassified += 1
+            if entry.suffix.lower() == ZIP_SUFFIX:
+                zips.append(str(entry))
+                continue
             logger.debug("Skipped, since its name is not one Corrobora looks for: %s", entry)
 
     logger.info(
@@ -319,6 +333,7 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
         mft_paths=tuple(sorted(mft)),
         unclassified_count=unclassified,
         unread=tuple(sorted(unread)),
+        zip_paths=tuple(sorted(zips)),
     )
 
 
@@ -360,7 +375,7 @@ def _safe_extract_zip(zip_path: Path, destination: Path) -> None:
         archive.extractall(destination)
 
 
-def load_case(path: str | Path) -> DiscoveredArtifacts:
+def load_case(path: str | Path, *, with_zips: bool = True) -> DiscoveredArtifacts:
     """Discover artifacts from a case folder, a ``.zip``, or a disk image.
 
     If ``path`` points to a ``.zip`` file, it is safely extracted to
@@ -379,6 +394,9 @@ def load_case(path: str | Path) -> DiscoveredArtifacts:
     Args:
         path: Path to a case folder, a ``.zip`` archive of one, or a
             disk image.
+        with_zips: Whether to look in a disk image for ZIP files that may
+            explain older creation times in its ``$MFT``. Only the rules
+            use them.
 
     Returns:
         The classified artifact paths found.
@@ -417,7 +435,7 @@ def load_case(path: str | Path) -> DiscoveredArtifacts:
                 "Disk image support requires the optional 'images' extra: "
                 "pip install corrobora[images]"
             ) from exc
-        return disk_image.load_disk_image(case_path)
+        return disk_image.load_disk_image(case_path, with_zips=with_zips)
 
     raise InvalidCasePathError(
         f"Case path must be a directory, a .zip file, or a disk image, got: {case_path}"
@@ -506,7 +524,7 @@ def _run_command(args: argparse.Namespace) -> None:
         return
 
     try:
-        artifacts = load_case(args.target)
+        artifacts = load_case(args.target, with_zips=args.analyze)
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
         raise SystemExit(1) from exc
@@ -541,6 +559,7 @@ def _run_command(args: argparse.Namespace) -> None:
         registry_paths=list(artifacts.registry_paths),
         prefetch_paths=list(artifacts.prefetch_paths),
         mft_paths=list(artifacts.mft_paths),
+        zip_paths=artifacts.zip_paths,
     )
     engine = CorrelationEngine()
     findings = engine.run(context)
