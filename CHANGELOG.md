@@ -7,6 +7,17 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+**Before you update**, if scripts or other programs use Corrobora:
+
+- Commands exit with 3 if something could not be read. The output is still
+  written.
+- `--output` and `--html` can't write into the evidence.
+- The rule `mft_timestomping_detected` is now `mft_si_older_than_fn`.
+- The text of many findings changed, and older creation times are rated
+  differently.
+
 ### Added
 
 - **ShellBags parser** (`corrobora-shellbags`): lists the folders in the
@@ -20,9 +31,9 @@ commands, output formats, and APIs may change between minor releases.
   name and time, `corrobora-case --analyze` and the GUI now report it in one
   informational finding per `$MFT` and ZIP, which lists every such file,
   instead of a high finding per file. This is for case folders, case zips and
-  disk images, and needs the `SYSTEM` hive for the time zone. `corrobora-correlate` has a new `--zip`
-  option. A ZIP that has to be checked but can't be read is reported, and the
-  command exits with 3.
+  disk images, and needs the `SYSTEM` hive for the time zone.
+  `corrobora-correlate` has a new `--zip` option. A ZIP that has to be
+  checked but can't be read is reported, and the command exits with 3.
 - **Synthetic reference disk image** (`scripts/build_reference_image.py`): a
   1 MiB NTFS image with Prefetch data in alternate data streams, and
   expected output to check Corrobora against. See
@@ -450,7 +461,8 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.5.0

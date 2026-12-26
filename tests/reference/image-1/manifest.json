@@ -2,7 +2,7 @@
   "case_file": "corrobora-reference-image-1.dd",
   "case_sha256": "2aa8ae48bcb3d15136129a91b5e38b049b5fd58242032657eba33d358fb8b3a1",
   "case_generator": "scripts/build_reference_image.py",
-  "corrobora_version": "0.6.1",
+  "corrobora_version": "0.7.0",
   "runs": [
     {
       "name": "summary",
