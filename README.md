@@ -579,12 +579,12 @@ Known limitations of the evidence itself:
 - **ShellBags list folders that Windows recorded for a user**, not when they
   were opened or what was done there. A ZIP in them was probably shown as a
   folder, which does not mean that files were extracted, and a ZIP that is
-  not in them can still have been extracted. Only the current item layout
-  was checked, against items that one Windows 11 Insider build (10.0.26300)
-  made for synthetic files. On one user's real ShellBags on that build, about
-  96% of the items were decoded, but the names were not compared with another
-  tool. Older layouts are decoded but were not checked. Items of other types,
-  such as some special folders, are listed as not recognized.
+  not in them can still have been extracted. On three public
+  test hives, named as Windows 7, 8.1 and "zip files unicode", the names,
+  times and file numbers of all 10,637 files and folders were the same as
+  from libfwsi, another decoder. Older layouts, such as Windows XP's, are
+  decoded but were not checked. Items of other types, such as Control Panel
+  pages, are listed as not recognized.
 
 Scope:
 

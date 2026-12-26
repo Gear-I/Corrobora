@@ -16,12 +16,17 @@ show that anything was extracted from it. A ZIP can also be extracted without
 being shown as a folder, so one that is not in the tree can still have been
 extracted.
 
-Drives, "This PC", and the current layout (version 9) of files, folders, and
-folders in a ZIP were checked against items that Windows 11 Insider build
-10.0.26300 made for synthetic files. The parser was also run on the values of
-one user's ShellBags on that build, read from the running registry: about 96%
-were decoded, but the names were not compared with another tool. Versions 3,
-7 and 8, items with only a short name, and the names of the other special
+How the decoding was checked:
+
+- Against items that Windows 11 Insider build 10.0.26300 made for synthetic
+  files.
+- Against libfwsi (pyfwsi 20260522), on three public test hives from the
+  EricZimmerman/Registry repository, named as Windows 7, Windows 8.1 and "zip
+  files unicode". For all 10,637 files and folders, the name, times and file
+  number were the same, and so were the names of all 10 folders in a ZIP.
+  These have the layout versions 8 and 9.
+
+Versions 3 and 7, items with only a short name, and most names of special
 folders were not checked. Items of any other type are listed as not
 recognized, so that they can be looked up in the hive.
 
