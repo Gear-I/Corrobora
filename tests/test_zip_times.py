@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from mft_fixtures import build_mft_record  # type: ignore[import-not-found]
+from test_shellbags import zip_tree  # type: ignore[import-not-found]
 
 from corrobora.extractors.time_zone import offset_label
 from corrobora.parsers import case_ingest, zip_times
@@ -316,3 +317,23 @@ def test_zips_in_a_disk_image_are_left_alone_if_not_needed(image):
     artifacts = case_ingest.load_case(image, with_zips=False)
 
     assert not artifacts.zip_paths and not artifacts.unread
+
+
+def test_shellbags_of_a_zip_with_the_same_name_are_named(case):
+    hive = case / "Users" / "demo" / "UsrClass.dat"
+    hive.parent.mkdir(parents=True)
+    hive.write_bytes(zip_tree())
+    [without], _context = _findings(case)
+    assert without.evidence[-1].startswith(
+        "The 4 ShellBags read hold no ZIP file with this name (0 of them"
+    )
+    assert str(hive) not in without.source_paths
+
+    _write_zip(case / "Sample files.zip", "report.txt")
+    [finding], _context = _findings(case)
+    assert finding.severity == Severity.INFO
+    assert finding.evidence[-1].startswith(
+        f"ShellBags in {hive} hold an entry for a ZIP file with the same name as one above: "
+        "'This PC\\C:\\Sample files.zip', file number 2824827, sequence 29."
+    )
+    assert str(hive) in finding.source_paths

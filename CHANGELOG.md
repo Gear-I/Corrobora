@@ -9,6 +9,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- **ShellBags parser** (`corrobora-shellbags`): lists the folders in the
+  ShellBags of a `UsrClass.dat` or `NTUSER.DAT` hive, including ZIP files
+  listed like a folder. Items that can't be fully decoded are listed too, and
+  the command then exits with 3. A finding that a ZIP may explain an older
+  creation time now also says if ShellBags list a ZIP of that name.
 - **ZIP files can explain older creation times.** Windows Explorer can set
   the creation time of an extracted file to the time stored in the ZIP, which
   looks like timestomping. If a ZIP in the case holds a file with the same

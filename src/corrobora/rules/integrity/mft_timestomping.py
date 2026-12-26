@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, timedelta
+from pathlib import Path
 
 from ...extractors.time_zone import offset_label, utc_offsets
 from ...parsers.mft import MftRecord
+from ...parsers.registry import RegistryValue
+from ...parsers.shellbags import ShellBag, read_shellbags
 from ...parsers.zip_times import fits_some_time_zone, is_whole_second_creation
 from ..base import (
     CorrelationContext,
@@ -130,13 +133,59 @@ class _ZipMatcher:
         return f"{held}. {reason}", tuple(dict.fromkeys(entry.source_path for entry in near))
 
 
+def _all_shellbags(context: CorrelationContext) -> list[tuple[str, ShellBag]]:
+    """The ShellBags of each hive, with the hive's path."""
+    by_hive: dict[str, list[RegistryValue]] = {}
+    for entry in context.registry_value_entries:
+        by_hive.setdefault(entry.source_path, []).append(entry.value)
+    return [
+        (hive, bag)
+        for hive, values in by_hive.items()
+        for bag in read_shellbags(values)
+    ]
+
+
+def _shellbag_evidence(
+    matched: Sequence[tuple[MftEntry, list[_ZipMatch]]],
+    shellbags: Sequence[tuple[str, ShellBag]],
+) -> tuple[list[str], list[str]]:
+    """What ShellBags say about the matching ZIPs, and the hives that name one."""
+    evidence = []
+    names = {
+        Path(match.zip_entry.source_path).name.lower()
+        for _entry, matches in matched
+        for match in matches
+    }
+    same_name = [
+        (hive, bag) for hive, bag in shellbags if bag.is_zip_file and bag.item.name.lower() in names
+    ]
+    for hive, bag in same_name:
+        number = bag.item.file_number
+        file = "" if number is None else f", file number {number}, sequence {bag.item.sequence}"
+        evidence.append(
+            f"ShellBags in {hive} hold an entry for a ZIP file with the same name as one above: "
+            f"'{bag.path}'{file}. This suggests that it was shown as a folder, not that files "
+            f"were extracted from it. Only the name was compared, so it can be another file."
+        )
+    if shellbags and not same_name:
+        unread = sum(bag.problem is not None for _hive, bag in shellbags)
+        evidence.append(
+            f"The {len(shellbags)} ShellBags read hold no ZIP file with this name ({unread} of "
+            f"them could not be fully read). The ZIP can still have been extracted."
+        )
+    return evidence, [hive for hive, _bag in same_name]
+
+
 def _zip_finding(
-    rule_name: str, matched: Sequence[tuple[MftEntry, list[_ZipMatch]]]
+    rule_name: str,
+    matched: Sequence[tuple[MftEntry, list[_ZipMatch]]],
+    shellbags: Sequence[tuple[str, ShellBag]],
 ) -> CorrelationFinding:
     """Report the records of one ``$MFT`` whose times one ZIP could explain.
 
     Every record is listed, as each would be a finding of its own without
-    the ZIP. Other ZIPs that match a record too are named with it.
+    the ZIP. Other ZIPs that match a record too are named with it, and so
+    are ShellBags of a ZIP with the same name.
     """
     evidence = []
     source_paths = []
@@ -156,6 +205,9 @@ def _zip_finding(
         source_paths.append(entry.source_path)
         for match in matches:
             source_paths += [match.zip_entry.source_path, match.hive]
+    shellbag_evidence, hives = _shellbag_evidence(matched, shellbags)
+    evidence += shellbag_evidence
+    source_paths += hives
     zip_path = matched[0][1][0].zip_entry.source_path
     return CorrelationFinding(
         rule_name=rule_name,
@@ -264,7 +316,11 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
                 by_zip.setdefault(key, []).append((entry, matches))
                 continue
             findings.append(_creation_time_finding(self.rule_name, entry, zips))
-        findings += [_zip_finding(self.rule_name, matched) for matched in by_zip.values()]
+        if by_zip:
+            shellbags = _all_shellbags(context)
+            findings += [
+                _zip_finding(self.rule_name, matched, shellbags) for matched in by_zip.values()
+            ]
         if older_times_only:
             findings.append(self._older_times_finding(older_times_only))
         return findings
