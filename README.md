@@ -31,11 +31,12 @@ interpretation to the examiner.
 - **Prefetch parser** -- execution history extraction, including
   filename/embedded-hash mismatch detection.
 - **MFT parser** -- a from-scratch NTFS binary parser (no third-party
-  dependency) that flags $STANDARD_INFORMATION creation and
-  MFT-modification times older than the $FILE_NAME creation time. An
-  older modification or access time alone is only counted, as copying or
-  extracting files can cause it; backdating only those fields would look
-  the same.
+  dependency) that flags a $STANDARD_INFORMATION creation time more than
+  1 second older than the $FILE_NAME creation time. The finding is high if
+  the older time has zero fractional seconds, as some timestomping tools set
+  whole seconds, and medium if not. Other older times alone are summarized
+  in one informational finding, as copying or extracting files can cause
+  them; backdating only those fields can look the same.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
@@ -551,6 +552,14 @@ Known limitations of the evidence itself:
   documents don't name the program that ran.
 - By default `Corrobora-corroborate` reads only Security and Sysmon
   logs; use `--all-evtx` to parse every `.evtx` file.
+- **An older $STANDARD_INFORMATION creation time is not proof of
+  timestomping**, at either severity. In one scripted test with synthetic
+  files on one Windows 11 Insider build (10.0.26300), robocopy and Explorer moves from
+  another volume gave medium findings, and extracting a ZIP with Explorer
+  gave a high one. A tool that sets a creation time with a fraction gets
+  only a medium finding. See
+  [issue 81](https://github.com/Gear-I/Corrobora/issues/81) for the
+  measurements.
 
 Scope:
 

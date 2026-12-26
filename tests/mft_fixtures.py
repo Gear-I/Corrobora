@@ -14,8 +14,14 @@ _WINDOWS_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
 
 def datetime_to_filetime(dt: datetime) -> int:
     """Convert a UTC datetime to a Windows FILETIME integer."""
-    delta = dt - _WINDOWS_EPOCH
-    return int(delta / timedelta(microseconds=1)) * 10
+    return (dt - _WINDOWS_EPOCH) // timedelta(microseconds=1) * 10
+
+
+def _filetime_bytes(value: datetime | int | None) -> bytes:
+    """A time as stored in the $MFT. An int is a FILETIME, for exact fractions."""
+    if isinstance(value, datetime):
+        value = datetime_to_filetime(value)
+    return (value or 0).to_bytes(8, "little")
 
 
 def _build_resident_attribute(attr_type: int, content: bytes) -> bytes:
@@ -35,18 +41,9 @@ def _build_resident_attribute(attr_type: int, content: bytes) -> bytes:
     return bytes(attr)
 
 
-def _build_si_content(
-    creation: datetime | None,
-    modification: datetime | None,
-    mft_modification: datetime | None,
-    access: datetime | None,
-) -> bytes:
-    """Build $STANDARD_INFORMATION attribute content bytes."""
-
-    def _ft(dt: datetime | None) -> bytes:
-        return (0 if dt is None else datetime_to_filetime(dt)).to_bytes(8, "little")
-
-    return _ft(creation) + _ft(modification) + _ft(mft_modification) + _ft(access) + b"\x00" * 24
+def _build_si_content(*times: datetime | int | None) -> bytes:
+    """Build $STANDARD_INFORMATION attribute content bytes from its four times."""
+    return b"".join(_filetime_bytes(time) for time in times) + b"\x00" * 24
 
 
 def _build_fn_content(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -84,10 +81,10 @@ def _build_fn_content(  # pylint: disable=too-many-arguments,too-many-positional
 
 def build_mft_record(  # pylint: disable=too-many-arguments,too-many-locals
     *,
-    si_creation: datetime | None = None,
-    si_modification: datetime | None = None,
-    si_mft_modification: datetime | None = None,
-    si_access: datetime | None = None,
+    si_creation: datetime | int | None = None,
+    si_modification: datetime | int | None = None,
+    si_mft_modification: datetime | int | None = None,
+    si_access: datetime | int | None = None,
     fn_creation: datetime | None = None,
     fn_modification: datetime | None = None,
     fn_mft_modification: datetime | None = None,

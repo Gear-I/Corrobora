@@ -21,16 +21,25 @@ Background:
     same time. What an SI timestamp *earlier* than the FN creation time
     means depends on the field:
 
-    - **Creation** or **MFT-modification** time: not expected when a
-      file is created, copied or edited normally. This module flags the
-      record as likely timestomped. It is a lead, not proof: programs
-      that restore a file's original creation time (some archive,
-      backup and installer software, or a move from another volume) can
-      leave an older creation time too.
-    - **Modification** or **access** time only: ordinary. Windows keeps
-      the original modification time when it copies a file, and archive
-      tools restore it. The fields are listed in
+    - **Creation** time: this module sets ``likely_timestomped`` if it
+      is more than 1 second older. Despite the name, that is a lead, not
+      proof: robocopy, a move from another volume, extracting a ZIP with
+      Windows Explorer, and other programs that restore a file's
+      original creation time can leave an older creation time too.
+    - **Modification**, **MFT-modification** or **access** time only:
+      often ordinary, though backdating only these can look the same.
+      Copying a file can keep its modification time and, from
+      another NTFS volume, its MFT-modification time; archive tools
+      restore the modification time. The fields are listed in
       ``timestamp_anomalies``, but the record is not flagged.
+
+    NTFS stores these times in units of 100 nanoseconds, so a time taken
+    from the system clock rarely falls on a whole second, while some
+    timestomping tools set whole seconds. The times that have
+    zero fractional seconds are listed in
+    ``MftTimestamps.whole_second_fields``, as a second sign. It is not
+    proof either: a ZIP archive can store whole seconds, and a tool can
+    set a fraction.
 
 This module has no third-party dependencies: the MFT record binary
 format is parsed directly from the raw ``$MFT`` file using the
@@ -111,10 +120,15 @@ _WINDOWS_FILETIME_EPOCH = datetime(1601, 1, 1, tzinfo=UTC)
 _ANOMALY_TOLERANCE = timedelta(seconds=1)
 
 # The $STANDARD_INFORMATION fields that mark a record as likely
-# timestomped when they predate $FILE_NAME creation. An older
-# modification or access time alone does not: copying a file keeps its
-# modification time, and archive tools restore both.
-_TIMESTOMPING_FIELDS = frozenset({"creation_time", "mft_modification_time"})
+# timestomped when they predate $FILE_NAME creation. The other times
+# alone do not: copying a file can keep its modification time and, from
+# another NTFS volume, its MFT-modification time.
+_TIMESTOMPING_FIELDS = frozenset({"creation_time"})
+
+# The four times, in the order both attributes store them.
+_TIME_FIELDS = ("creation_time", "modification_time", "mft_modification_time", "access_time")
+
+_FILETIME_TICKS_PER_SECOND = 10_000_000
 
 
 # --------------------------------------------------------------------------
@@ -177,12 +191,16 @@ class MftTimestamps:
             updated), or ``None`` if unavailable/zero.
         access_time: UTC last-access timestamp, or ``None`` if
             unavailable/zero.
+        whole_second_fields: Names of the times above whose fractional
+            seconds are zero. Taken from the stored value, because a
+            ``datetime`` can't hold its last digit (100 nanoseconds).
     """
 
     creation_time: datetime | None
     modification_time: datetime | None
     mft_modification_time: datetime | None
     access_time: datetime | None
+    whole_second_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,9 +247,8 @@ class MftRecord:  # pylint: disable=too-many-instance-attributes
             if no anomaly was found or if either timestamp set is
             unavailable.
         likely_timestomped: ``True`` if ``timestamp_anomalies``
-            contains the creation or MFT-modification time. An older
-            modification or access time alone is normal for a copied or
-            extracted file and does not set this.
+            contains the creation time. The other times alone can be
+            older in a copied or extracted file and do not set this.
     """
 
     record_number: int
@@ -549,12 +566,7 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         content = self._get_resident_content(fixed_record, attr_offset, record_index, "$SI")
         if content is None or len(content) < 32:
             return None
-        return MftTimestamps(
-            creation_time=self._filetime_to_datetime(content[0:8]),
-            modification_time=self._filetime_to_datetime(content[8:16]),
-            mft_modification_time=self._filetime_to_datetime(content[16:24]),
-            access_time=self._filetime_to_datetime(content[24:32]),
-        )
+        return self._read_timestamps(content[0:32])
 
     def _parse_file_name_attribute(
         self, fixed_record: bytes, attr_offset: int, record_index: int
@@ -580,12 +592,7 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         parent_reference = int.from_bytes(content[0:8], "little")
         parent_record_number = parent_reference & 0x0000FFFFFFFFFFFF
 
-        timestamps = MftTimestamps(
-            creation_time=self._filetime_to_datetime(content[8:16]),
-            modification_time=self._filetime_to_datetime(content[16:24]),
-            mft_modification_time=self._filetime_to_datetime(content[24:32]),
-            access_time=self._filetime_to_datetime(content[32:40]),
-        )
+        timestamps = self._read_timestamps(content[8:40])
 
         name_length_chars = content[64]
         namespace = content[65]
@@ -650,6 +657,25 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
             return None
         return fixed_record[start:end]
 
+    def _read_timestamps(self, raw_times: bytes) -> MftTimestamps:
+        """Read the four consecutive FILETIMEs that both attributes store.
+
+        Args:
+            raw_times: The 32 bytes holding the four times.
+
+        Returns:
+            The times, and which of them have zero fractional seconds.
+        """
+        times: dict[str, datetime | None] = {}
+        whole_seconds = []
+        for index, name in enumerate(_TIME_FIELDS):
+            raw = raw_times[index * 8 : index * 8 + 8]
+            times[name] = self._filetime_to_datetime(raw)
+            is_whole = int.from_bytes(raw, "little") % _FILETIME_TICKS_PER_SECOND == 0
+            if times[name] is not None and is_whole:
+                whole_seconds.append(name)
+        return MftTimestamps(**times, whole_second_fields=tuple(whole_seconds))
+
     @staticmethod
     def _filetime_to_datetime(raw_bytes: bytes) -> datetime | None:
         """Convert an 8-byte little-endian Windows FILETIME to a UTC datetime.
@@ -661,13 +687,14 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         Returns:
             A timezone-aware UTC :class:`~datetime.datetime`, or
             ``None`` if the value is zero (commonly used to mean
-            "not set").
+            "not set"). The last digit (100 nanoseconds) is cut off,
+            since a ``datetime`` holds microseconds.
         """
         raw_value = int.from_bytes(raw_bytes, "little")
         if raw_value == 0:
             return None
         try:
-            return _WINDOWS_FILETIME_EPOCH + timedelta(microseconds=raw_value / 10)
+            return _WINDOWS_FILETIME_EPOCH + timedelta(microseconds=raw_value // 10)
         except OverflowError:
             return None
 
@@ -679,9 +706,10 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         """Flag $STANDARD_INFORMATION fields that predate $FILE_NAME creation.
 
         SI is set equal to FN when a file is created, so an SI value
-        earlier than FN creation (beyond the comparison tolerance) was
-        set by a program afterwards. That alone is not tampering:
-        copying a file sets its modification time to the original's.
+        earlier than FN creation (beyond the comparison tolerance) means
+        that one of the two was changed later. That alone is not tampering:
+        copying a file can set its modification and MFT-modification
+        times to the original's.
         ``_TIMESTOMPING_FIELDS`` names the fields that count towards
         ``likely_timestomped``.
 
@@ -705,12 +733,7 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
             return ()
 
         anomalies = []
-        for field_name in (
-            "creation_time",
-            "modification_time",
-            "mft_modification_time",
-            "access_time",
-        ):
+        for field_name in _TIME_FIELDS:
             si_value = getattr(standard_information, field_name)
             if si_value is not None and si_value < fn_creation - _ANOMALY_TOLERANCE:
                 anomalies.append(field_name)
@@ -960,7 +983,10 @@ def _main(argv: Sequence[str] | None = None) -> None:
     """
     parser = argparse.ArgumentParser(
         prog="mft.py",
-        description="Parse an NTFS $MFT file and list $SI times older than $FN creation.",
+        description=(
+            "Parse an NTFS $MFT file, list records whose $SI creation time is older than "
+            "$FN creation, and count those with only other older $SI times."
+        ),
     )
     parser.add_argument("target", help="Path to the raw $MFT file.")
     parser.add_argument(
@@ -987,8 +1013,8 @@ def _run_command(args: argparse.Namespace) -> None:
 
     flagged = [r for r in records if r.likely_timestomped]
     logger.info(
-        "Parsed %d record(s), %d failure(s), %d with an older $STANDARD_INFORMATION creation "
-        "or MFT-modification time.",
+        "Parsed %d record(s), %d failure(s), %d with a $STANDARD_INFORMATION creation time "
+        "more than 1 second older than the $FILE_NAME creation time.",
         len(records),
         len(mft_parser.parse_failures),
         len(flagged),
@@ -998,14 +1024,21 @@ def _run_command(args: argparse.Namespace) -> None:
             "SI TIME OLDER THAN FN CREATION: record #%d '%s' -- older fields: %s",
             record.record_number,
             record.filename,
-            ", ".join(record.timestamp_anomalies),
+            ", ".join(
+                f"{name} (zero fractional seconds)"
+                if record.standard_information
+                and name in record.standard_information.whole_second_fields
+                else name
+                for name in record.timestamp_anomalies
+            ),
         )
     older_only = sum(1 for r in records if r.timestamp_anomalies and not r.likely_timestomped)
     if older_only:
         logger.info(
-            "%d record(s) have only a modification or access time older than their "
-            "$FILE_NAME creation time. Copying or extracting files can cause this; "
-            "backdating only these fields would look the same.",
+            "%d record(s) have a modification, MFT-modification or access time older than "
+            "their $FILE_NAME creation time, but no creation time more than 1 second older. "
+            "Copying or extracting files can cause this; "
+            "backdating only these fields can look the same.",
             older_only,
         )
 
