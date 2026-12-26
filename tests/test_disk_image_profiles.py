@@ -318,14 +318,16 @@ def extract_entry(disk_image, monkeypatch, tmp_path):
     staging = tmp_path / "staging" / "vol_0"
     staging.mkdir(parents=True)
 
-    def extract(name: str, entry, is_folder: bool = False):
+    def extract(name: str, entry, is_folder: bool = False, readable: bool = True):
         folder = disk_image._PREFETCH_DIR
         monkeypatch.setattr(
             disk_image,
             "_list_directory",
             lambda _fs, path: [(name, is_folder)] if path == folder else [],
         )
-        monkeypatch.setattr(disk_image, "_extract_file", lambda *_args: True)
+        monkeypatch.setattr(
+            disk_image, "_extract_file", lambda _fs, path, _to: readable or path != f"{folder}/{name}"
+        )
 
         def open_entry(path):
             assert path == f"{folder}/{name}"
@@ -385,6 +387,52 @@ def test_a_stream_read_in_part_is_reported_with_its_partial_copy(extract_entry):
 
 def test_an_entry_whose_streams_cannot_be_listed_is_reported(extract_entry):
     assert extract_entry("NOTES.TXT", None) == ([("/Windows/Prefetch/NOTES.TXT", None)], {})
+
+
+def test_a_prefetch_file_that_cannot_be_opened_is_reported_once(extract_entry):
+    unread, _files = extract_entry("CMD.EXE-12345678.pf", None, readable=False)
+    assert unread == [("/Windows/Prefetch/CMD.EXE-12345678.pf", None)]
+
+
+def test_a_stream_of_a_file_with_a_long_name_is_extracted(extract_entry):
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"})
+    unread, files = extract_entry("N" * 245, entry)
+
+    assert not unread
+    [(name, data)] = files.items()
+    assert name.endswith("_EVIL.EXE-12345678.pf")
+    assert data == b"prefetch"
+
+
+def test_a_stream_that_cannot_be_saved_is_reported(extract_entry, monkeypatch):
+    def write_bytes(_path, _data):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    unread, files = extract_entry("NOTES.TXT", _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"}))
+
+    assert unread == [("/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf", None)]
+    assert not files
+
+
+def test_a_stream_saved_in_part_keeps_its_source(disk_image, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sys.modules["pytsk3"], "TSK_FS_ATTR_TYPE_NTFS_DATA", "data", raising=False
+    )
+
+    def write_bytes(path, _data):
+        path.touch()
+        raise OSError("no space left")
+
+    monkeypatch.setattr(Path, "write_bytes", write_bytes)
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"})
+    sources: list = []
+    [(path, partial_copy)] = disk_image._extract_prefetch_streams(
+        SimpleNamespace(open=lambda _path: entry), "/NOTES.TXT", tmp_path, sources
+    )
+
+    assert path == "/NOTES.TXT:EVIL.EXE-12345678.pf"
+    assert sources == [(partial_copy, path)]
 
 
 def test_reports_say_where_a_stream_was_in_the_image(disk_image, monkeypatch, tmp_path):

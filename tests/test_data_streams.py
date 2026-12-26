@@ -87,6 +87,19 @@ def test_streams_on_files_and_folders_are_found(folder):
     assert artifacts.unclassified_count == 3
 
 
+@pytest.mark.parametrize("name", ["a", "."])
+def test_a_relative_folder_with_a_one_letter_name_works(folder, monkeypatch, name):
+    # "a:EVIL.EXE-12345678.pf" would be a file on drive A.
+    target = folder / name
+    target.mkdir(exist_ok=True)
+    _add_stream(target)
+    monkeypatch.chdir(folder)
+
+    [stream] = data_streams.prefetch_streams(Path(name))
+    assert stream.read_bytes() == _prefetch()
+    assert len(load_prefetch_entries([name])) == 1
+
+
 def test_other_streams_are_ignored(folder):
     _add_stream(folder / "NOTES.TXT", "Zone.Identifier", b"[ZoneTransfer]")
     assert case_ingest.discover_artifacts(folder).total_count == 0

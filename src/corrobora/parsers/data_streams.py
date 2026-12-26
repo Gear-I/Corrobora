@@ -75,6 +75,9 @@ def prefetch_streams(path: Path) -> list[Path]:
     Raises:
         OSError: If its streams can't be listed.
     """
+    if len(str(path)) == 1:
+        # "a:notes.pf" would be a file on drive A, not a stream of "a".
+        path = path.absolute()
     names = [name.removeprefix(":").removesuffix(_DATA_TYPE) for name in _stream_names(path)]
     return [Path(f"{path}:{name}") for name in names if name.lower().endswith(_PREFETCH_SUFFIX)]
 

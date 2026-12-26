@@ -440,6 +440,10 @@ def _unused_path(destination: Path) -> Path:
     return candidate
 
 
+# Longer than any name Windows gives a Prefetch file.
+_MAX_STREAM_NAME = 80
+
+
 def _extract_prefetch_streams(
     fs_info: pytsk3.FS_Info,
     path: str,
@@ -478,16 +482,20 @@ def _extract_prefetch_streams(
         if classify_file(Path(name)) != "prefetch":
             continue
         stream_path = f"{path}:{name}"
-        # The colon is replaced, since it would create a stream again.
-        entry_name = path.rpartition("/")[2]
-        destination = _unused_path(staging_dir / _safe_name(f"{entry_name}:{name}"))
+        # The colon is replaced, since it would create a stream again. Only the
+        # end of a long name is kept, since both names together can be too long.
+        local_name = f"{path.rpartition('/')[2]}:{name}"[-_MAX_STREAM_NAME:]
+        destination = _unused_path(staging_dir / _safe_name(local_name))
         try:
             data = entry.read_random(0, info.size, info.type, info.id)
+            destination.write_bytes(data)
         except OSError as exc:
-            logger.warning("Skipping unreadable image file '%s': %s", stream_path, exc)
-            unread.append((stream_path, None))
+            logger.warning("Could not extract image file '%s': %s", stream_path, exc)
+            partial_copy = destination if destination.exists() else None
+            if partial_copy is not None:
+                stream_sources.append((partial_copy, stream_path))
+            unread.append((stream_path, partial_copy))
             continue
-        destination.write_bytes(data)
         stream_sources.append((destination, stream_path))
         logger.warning(
             "Prefetch data in an alternate data stream: '%s', extracted as %s",
@@ -539,7 +547,10 @@ def _extract_from_filesystem(  # pylint: disable=too-many-locals
     def extract(path: str, destination: Path) -> None:
         destination = _unused_path(destination)
         if not _extract_file(fs_info, path, destination):
-            unread.append((path, destination if destination.exists() else None))
+            failed = (path, destination if destination.exists() else None)
+            # Listing its data streams can have failed for the same reason.
+            if failed not in unread:
+                unread.append(failed)
 
     extract(_MFT_PATH, staging_dir / "$MFT")
 
