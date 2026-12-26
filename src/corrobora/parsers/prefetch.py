@@ -60,11 +60,13 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .command_log import add_logging_options, command_log
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
     ReadStatus,
     SourceFile,
+    log_skipped_names,
     log_source_files,
     not_fully_read,
     read_result,
@@ -798,6 +800,7 @@ def parse_folder(
         raise PrefetchFileError(f"Could not list folder {folder}: {exc}") from exc
 
     logger.info("Found %d .pf file(s) in %s", len(pf_files), folder)
+    log_skipped_names(logger, folder, pf_files)
 
     for pf_file in pf_files:
         hashed = try_hash_file(pf_file)
@@ -807,6 +810,7 @@ def parse_folder(
             # Deliberately broad: one corrupt file must not stop the batch.
             outcomes.append(_failed_file(pf_file, hashed, exc))
             logger.error("Skipping file '%s': %s", pf_file.name, outcomes[-1].reason)
+            logger.debug("Cause: %s", exc)
             continue
 
         results[pf_file] = record
@@ -925,13 +929,15 @@ def _main(argv: Sequence[str] | None = None) -> None:
         description="Parse a Windows Prefetch (.pf) file, or every .pf file in a folder.",
     )
     arg_parser.add_argument("target", help="Path to a .pf file or a folder of .pf files.")
+    add_logging_options(arg_parser)
     args = arg_parser.parse_args(argv)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    with command_log(arg_parser, args, evidence=[args.target]):
+        _run_command(args)
 
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     target = Path(args.target)
 
     if target.is_dir():

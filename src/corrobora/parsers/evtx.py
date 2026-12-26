@@ -63,11 +63,20 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .command_log import (
+    active_debug,
+    add_logging_options,
+    add_worker_lines,
+    command_log,
+    logs_to_file,
+    run_in_worker,
+)
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
     ReadStatus,
     SourceFile,
+    log_skipped_names,
     not_fully_read,
     read_result,
     refuse_evidence_target,
@@ -740,10 +749,26 @@ def _parse_file_worker(file_path: Path) -> tuple[Path, list[EventRecord], Source
     except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
         # Deliberately broad: one corrupt file must not stop the batch.
         reason = str(exc) or exc.__class__.__name__
+        logger.debug("Failed to parse '%s': %s", file_path, exc)
         return file_path, [], SourceFile(
             str(file_path), "evtx", ReadStatus.FAILED, hashed[0], reason
         )
     return file_path, records, _source_file(file_path, hashed, parser.parse_failures)
+
+
+def _parse_file_logged(
+    file_path: Path, debug: bool | None, on_screen: bool
+) -> tuple[tuple[Path, list[EventRecord], SourceFile], list[str]]:
+    """Parse a file in a worker process, and return what it logged too.
+
+    Args:
+        file_path: Path to the ``.evtx`` file to parse.
+        debug: Whether the detailed log is a debug log; ``None`` without one.
+        on_screen: Whether the worker shows warnings on screen itself.
+    """
+    if debug is None:
+        return _parse_file_worker(file_path), []
+    return run_in_worker(_parse_file_worker, debug, on_screen, file_path)
 
 
 def parse_folder(  # pylint: disable=too-many-locals
@@ -802,14 +827,17 @@ def parse_folder(  # pylint: disable=too-many-locals
         raise EvtxFileError(f"Could not list folder {folder}: {exc}") from exc
 
     logger.info("Found %d .evtx file(s) in %s", len(evtx_files), folder)
+    log_skipped_names(logger, folder, evtx_files)
     if not evtx_files:
         return results
 
     worker_count = max_workers if max_workers is not None else os.cpu_count()
 
+    debug = active_debug()
+
     with ProcessPoolExecutor(max_workers=worker_count) as executor:
         futures = {
-            executor.submit(_parse_file_worker, evtx_file): evtx_file
+            executor.submit(_parse_file_logged, evtx_file, debug, logs_to_file()): evtx_file
             for evtx_file in evtx_files
         }
         completed = as_completed(futures)
@@ -817,7 +845,8 @@ def parse_folder(  # pylint: disable=too-many-locals
             completed = tqdm(completed, total=len(futures), desc="Files", unit="file")
 
         for future in completed:
-            file_path, records, outcome = future.result()
+            (file_path, records, outcome), log_lines = future.result()
+            add_worker_lines(log_lines)
             outcomes.append(outcome)
             if outcome.status is ReadStatus.FAILED:
                 logger.error("Skipping file '%s': %s", file_path.name, outcome.reason)
@@ -1262,11 +1291,6 @@ def _main(argv: Sequence[str] | None = None) -> None:
         argv: Arguments (without the program name); ``None`` uses
             ``sys.argv``.
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="evtx.py",
         description="Parse a Windows .evtx file or a folder of .evtx files.",
@@ -1290,10 +1314,22 @@ def _main(argv: Sequence[str] | None = None) -> None:
         metavar="N",
         help="Max parallel worker processes when parsing a folder (default: all cores).",
     )
+    add_logging_options(parser)
     args = parser.parse_args(argv)
     if args.html:
         refuse_evidence_target(parser, "--html", args.html, [args.target])
 
+    with command_log(
+        parser,
+        args,
+        evidence=[args.target],
+        outputs=[args.html] if args.html else [],
+    ):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     if args.progress and not _HAS_TQDM:
         logger.warning("tqdm is not installed; --progress will have no visible effect. "
                         "Install it with: pip install tqdm")

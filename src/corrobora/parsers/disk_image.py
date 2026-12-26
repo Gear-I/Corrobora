@@ -66,6 +66,7 @@ from .case_ingest import (
     classify_file,
     discover_artifacts,
 )
+from .command_log import add_logging_options, command_log
 
 logger = logging.getLogger(__name__)
 
@@ -471,6 +472,11 @@ def _extract_from_filesystem(
     for directory_path in (_EVTX_LOGS_DIR, _PREFETCH_DIR, _CONFIG_DIR):
         for name, is_directory in list_folder(directory_path):
             if is_directory or classify_file(Path(name)) is None:
+                logger.debug(
+                    "Skipped, since it is not a file Corrobora looks for: %s/%s in the image",
+                    directory_path,
+                    name,
+                )
                 continue
             extract(f"{directory_path}/{name}", staging_dir / name)
 
@@ -556,18 +562,20 @@ def _main() -> None:
     Usage:
         python disk_image.py <path-to-image>
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="disk_image.py",
         description="Extract Corrobora-recognized artifacts from a disk image.",
     )
     parser.add_argument("image", help="Path to an E01/EWF, VHD/VHDX, VMDK, or raw/dd image.")
+    add_logging_options(parser)
     args = parser.parse_args()
 
+    with command_log(parser, args, evidence=[args.image]):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     try:
         artifacts = load_disk_image(args.image)
     except InvalidCasePathError as exc:

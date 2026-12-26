@@ -9,6 +9,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- **Every command can write a log for a bug report.** `--log-file FILE` saves
+  a log that starts with the versions and options used, and `--debug` adds
+  why files were skipped and where errors were raised. Both are off by
+  default. The log can't be written into the evidence or over an existing
+  file. The GUI doesn't have these options yet.
 - **Every report shows the SHA-256 of each source file read**: the text and
   JSON output of `corrobora-corroborate` and `corrobora-case --analyze`,
   `corrobora-correlate`, `corrobora-evtx` and the GUI's HTML report. The
