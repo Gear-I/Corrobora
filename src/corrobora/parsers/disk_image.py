@@ -389,12 +389,20 @@ _RESERVED_NAME = re.compile(
 )
 
 
+def _safe_name(name: str) -> str:
+    """Make a name from the image usable as a local Windows file name.
+
+    Characters that are not allowed in one (including path separators) are
+    replaced, and a name Windows reserves for a device gets a leading ``_``.
+    """
+    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or "_"
+    return f"_{safe_name}" if _RESERVED_NAME.fullmatch(safe_name) else safe_name
+
+
 def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     """Create the local folder for one user profile's hives.
 
-    The name comes from the image, so characters that are not allowed in
-    a Windows file name (including path separators) are replaced, and a
-    name Windows reserves for a device gets a leading ``_``. Names that
+    The name comes from the image, so it is made safe first. Names that
     become equal get a number, so no profile overwrites another.
 
     Args:
@@ -404,9 +412,7 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     Returns:
         The new, empty folder.
     """
-    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", user_name).rstrip(". ") or "_"
-    if _RESERVED_NAME.fullmatch(safe_name):
-        safe_name = f"_{safe_name}"
+    safe_name = _safe_name(user_name)
     candidate = users_dir / safe_name
     number = 2
     while candidate.exists():
@@ -432,6 +438,62 @@ def _unused_path(destination: Path) -> Path:
         candidate.parent.mkdir(exist_ok=True)
         logger.warning("Another '%s' is already extracted; using %s", destination.name, candidate)
     return candidate
+
+
+def _extract_prefetch_streams(
+    fs_info: pytsk3.FS_Info, path: str, staging_dir: Path
+) -> list[tuple[str, Path | None]]:
+    """Extract Prefetch data stored in alternate data streams of an entry.
+
+    Windows names a Prefetch file after the program. For a program run from
+    a stream, such as ``notes.txt:evil.exe``, that name has a colon in it, so
+    the data ends up in a stream of ``NOTES.TXT``.
+
+    Args:
+        fs_info: The filesystem to read from.
+        path: The path in the image of a file or folder.
+        staging_dir: Local directory to extract the streams into.
+
+    Returns:
+        The same as :func:`_extract_from_filesystem`, for the streams.
+    """
+    unread: list[tuple[str, Path | None]] = []
+    try:
+        entry = fs_info.open(path)
+        streams = [
+            (attribute.info.name.decode("utf-8", errors="replace"), attribute.info)
+            for attribute in entry
+            if attribute.info.type == pytsk3.TSK_FS_ATTR_TYPE_NTFS_DATA and attribute.info.name
+        ]
+    except OSError as exc:
+        logger.warning("Could not list the data streams of image file '%s': %s", path, exc)
+        return [(path, None)]
+
+    for name, info in streams:
+        if classify_file(Path(name)) != "prefetch":
+            continue
+        stream_path = f"{path}:{name}"
+        # The colon is replaced, since it would create a stream again.
+        entry_name = path.rpartition("/")[2]
+        destination = _unused_path(staging_dir / _safe_name(f"{entry_name}:{name}"))
+        try:
+            data = entry.read_random(0, info.size, info.type, info.id)
+        except OSError as exc:
+            logger.warning("Skipping unreadable image file '%s': %s", stream_path, exc)
+            unread.append((stream_path, None))
+            continue
+        destination.write_bytes(data)
+        logger.warning(
+            "Prefetch data in an alternate data stream: '%s', extracted as %s",
+            stream_path,
+            destination,
+        )
+        if len(data) != info.size:
+            logger.warning(
+                "Read only %d of %d bytes of image file '%s'", len(data), info.size, stream_path
+            )
+            unread.append((stream_path, destination))
+    return unread
 
 
 def _extract_from_filesystem(
@@ -471,6 +533,10 @@ def _extract_from_filesystem(
 
     for directory_path in (_EVTX_LOGS_DIR, _PREFETCH_DIR, _CONFIG_DIR):
         for name, is_directory in list_folder(directory_path):
+            if directory_path == _PREFETCH_DIR:
+                unread += _extract_prefetch_streams(
+                    fs_info, f"{directory_path}/{name}", staging_dir
+                )
             if is_directory or classify_file(Path(name)) is None:
                 logger.debug(
                     "Skipped, since it is not a file Corrobora looks for: %s/%s in the image",
