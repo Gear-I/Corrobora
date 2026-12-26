@@ -14,7 +14,7 @@ _WHOLE_SECOND_SCORE = 90
 _FRACTION_SCORE = 60
 
 # Weight for the summary of records with only another older time, which
-# says nothing about tampering.
+# does not tell copying from backdating.
 _OLDER_TIMES_SCORE = 0
 
 # How many of those records the summary names.
@@ -50,18 +50,19 @@ def _creation_time_finding(rule_name: str, entry: MftEntry) -> CorrelationFindin
     if si is not None and "creation_time" in si.whole_second_fields:
         severity, score = Severity.HIGH, _WHOLE_SECOND_SCORE
         description = (
-            f"{start} and has zero fractional seconds. Both are consistent with "
-            f"timestomping, as some tools set whole seconds. Extracting a ZIP with "
-            f"Windows Explorer, or software that restores a creation time stored in "
-            f"whole seconds, can also cause this."
+            f"{start}. The older time has zero fractional seconds. Both are consistent "
+            f"with timestomping, as some tools set whole seconds. Extracting a ZIP with "
+            f"Windows Explorer can also cause this, and so can robocopy, a move from "
+            f"another volume, or software that restores original creation times, if the "
+            f"original time was a whole second."
         )
     else:
         severity, score = Severity.MEDIUM, _FRACTION_SCORE
         description = (
-            f"{start}, which is consistent with timestomping. Its fractional seconds "
-            f"are not zero, but a tool can set those too. A move from another volume, "
-            f"robocopy, or software that restores original creation times can also "
-            f"cause this."
+            f"{start}, which is consistent with timestomping. The older time's "
+            f"fractional seconds are not zero, but a tool can set those too. A move from "
+            f"another volume, robocopy, or software that restores original creation "
+            f"times can also cause this."
         )
     return CorrelationFinding(
         rule_name=rule_name,
@@ -84,14 +85,15 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
     workflow.
 
     An older creation time with zero fractional seconds is ``HIGH``, and
-    one without is ``MEDIUM``: Windows normally records fractions, and
-    ordinary moves keep them.
+    one without is ``MEDIUM``: a time taken from the system clock rarely
+    falls on a whole second, and robocopy and Explorer moves from another
+    NTFS volume kept the original fraction when measured (issue 81).
 
     Records in which only the modification, MFT-modification or access
     time is older than the $FILE_NAME creation time can come from copying
     or extracting files. They are counted in one ``INFO`` finding instead
     of being flagged one by one, so the report still says they exist:
-    backdating only those fields would look the same.
+    backdating only those fields can look the same.
     """
 
     rule_name = "mft_si_older_than_fn"
@@ -112,7 +114,7 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
         return findings
 
     def _older_times_finding(self, entries: list[MftEntry]) -> CorrelationFinding:
-        """Summarize the records with an older time, but no older creation time."""
+        """Summarize the records with an older time, but no flagged creation time."""
         listed = entries[:_MAX_LISTED_RECORDS]
         evidence = tuple(
             f"MFT record #{entry.record.record_number} ('{entry.record.filename}'): "
@@ -126,9 +128,9 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
             severity=Severity.INFO,
             description=(
                 f"{len(entries)} MFT record(s) have a modification, MFT-modification or "
-                f"access time older than their $FILE_NAME creation time, but no older "
-                f"creation time. Copying or extracting files can cause this. "
-                f"Backdating only these fields would look the same."
+                f"access time older than their $FILE_NAME creation time, but no creation "
+                f"time more than 1 second older. Copying or extracting files can cause "
+                f"this. Backdating only these fields can look the same."
             ),
             evidence=evidence,
             source_paths=tuple(sorted({entry.source_path for entry in entries})),

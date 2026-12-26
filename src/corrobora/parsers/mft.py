@@ -21,20 +21,21 @@ Background:
     same time. What an SI timestamp *earlier* than the FN creation time
     means depends on the field:
 
-    - **Creation** time: not expected when a file is created, copied or
-      edited normally. This module flags the record as likely
-      timestomped. It is a lead, not proof: robocopy, a move from
-      another volume, extracting a ZIP with Windows Explorer, and other
-      programs that restore a file's original creation time can leave
-      an older creation time too.
+    - **Creation** time: this module sets ``likely_timestomped`` if it
+      is more than 1 second older. Despite the name, that is a lead, not
+      proof: robocopy, a move from another volume, extracting a ZIP with
+      Windows Explorer, and other programs that restore a file's
+      original creation time can leave an older creation time too.
     - **Modification**, **MFT-modification** or **access** time only:
-      ordinary. Copying a file can keep its modification time and, from
+      often ordinary, though backdating only these can look the same.
+      Copying a file can keep its modification time and, from
       another NTFS volume, its MFT-modification time; archive tools
       restore the modification time. The fields are listed in
       ``timestamp_anomalies``, but the record is not flagged.
 
-    Windows normally records these times in steps of 100 nanoseconds,
-    while some timestomping tools set whole seconds. The times that have
+    NTFS stores these times in units of 100 nanoseconds, so a time taken
+    from the system clock rarely falls on a whole second, while some
+    timestomping tools set whole seconds. The times that have
     zero fractional seconds are listed in
     ``MftTimestamps.whole_second_fields``, as a second sign. It is not
     proof either: a ZIP archive can store whole seconds, and a tool can
@@ -705,8 +706,8 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         """Flag $STANDARD_INFORMATION fields that predate $FILE_NAME creation.
 
         SI is set equal to FN when a file is created, so an SI value
-        earlier than FN creation (beyond the comparison tolerance) was
-        set by a program afterwards. That alone is not tampering:
+        earlier than FN creation (beyond the comparison tolerance) means
+        that one of the two was changed later. That alone is not tampering:
         copying a file can set its modification and MFT-modification
         times to the original's.
         ``_TIMESTOMPING_FIELDS`` names the fields that count towards
@@ -982,7 +983,10 @@ def _main(argv: Sequence[str] | None = None) -> None:
     """
     parser = argparse.ArgumentParser(
         prog="mft.py",
-        description="Parse an NTFS $MFT file and list $SI times older than $FN creation.",
+        description=(
+            "Parse an NTFS $MFT file, list records whose $SI creation time is older than "
+            "$FN creation, and count those with only other older $SI times."
+        ),
     )
     parser.add_argument("target", help="Path to the raw $MFT file.")
     parser.add_argument(
@@ -1010,7 +1014,7 @@ def _run_command(args: argparse.Namespace) -> None:
     flagged = [r for r in records if r.likely_timestomped]
     logger.info(
         "Parsed %d record(s), %d failure(s), %d with a $STANDARD_INFORMATION creation time "
-        "older than the $FILE_NAME creation time.",
+        "more than 1 second older than the $FILE_NAME creation time.",
         len(records),
         len(mft_parser.parse_failures),
         len(flagged),
@@ -1032,9 +1036,9 @@ def _run_command(args: argparse.Namespace) -> None:
     if older_only:
         logger.info(
             "%d record(s) have a modification, MFT-modification or access time older than "
-            "their $FILE_NAME creation time, but no older creation time. "
+            "their $FILE_NAME creation time, but no creation time more than 1 second older. "
             "Copying or extracting files can cause this; "
-            "backdating only these fields would look the same.",
+            "backdating only these fields can look the same.",
             older_only,
         )
 

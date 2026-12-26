@@ -34,13 +34,14 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Fixed
 
-- **Files copied from another NTFS volume are no longer flagged as
-  timestomped.** Copying can keep the original's MFT-modification time, and
-  0.6.1 took that for a sign of timestomping: a copy made with Explorer or
-  `Copy-Item` was a high finding. A record is now flagged only if its
-  creation time is older. The others are still counted in the informational
-  finding.
-- MFT times are read without a rounding error of about a microsecond.
+- **Files copied from another NTFS volume with Explorer or `Copy-Item` are
+  no longer flagged as timestomped.** Copying can keep the original's
+  MFT-modification time, and 0.6.1 took that for a sign of timestomping. A
+  record is now flagged only if its creation time is more than 1 second
+  older. The others are still counted in the informational finding. Copies
+  made with robocopy are still flagged, since it keeps the creation time.
+- MFT times could be shown up to a microsecond off. They are now cut off at
+  the microsecond, never rounded.
 - **Prefetch data in alternate data streams is found.** A program run from
   a stream, such as `notes.txt:evil.exe`, leaves its Prefetch data in a
   stream of `NOTES.TXT`, which was skipped without a message. It is now read
@@ -108,10 +109,11 @@ commands, output formats, and APIs may change between minor releases.
 
 - **An older `$STANDARD_INFORMATION` creation time is now high (weight 90)
   only if it has zero fractional seconds, and medium (weight 60) if not.**
-  Some timestomping tools set whole seconds, while files moved from another
-  NTFS volume keep their fractions. Extracting a ZIP with Explorer also
-  gives an older whole-second time, and the finding says so. The evidence
-  shows for each older time whether its fractional seconds are zero.
+  Some timestomping tools set whole seconds, while robocopy and Explorer
+  moves from another NTFS volume kept the original fraction in our test.
+  Extracting a ZIP with Explorer can also give an older whole-second time,
+  and the finding says so. Each older time in the evidence is shown with
+  whether its fractional seconds are zero.
   `MftTimestamps` has a new `whole_second_fields`.
 - **"RAN AFTER DOWNLOAD" is now "SAME-NAME EXECUTION DATED AFTER
   DOWNLOAD"**, because the match is by file name. The JSON `status` value
