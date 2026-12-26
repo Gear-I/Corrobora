@@ -941,11 +941,16 @@ class TestMftTimestompingRule:
         assert [(f.severity, f.score) for f in findings] == [(severity, score)]
         assert ordinary_cause in findings[0].description
         shown = {True: "zero", False: "not zero"}
-        assert findings[0].evidence[1:] == tuple(
+        assert findings[0].evidence[1:3] == tuple(
             f"Older $STANDARD_INFORMATION {name}: 2020-01-01T00:00:00+00:00 "
             f"(fractional seconds: {shown[name in whole_second_fields]})"
             for name in ("creation_time", "modification_time")
         )
+        # Only a time in whole seconds can come from a ZIP, so only then is
+        # it said that none was found.
+        notes = findings[0].evidence[3:]
+        assert len(notes) == (severity is Severity.HIGH)
+        assert all(note.startswith("No ZIP file that was read") for note in notes)
 
     def test_does_not_flag_normal_record(self) -> None:
         record = _make_mft_record(likely_timestomped=False)

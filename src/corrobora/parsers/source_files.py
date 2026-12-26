@@ -55,7 +55,7 @@ class SourceFile:
 
     Attributes:
         path: The file.
-        kind: ``"evtx"``, ``"registry"``, ``"prefetch"`` or ``"mft"``.
+        kind: ``"evtx"``, ``"registry"``, ``"prefetch"``, ``"mft"`` or ``"zip"``.
         status: Whether it was read, read in part, or not read.
         sha256: SHA-256 of its bytes on disk, or ``None`` if it could not
             be hashed.

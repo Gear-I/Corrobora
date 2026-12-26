@@ -9,6 +9,15 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- **ZIP files can explain older creation times.** Windows Explorer sets the
+  creation time of an extracted file to the time stored in the ZIP, which
+  looks like timestomping. If a ZIP in the case holds a file with the same
+  name and time, `corrobora-case --analyze` and the GUI now report it in one
+  informational finding per ZIP, which names it, instead of a high finding
+  per file. This works for folders, case zips and disk images, and needs the
+  `SYSTEM` hive for the time zone. `corrobora-correlate` has a new `--zip`
+  option. A ZIP that has to be checked but can't be read is reported, and the
+  command exits with 3.
 - **Synthetic reference disk image** (`scripts/build_reference_image.py`): a
   1 MiB NTFS image with Prefetch data in alternate data streams, and
   expected output to check Corrobora against. See

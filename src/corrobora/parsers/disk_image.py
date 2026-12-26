@@ -30,6 +30,11 @@ well-known paths Windows keeps these artifacts at:
 - ``Users\\*\\NTUSER.DAT``
 - ``Users\\*\\AppData\\Local\\Microsoft\\Windows\\UsrClass.dat``
 
+ZIP files are found through the ``$MFT``, in any folder, but only if a file
+has an older creation time that one could explain (see ``zip_times.py``).
+Their lists of files are read in place, and only a ZIP that could match is
+copied out.
+
 Each user's hives are written to their own ``Users/<name>`` folder under
 their original file names: hives are recognized by exact name, and the
 folder says whose hive it is.
@@ -49,10 +54,14 @@ Command-line usage:
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import re
+import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 import pyewf
@@ -67,6 +76,7 @@ from .case_ingest import (
     discover_artifacts,
 )
 from .command_log import add_logging_options, command_log
+from .zip_times import may_explain, read_zip_members, scan_mft
 
 logger = logging.getLogger(__name__)
 
@@ -583,14 +593,134 @@ def _extract_from_filesystem(  # pylint: disable=too-many-locals
     return unread
 
 
+class _ImageFile(io.RawIOBase):
+    """A file in the image, readable at any position without copying it."""
+
+    def __init__(self, tsk_file: pytsk3.File) -> None:
+        super().__init__()
+        self._file = tsk_file
+        self._size = tsk_file.info.meta.size
+        self._position = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        start = {io.SEEK_SET: 0, io.SEEK_CUR: self._position, io.SEEK_END: self._size}[whence]
+        if start + offset < 0:
+            raise OSError("negative position in the file")
+        self._position = start + offset
+        return self._position
+
+    def tell(self) -> int:
+        return self._position
+
+    def readinto(self, buffer: memoryview) -> int:  # type: ignore[override]
+        size = min(len(buffer), self._size - self._position)
+        if size <= 0:
+            return 0
+        data = self._file.read_random(self._position, size)
+        if not data:
+            raise OSError(f"no data at byte {self._position} of {self._size}")
+        buffer[: len(data)] = data
+        self._position += len(data)
+        return len(data)
+
+
+def _copy_if_matching(
+    fs_info: pytsk3.FS_Info, number: int, destination: Path, wanted: dict[str, set[datetime]]
+) -> bool:
+    """Copy a ZIP file, by its MFT record number, if it could match.
+
+    Raises:
+        Exception: If it can't be read; :mod:`zipfile` raises many kinds.
+    """
+    with io.BufferedReader(_ImageFile(fs_info.open_meta(inode=number))) as file:
+        if not may_explain(read_zip_members(file), wanted):
+            return False
+        file.seek(0)
+        destination.parent.mkdir()
+        with open(destination, "wb") as copy:
+            shutil.copyfileobj(file, copy, 1 << 20)
+    return True
+
+
+def _extract_zips(  # pylint: disable=too-many-locals
+    filesystems: Sequence[pytsk3.FS_Info],
+    staging_root: Path,
+    unread: list[tuple[str, str]],
+    partial_copies: list[str],
+) -> list[tuple[Path, str]]:
+    """Copy the ZIP files that could explain an older creation time.
+
+    A ZIP can be on another volume than the files extracted from it, so the
+    creation times of all volumes are collected first.
+
+    Args:
+        filesystems: The NTFS filesystems, in the order of their folders.
+        staging_root: Where each volume's ``$MFT`` is, in ``vol_<n>``.
+        unread: Gets each ZIP appended that could not be (fully) read.
+        partial_copies: Gets each copy appended that is not complete.
+
+    Returns:
+        The copy of each ZIP, and its path in the image.
+    """
+    wanted: dict[str, set[datetime]] = {}
+    zips: list[tuple[int, int, str]] = []
+    for index in range(len(filesystems)):
+        try:
+            times, found = scan_mft(staging_root / f"vol_{index}" / "$MFT")
+        except OSError as exc:
+            # Already in the list of unread files, if it could not be extracted.
+            logger.debug("No $MFT of volume %d to look for ZIP files in: %s", index, exc)
+            continue
+        for name, moments in times.items():
+            wanted.setdefault(name, set()).update(moments)
+        zips += [(index, number, path) for number, path in found]
+    if not wanted or not zips:
+        return []
+
+    copies: list[tuple[Path, str]] = []
+    for index, number, path in zips:
+        source = f"vol_{index}:{path}"
+        destination = staging_root / f"vol_{index}" / f"zip_{number}" / _safe_name(
+            path.rpartition("/")[2]
+        )
+        try:
+            if not _copy_if_matching(filesystems[index], number, destination, wanted):
+                continue
+        except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+            # Deliberately broad: one damaged file must not stop the others
+            # from being read.
+            logger.warning("Could not read ZIP file '%s' in the image: %s", source, exc)
+            reason = f"could not be read as a ZIP file: {exc or exc.__class__.__name__}"
+            unread.append((source, reason))
+            if not destination.exists():
+                continue
+            partial_copies.append(str(destination))
+        copies.append((destination, source))
+    logger.info(
+        "Checked %d ZIP file(s) in the image for the time of a file with an older creation "
+        "time in whole seconds; %d could match.",
+        len(zips),
+        len(copies),
+    )
+    return copies
+
+
 def load_disk_image(  # pylint: disable=too-many-locals
-    path: str | Path,
+    path: str | Path, *, with_zips: bool = True
 ) -> DiscoveredArtifacts:
     """Extract known Windows artifacts from a disk image and classify them.
 
     Args:
         path: Path to the disk image (E01/EWF, VHD/VHDX, VMDK, or
             raw/dd).
+        with_zips: Whether to look for ZIP files that may explain older
+            creation times.
 
     Returns:
         The classified artifact paths extracted from the image.
@@ -641,6 +771,7 @@ def load_disk_image(  # pylint: disable=too-many-locals
             for copy, source in streams
         )
 
+    zips = _extract_zips(filesystems, staging_root, unread, partial_copies) if with_zips else []
     artifacts = discover_artifacts(staging_root)
     return replace(
         artifacts,
@@ -648,6 +779,9 @@ def load_disk_image(  # pylint: disable=too-many-locals
         origin="disk_image",
         partial_copies=tuple(partial_copies),
         stream_sources=tuple(stream_sources),
+        zip_sources=tuple(
+            (copy.relative_to(staging_root).as_posix(), source) for copy, source in zips
+        ),
     )
 
 

@@ -64,6 +64,7 @@ from ..rules.base import (
     RegistryValueEntry,
     Severity,
     SEVERITY_ORDER,
+    ZipEntry,
 )
 from ..rules.integrity.evtx_record_gap import EvtxRecordNumberGapRule
 from ..rules.integrity.mft_timestomping import MftTimestompingRule
@@ -87,6 +88,7 @@ from .source_files import (
     read_result,
     try_hash_file,
 )
+from .zip_times import creation_times_by_name, read_zip_members, select_zips
 
 __all__ = [
     "CorrelationContext",
@@ -104,11 +106,13 @@ __all__ = [
     "RegistryPersistenceWithoutExecutionRule",
     "RegistryValueEntry",
     "Severity",
+    "ZipEntry",
     "build_context",
     "load_evtx_entries",
     "load_registry_value_entries",
     "load_prefetch_entries",
     "load_mft_entries",
+    "load_zip_entries",
     "log_results",
 ]
 
@@ -409,11 +413,31 @@ def load_mft_entries(
     return _read_files(paths, "mft", "record(s)", read, source_files)
 
 
+def load_zip_entries(
+    paths: Iterable[str | Path], source_files: list[SourceFile] | None = None
+) -> list[ZipEntry]:
+    """List the files in ZIP archives, each tagged with its archive.
+
+    Args:
+        paths: Paths to ZIP archives.
+        source_files: As for :func:`load_evtx_entries`.
+
+    Returns:
+        The files in all archives that could be read.
+    """
+
+    def read(path: str) -> tuple[list[ZipEntry], list[tuple[str, str]]]:
+        return [ZipEntry(path, member) for member in read_zip_members(path)], []
+
+    return _read_files(paths, "zip", "file(s)", read, source_files)
+
+
 def build_context(
     evtx_paths: list[str | Path] | None = None,
     registry_paths: list[str | Path] | None = None,
     prefetch_paths: list[str | Path] | None = None,
     mft_paths: list[str | Path] | None = None,
+    zip_paths: Iterable[str | Path] = (),
 ) -> CorrelationContext:
     """Parse the given source files and build a :class:`CorrelationContext`.
 
@@ -432,6 +456,9 @@ def build_context(
         prefetch_paths: Paths to ``.pf`` files and/or folders of
             ``.pf`` files. Defaults to none.
         mft_paths: Paths to raw ``$MFT`` files. Defaults to none.
+        zip_paths: Paths to ZIP archives that could explain an older
+            creation time in the ``$MFT``. Only those that could, or that
+            can't be read, are hashed and listed in ``source_files``.
 
     Returns:
         The populated :class:`CorrelationContext`.
@@ -441,12 +468,15 @@ def build_context(
     registry_value_entries = tuple(load_registry_value_entries(registry_paths or [], files))
     prefetch_entries = tuple(load_prefetch_entries(prefetch_paths or [], files))
     mft_entries = tuple(load_mft_entries(mft_paths or [], files))
+    wanted = creation_times_by_name(entry.record for entry in mft_entries)
+    zip_entries = tuple(load_zip_entries(select_zips(zip_paths, wanted), files))
     return CorrelationContext(
         evtx_entries=evtx_entries,
         registry_value_entries=registry_value_entries,
         prefetch_entries=prefetch_entries,
         mft_entries=mft_entries,
         source_files=tuple(files),
+        zip_entries=zip_entries,
     )
 
 
@@ -486,7 +516,7 @@ def _main() -> None:
     Usage:
         python correlation_engine.py --evtx FILE [FILE ...]
             --registry FILE [FILE ...] --prefetch PATH [PATH ...]
-            --mft FILE [FILE ...]
+            --mft FILE [FILE ...] --zip FILE [FILE ...]
 
     Any of ``--evtx``, ``--registry``, ``--prefetch``, or ``--mft``
     may be omitted if that artifact type isn't available; rules that
@@ -513,6 +543,14 @@ def _main() -> None:
     parser.add_argument(
         "--mft", nargs="*", default=[], metavar="FILE", help="Raw $MFT file(s)."
     )
+    parser.add_argument(
+        "--zip",
+        nargs="*",
+        default=[],
+        metavar="FILE",
+        help="ZIP file(s) that may explain older creation times in --mft. Also give the "
+        "SYSTEM hive with --registry, for the time zone.",
+    )
     add_logging_options(parser)
     args = parser.parse_args()
 
@@ -520,11 +558,13 @@ def _main() -> None:
         parser.error(
             "At least one of --evtx, --registry, --prefetch, or --mft is required."
         )
+    if args.zip and not args.mft:
+        parser.error("--zip requires --mft")
 
     with command_log(
         parser,
         args,
-        evidence=[*args.evtx, *args.registry, *args.prefetch, *args.mft],
+        evidence=[*args.evtx, *args.registry, *args.prefetch, *args.mft, *args.zip],
     ):
         _run_command(args)
 
@@ -536,6 +576,7 @@ def _run_command(args: argparse.Namespace) -> None:
         registry_paths=args.registry,
         prefetch_paths=args.prefetch,
         mft_paths=args.mft,
+        zip_paths=args.zip,
     )
     logger.info(
         "Loaded %d EVTX record(s), %d registry value(s), %d Prefetch record(s), "
