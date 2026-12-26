@@ -24,7 +24,9 @@ it. A ZIP that could match is also hashed and, in a disk image, copied out.
 
 from __future__ import annotations
 
+import io
 import logging
+import mmap
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -45,6 +47,8 @@ _FILETIME_TICKS_PER_SECOND = 10_000_000
 # zone can still be told apart by their minutes and seconds. A computer with
 # another offset gets no match.
 _OFFSET_STEP = timedelta(minutes=15)
+_LOWEST_OFFSET = timedelta(hours=-12)
+_HIGHEST_OFFSET = timedelta(hours=14)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +114,8 @@ def creation_times_by_name(records: Iterable[MftRecord]) -> dict[str, set[dateti
 
 def fits_some_time_zone(member: ZipMember, creation_time: datetime) -> bool:
     """Whether a stored time is the creation time in some time zone."""
-    return not (creation_time.replace(tzinfo=None) - member.stored_time) % _OFFSET_STEP
+    offset = member.stored_time - creation_time.replace(tzinfo=None)
+    return _LOWEST_OFFSET <= offset <= _HIGHEST_OFFSET and not offset % _OFFSET_STEP
 
 
 def may_explain(members: Iterable[ZipMember], wanted: Mapping[str, set[datetime]]) -> bool:
@@ -163,7 +168,15 @@ def scan_mft(path: str | Path) -> tuple[dict[str, set[datetime]], list[tuple[int
     Raises:
         OSError: If the file can't be read.
     """
-    data = Path(path).read_bytes()
+    with open(path, "rb") as file:
+        if not file.seek(0, io.SEEK_END):
+            return {}, []  # An empty file can't be mapped.
+        # Mapped, not read, as an $MFT can be larger than the free memory.
+        with mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            return _scan_records(data)
+
+
+def _scan_records(data: mmap.mmap) -> tuple[dict[str, set[datetime]], list[tuple[int, str]]]:
     extractor = MftRecordExtractor()
 
     def parse(number: int) -> MftRecord | None:
@@ -183,18 +196,24 @@ def scan_mft(path: str | Path) -> tuple[dict[str, set[datetime]], list[tuple[int
             parent = folder.parent_record_number if folder else None
         return "/" + "/".join(reversed(names))
 
-    records = [record for number in _numbers_to_parse(data) if (record := parse(number))]
-    zips = [
-        (record.record_number, full_path(record))
-        for record in records
-        if record.is_allocated
-        and not record.is_directory
-        and (record.filename or "").lower().endswith(ZIP_SUFFIX)
-    ]
-    return creation_times_by_name(records), zips
+    flagged: list[MftRecord] = []
+    zips: list[tuple[int, str]] = []
+    for number in _numbers_to_parse(data):
+        record = parse(number)
+        if record is None:
+            continue
+        if is_whole_second_creation(record):
+            flagged.append(record)
+        if (
+            record.is_allocated
+            and not record.is_directory
+            and (record.filename or "").lower().endswith(ZIP_SUFFIX)
+        ):
+            zips.append((number, full_path(record)))
+    return creation_times_by_name(flagged), zips
 
 
-def _numbers_to_parse(data: bytes) -> Iterator[int]:
+def _numbers_to_parse(data: mmap.mmap) -> Iterator[int]:
     """The records with a creation time in whole seconds, or with ``.zip`` in them."""
     suffix = ZIP_SUFFIX.encode("utf-16-le")
     for start in range(0, len(data) - _RECORD_SIZE + 1, _RECORD_SIZE):

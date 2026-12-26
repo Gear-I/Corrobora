@@ -123,7 +123,7 @@ def test_the_exit_code_is_logged(case, log_of):
 
 
 def test_an_unexpected_error_is_logged_and_still_raised(tmp_path, case, monkeypatch):
-    def fail(_target):
+    def fail(_target, **_options):
         raise RuntimeError("SecretDetail")
 
     monkeypatch.setattr(case_ingest, "load_case", fail)

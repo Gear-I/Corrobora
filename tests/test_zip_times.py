@@ -5,7 +5,7 @@ synthetic ZIPs (issue 81): the stored local time, converted with the offset
 in use at the time of the extraction.
 """
 
-# pylint: disable=missing-function-docstring,redefined-outer-name
+# pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 from __future__ import annotations
 
@@ -139,6 +139,24 @@ def test_a_zip_that_fits_another_offset_is_named(case):
     assert finding.source_paths == (str(case / "$MFT"), archive)
 
 
+def test_a_zip_whose_time_fits_no_time_zone_is_ignored(case):
+    # Two days apart: the minutes and seconds fit, but no UTC offset does.
+    (case / "$MFT").write_bytes(_record("report.txt", _WINTER + timedelta(days=2)))
+    [finding], context = _findings(case)
+
+    assert finding.evidence[-1].startswith("No ZIP file that could be read")
+    assert not [file for file in context.source_files if file.kind == "zip"]
+
+
+@pytest.mark.parametrize(
+    ("hours", "fits"), [(-12, True), (14, True), (-12.25, False), (14.25, False)]
+)
+def test_only_offsets_in_use_fit(hours, fits):
+    stored = datetime(*_STORED)
+    created = (stored - timedelta(hours=hours)).replace(tzinfo=UTC)
+    assert zip_times.fits_some_time_zone(zip_times.ZipMember("a", stored), created) is fits
+
+
 def test_every_matching_zip_is_named(case):
     copy = _write_zip(case / "copy.zip", "report.txt")
     [finding], _context = _findings(case)
@@ -251,7 +269,7 @@ def image(tmp_path, monkeypatch) -> Path:
     """A disk image with an extracted file, its ZIP, and two other ZIPs."""
     pytest.importorskip("corrobora.parsers.disk_image")
     build = _load_script("build_reference_image")
-    standard = build._standard_information  # pylint: disable=protected-access
+    standard = build._standard_information
     created = reference.filetime(_WINTER).to_bytes(8, "little")
 
     def backdated(is_system: bool) -> bytes:
@@ -280,6 +298,18 @@ def test_a_zip_in_a_disk_image_is_found(image):
     [unread] = document["unread_paths"]
     assert unread["path"] == "vol_0:/Windows/damaged.zip"
     assert "could not be read as a ZIP file" in unread["reason"]
+
+
+def test_an_empty_mft_can_be_scanned(tmp_path):
+    (tmp_path / "MFT").touch()
+    assert zip_times.scan_mft(tmp_path / "MFT") == ({}, [])
+
+
+def test_a_damaged_zip_only_matters_to_the_analysis(image):
+    case_ingest._main([str(image)])  # Would raise SystemExit(3).
+    with pytest.raises(SystemExit) as stopped:
+        case_ingest._main([str(image), "--analyze"])
+    assert stopped.value.code == 3
 
 
 def test_zips_in_a_disk_image_are_left_alone_if_not_needed(image):

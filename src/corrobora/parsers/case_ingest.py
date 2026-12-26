@@ -524,7 +524,7 @@ def _run_command(args: argparse.Namespace) -> None:
         return
 
     try:
-        artifacts = load_case(args.target)
+        artifacts = load_case(args.target, with_zips=args.analyze)
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
         raise SystemExit(1) from exc
