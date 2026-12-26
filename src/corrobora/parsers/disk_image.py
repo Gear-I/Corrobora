@@ -441,7 +441,10 @@ def _unused_path(destination: Path) -> Path:
 
 
 def _extract_prefetch_streams(
-    fs_info: pytsk3.FS_Info, path: str, staging_dir: Path
+    fs_info: pytsk3.FS_Info,
+    path: str,
+    staging_dir: Path,
+    stream_sources: list[tuple[Path, str]],
 ) -> list[tuple[str, Path | None]]:
     """Extract Prefetch data stored in alternate data streams of an entry.
 
@@ -453,6 +456,8 @@ def _extract_prefetch_streams(
         fs_info: The filesystem to read from.
         path: The path in the image of a file or folder.
         staging_dir: Local directory to extract the streams into.
+        stream_sources: Gets each local copy and its path in the image
+            appended.
 
     Returns:
         The same as :func:`_extract_from_filesystem`, for the streams.
@@ -483,6 +488,7 @@ def _extract_prefetch_streams(
             unread.append((stream_path, None))
             continue
         destination.write_bytes(data)
+        stream_sources.append((destination, stream_path))
         logger.warning(
             "Prefetch data in an alternate data stream: '%s', extracted as %s",
             stream_path,
@@ -496,8 +502,11 @@ def _extract_prefetch_streams(
     return unread
 
 
-def _extract_from_filesystem(
-    fs_info: pytsk3.FS_Info, staging_dir: Path, unread_folders: list[str] | None = None
+def _extract_from_filesystem(  # pylint: disable=too-many-locals
+    fs_info: pytsk3.FS_Info,
+    staging_dir: Path,
+    unread_folders: list[str] | None = None,
+    stream_sources: list[tuple[Path, str]] | None = None,
 ) -> list[tuple[str, Path | None]]:
     """Extract every well-known artifact type from one NTFS filesystem.
 
@@ -506,6 +515,8 @@ def _extract_from_filesystem(
         staging_dir: Local directory to extract matched files into.
         unread_folders: Gets the path of each folder appended that exists
             but can't be opened. Any artifact in it is missing.
+        stream_sources: Gets the local copy of each alternate data stream,
+            and its path in the image, appended.
 
     Returns:
         For each file not (fully) extracted, its path in the image, and
@@ -513,6 +524,7 @@ def _extract_from_filesystem(
     """
     unread: list[tuple[str, Path | None]] = []
     folders: list[str] = [] if unread_folders is None else unread_folders
+    sources: list[tuple[Path, str]] = [] if stream_sources is None else stream_sources
 
     def list_folder(path: str) -> list[tuple[str, bool]]:
         try:
@@ -535,7 +547,7 @@ def _extract_from_filesystem(
         for name, is_directory in list_folder(directory_path):
             if directory_path == _PREFETCH_DIR:
                 unread += _extract_prefetch_streams(
-                    fs_info, f"{directory_path}/{name}", staging_dir
+                    fs_info, f"{directory_path}/{name}", staging_dir, sources
                 )
             if is_directory or classify_file(Path(name)) is None:
                 logger.debug(
@@ -560,7 +572,9 @@ def _extract_from_filesystem(
     return unread
 
 
-def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
+def load_disk_image(  # pylint: disable=too-many-locals
+    path: str | Path,
+) -> DiscoveredArtifacts:
     """Extract known Windows artifacts from a disk image and classify them.
 
     Args:
@@ -592,11 +606,15 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
     )
     unread: list[tuple[str, str]] = []
     partial_copies: list[str] = []
+    stream_sources: list[tuple[str, str]] = []
     for index, fs_info in enumerate(filesystems):
         volume_dir = staging_root / f"vol_{index}"
         volume_dir.mkdir(parents=True, exist_ok=True)
         unread_folders: list[str] = []
-        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir, unread_folders):
+        streams: list[tuple[Path, str]] = []
+        for source, partial_copy in _extract_from_filesystem(
+            fs_info, volume_dir, unread_folders, streams
+        ):
             if partial_copy is None:
                 reason = "could not be read from the image"
             else:
@@ -607,6 +625,10 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
             (f"vol_{index}:{folder}", "a folder in the image that could not be opened")
             for folder in unread_folders
         )
+        stream_sources.extend(
+            (copy.relative_to(staging_root).as_posix(), f"vol_{index}:{source}")
+            for copy, source in streams
+        )
 
     artifacts = discover_artifacts(staging_root)
     return replace(
@@ -614,6 +636,7 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
         unread=(*unread, *artifacts.unread),
         origin="disk_image",
         partial_copies=tuple(partial_copies),
+        stream_sources=tuple(stream_sources),
     )
 
 

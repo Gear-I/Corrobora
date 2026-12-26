@@ -136,6 +136,8 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
         partial_copies: The files above that were only partly copied out
             of a disk image. They may parse without an error, but are
             incomplete.
+        stream_sources: ``(copy, source)`` for each file above that was
+            copied out of an alternate data stream in a disk image.
     """
 
     evtx_paths: tuple[str, ...]
@@ -146,6 +148,16 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
     unread: tuple[tuple[str, str], ...] = ()
     origin: str = "folder"
     partial_copies: tuple[str, ...] = ()
+    stream_sources: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def hash_note(self) -> str:
+        """What the hashes of the files are of, for reports."""
+        streams = [
+            f"'{copy}' was copied from the alternate data stream '{source}'."
+            for copy, source in self.stream_sources
+        ]
+        return " ".join([HASH_NOTES[self.origin], *streams])
 
     @property
     def total_count(self) -> int:
@@ -536,7 +548,7 @@ def _run_command(args: argparse.Namespace) -> None:
         source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
         unread=artifacts.unread,
         rule_errors=tuple(engine.rule_errors),
-        hash_note=HASH_NOTES[artifacts.origin],
+        hash_note=artifacts.hash_note,
     )
     log_results(findings, coverage)
     if not coverage.complete:

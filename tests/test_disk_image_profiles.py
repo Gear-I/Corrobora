@@ -385,3 +385,31 @@ def test_a_stream_read_in_part_is_reported_with_its_partial_copy(extract_entry):
 
 def test_an_entry_whose_streams_cannot_be_listed_is_reported(extract_entry):
     assert extract_entry("NOTES.TXT", None) == ([("/Windows/Prefetch/NOTES.TXT", None)], {})
+
+
+def test_reports_say_where_a_stream_was_in_the_image(disk_image, monkeypatch, tmp_path):
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"})
+    volume = _FakeVolume({"/windows/prefetch": [("NOTES.TXT", "file")]}, set())
+    monkeypatch.setattr(volume, "open", lambda _path: entry, raising=False)
+    monkeypatch.setattr(
+        sys.modules["pytsk3"], "TSK_FS_ATTR_TYPE_NTFS_DATA", "data", raising=False
+    )
+    monkeypatch.setattr(
+        disk_image,
+        "_list_directory",
+        lambda _fs, path: [("NOTES.TXT", False)] if path == disk_image._PREFETCH_DIR else [],
+    )
+    monkeypatch.setattr(disk_image, "_extract_file", lambda *_args: True)
+    monkeypatch.setattr(disk_image, "_open_image", lambda _path: None)
+    monkeypatch.setattr(disk_image, "_find_ntfs_filesystems", lambda _image: [volume])
+    monkeypatch.setattr(disk_image.tempfile, "mkdtemp", lambda prefix: str(tmp_path / prefix))
+    image = tmp_path / "case.dd"
+    image.write_bytes(b"")
+
+    artifacts = disk_image.load_disk_image(image)
+
+    assert len(artifacts.prefetch_paths) == 1
+    assert artifacts.hash_note.endswith(
+        "'vol_0/NOTES.TXT_EVIL.EXE-12345678.pf' was copied from the alternate data stream "
+        "'vol_0:/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf'."
+    )
