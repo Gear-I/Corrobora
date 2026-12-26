@@ -1,23 +1,27 @@
-"""ShellBags: the folders Windows Explorer kept view settings for.
+"""ShellBags: the folders in the ``BagMRU`` keys of a user's hives.
 
-Each user's hives hold a tree of keys under ``BagMRU``, where every numbered
-value is one *shell item*, the binary name of a folder:
+Windows keeps a tree of folders there, where every numbered value is one
+*shell item*, the binary name of a folder:
 
 - ``UsrClass.dat``: ``Local Settings\\Software\\Microsoft\\Windows\\Shell\\BagMRU``
 - ``NTUSER.DAT``: ``Software\\Microsoft\\Windows\\Shell\\BagMRU``, and
   ``ShellNoRoam`` instead of ``Shell`` on Windows XP
 
 The value ``2`` of the key ``BagMRU\\0`` is a folder in the folder that value
-``0`` of ``BagMRU`` names, and its own folders are in ``BagMRU\\0\\2``.
+``0`` of ``BagMRU`` names, and its own folders are in ``BagMRU\\0\\2``. Only
+this tree is read, not the view settings that belong to it.
 
-A ZIP file is in this tree if Explorer showed it as a folder. That does not
-show that anything was extracted from it, and a ZIP can be extracted without
-being shown as a folder, so its absence means nothing.
+A ZIP file in this tree suggests that it was shown as a folder. That does not
+show that anything was extracted from it. A ZIP can also be extracted without
+being shown as a folder, so one that is not in the tree can still have been
+extracted.
 
-The layouts of the items below were checked against items that Windows 11
-Insider build 10.0.26300 made for synthetic folders and ZIP files. No hive
-written by Windows was used for that. Any other item is listed as not
-recognized, with its type and size, so that it can be looked up in the hive.
+Drives, "This PC", and the current layout (version 9) of files, folders, and
+folders in a ZIP were checked against items that Windows 11 Insider build
+10.0.26300 made for synthetic files. No hive written by Windows was used for
+that. Versions 3, 7 and 8, items with only a short name, and the names of
+the other special folders were not checked in this way. Items of any other
+type are listed as not recognized, so that they can be looked up in the hive.
 
 Command-line usage:
     corrobora-shellbags <hive-file>
@@ -29,7 +33,7 @@ import argparse
 import logging
 import struct
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
 from uuid import UUID
@@ -99,10 +103,12 @@ class ShellItem:  # pylint: disable=too-many-instance-attributes
             item, in UTC and steps of 2 seconds.
         modified: Modification time, likewise.
         accessed: Access time, likewise.
-        mft_record: The folder or file's record number in the ``$MFT``.
-        mft_sequence: The sequence number of that record.
-        zip_time: The time shown for a folder in a ZIP, as the text Windows
-            stored. Its format depends on the user's settings.
+        file_number: The folder or file's number on its volume. On NTFS it
+            is the record number in the ``$MFT``.
+        sequence: The sequence number that goes with it.
+        zip_time: The time of a folder in a ZIP, as the text Windows
+            stored, which can be ``N/A``.
+        problem: What could not be read, or ``None``.
     """
 
     kind: ItemKind
@@ -110,9 +116,10 @@ class ShellItem:  # pylint: disable=too-many-instance-attributes
     created: datetime | None = None
     modified: datetime | None = None
     accessed: datetime | None = None
-    mft_record: int | None = None
-    mft_sequence: int | None = None
+    file_number: int | None = None
+    sequence: int | None = None
     zip_time: str | None = None
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,20 +127,22 @@ class ShellBag:
     """One folder in the ``BagMRU`` tree.
 
     Attributes:
-        path: Its full path, from the names of the items above it.
+        path: The names of the items above it, and its own.
         item: The item itself.
         key_path: The key that holds it.
         value_name: The number of its value in that key.
+        problem: What could not be read, or ``None``.
     """
 
     path: str
     item: ShellItem
     key_path: str
     value_name: str
+    problem: str | None = None
 
     @property
     def is_zip_file(self) -> bool:
-        """Whether this is a ZIP file that was shown as a folder."""
+        """Whether this is the entry of a ZIP file."""
         return self.item.kind is ItemKind.FILE and self.item.name.lower().endswith(".zip")
 
 
@@ -164,8 +173,15 @@ def _short_file_entry(data: bytes, modified: datetime | None) -> ShellItem | Non
         name = _text(data, 14)
     else:
         name = data[14:].split(b"\x00")[0].decode("ascii", errors="replace")
+    if not name:
+        return None
     item_kind = ItemKind.FOLDER if kind & 1 else ItemKind.FILE
-    return ShellItem(item_kind, name, modified=modified) if name else None
+    return ShellItem(
+        item_kind,
+        name,
+        modified=modified,
+        problem="only the short name and modification time could be read",
+    )
 
 
 def _file_entry(data: bytes) -> ShellItem | None:
@@ -181,13 +197,13 @@ def _file_entry(data: bytes) -> ShellItem | None:
         start >= 0x0E
         and len(extension) > 20
         and struct.unpack_from("<I", extension, 4)[0] == _EXTENSION_SIGNATURE
+        and struct.unpack_from("<H", extension, 2)[0] in _LONG_NAME_OFFSETS
     )
     if not has_extension:
         return None if is_delegate else _short_file_entry(data, modified)
 
     version = struct.unpack_from("<H", extension, 2)[0]
-    known = [offset for since, offset in _LONG_NAME_OFFSETS.items() if since <= version]
-    name = _text(extension, known[-1]) if known else ""
+    name = _text(extension, _LONG_NAME_OFFSETS[version])
     if not name:
         return None
     record = sequence = None
@@ -202,18 +218,18 @@ def _file_entry(data: bytes) -> ShellItem | None:
         created=_dos_time(extension, 8),
         modified=modified,
         accessed=_dos_time(extension, 12),
-        mft_record=record,
-        mft_sequence=sequence,
+        file_number=record,
+        sequence=sequence,
     )
 
 
 def _zip_folder(data: bytes) -> ShellItem | None:
     """Decode a folder inside a ZIP.
 
-    Windows doesn't set bytes 2 to 9 or the last 4 of these items: they hold
-    whatever was in memory, which can look like the type of another item. So
-    they are told apart by their structure: the lengths of the name and of
-    the parent's path have to fit the item exactly.
+    In the items measured, bytes 2 to 9 and the last 4 varied with no known
+    meaning, so the type in byte 2 can look like that of another item. They
+    are told apart by their structure instead: the lengths of the name and
+    of the parent's path have to fit the item exactly.
     """
     if len(data) < 0x5C or not data[0x20] & _DIRECTORY:
         return None
@@ -224,11 +240,10 @@ def _zip_folder(data: bytes) -> ShellItem | None:
         return None
     if any(data[name_end : name_end + 2]) or any(data[parent_end : parent_end + 2]):
         return None
-    time = _text(data[:0x54], 0x24)
     return ShellItem(
         ItemKind.ZIP_FOLDER,
         data[0x5C:name_end].decode("utf-16-le", errors="replace"),
-        zip_time=time if any(character.isdigit() for character in time) else None,
+        zip_time=_text(data[:0x54], 0x24),
     )
 
 
@@ -237,7 +252,8 @@ def _recognize(data: bytes) -> ShellItem | None:
     if in_zip is not None:
         return in_zip
     kind = data[2]
-    if kind == 0x1F and len(data) >= 20:
+    # Either only a GUID, or a GUID and an extension.
+    if kind == 0x1F and (len(data) == 20 or data[26:28] == b"\xef\xbe"):
         guid = str(UUID(bytes_le=data[4:20]))
         return ShellItem(ItemKind.ROOT, _ROOT_NAMES.get(guid, f"{{{guid.upper()}}}"))
     if kind & 0x70 == 0x20 and data[4:6] == b":\\":
@@ -254,19 +270,26 @@ def parse_shell_item(data: bytes) -> ShellItem:
         data: The value's data: one item, then two zero bytes.
 
     Returns:
-        The item. One that is damaged or of another type is returned with
-        the kind :attr:`ItemKind.UNRECOGNIZED`, never left out.
+        The item. One with another type or a wrong size is returned with the
+        kind :attr:`ItemKind.UNRECOGNIZED`.
     """
     size = int.from_bytes(data[:2], "little")
     if size < 3 or size > len(data):
-        return ShellItem(ItemKind.UNRECOGNIZED, f"[damaged item, {len(data)} bytes]")
+        return _unrecognized(f"item size does not fit its data, {len(data)} bytes")
     try:
         item = _recognize(data[:size])
     except struct.error:
         item = None
-    return item or ShellItem(
-        ItemKind.UNRECOGNIZED, f"[item of type 0x{data[2]:02X}, {size} bytes, not recognized]"
-    )
+    if item is None:
+        item = _unrecognized(f"item of type 0x{data[2]:02X}, {size} bytes, not recognized")
+    if any(data[size:]):
+        extra = f"{len(data) - size} bytes after the item were not read"
+        item = replace(item, problem=f"{item.problem}; {extra}" if item.problem else extra)
+    return item
+
+
+def _unrecognized(reason: str) -> ShellItem:
+    return ShellItem(ItemKind.UNRECOGNIZED, f"[{reason}]", problem=reason)
 
 
 def _bagmru_numbers(key_path: str) -> tuple[str, tuple[str, ...]] | None:
@@ -289,23 +312,32 @@ def read_shellbags(values: Iterable[RegistryValue]) -> list[ShellBag]:
         values: Values of a single hive; all others are ignored.
 
     Returns:
-        Every folder, in the order of the values. If an item above one is
-        missing, its place in the path is shown as ``[missing]``.
+        One entry for each numbered value, in the order of the values. If
+        an item above one is missing, its place in the path is shown as
+        ``[missing]``.
     """
     items: dict[tuple[str, tuple[str, ...]], tuple[ShellItem, RegistryValue]] = {}
     for value in values:
         location = _bagmru_numbers(value.key_path) if value.name.isdigit() else None
-        if location is None or value.value_type != _REG_BINARY:
+        if location is None:
             continue
         root, numbers = location
-        items[root, (*numbers, value.name)] = parse_shell_item(value.raw_data_bytes), value
+        if value.value_type == _REG_BINARY:
+            item = parse_shell_item(value.raw_data_bytes)
+        else:
+            item = _unrecognized(f"value of type {value.value_type_str}, not a shell item")
+        items[root, (*numbers, value.name)] = item, value
 
     bags = []
     for (root, numbers), (item, value) in items.items():
         above = [items.get((root, numbers[:depth])) for depth in range(1, len(numbers))]
         names = [found[0].name if found else "[missing]" for found in above]
         path = "\\".join([*names, item.name])
-        bags.append(ShellBag(path, item, value.key_path, value.name))
+        problems = [item.problem] if item.problem else []
+        if not all(above):
+            problems.append("an item above it is missing")
+        problem = "; ".join(problems) or None
+        bags.append(ShellBag(path, item, value.key_path, value.name, problem))
     return bags
 
 
@@ -364,9 +396,11 @@ def _describe(item: ShellItem) -> list[str]:
         ("Accessed", item.accessed),
     ):
         if moment is not None:
-            details.append(f"{label}={moment.isoformat()}")
-    if item.mft_record is not None:
-        details.append(f"MFT record={item.mft_record}, sequence={item.mft_sequence}")
+            details.append(f"{label} (copy in item)={moment.isoformat()}")
+        elif item.kind in (ItemKind.FILE, ItemKind.FOLDER):
+            details.append(f"{label} (copy in item)=not available")
+    if item.file_number is not None:
+        details.append(f"File number={item.file_number}, sequence={item.sequence}")
     if item.zip_time is not None:
         details.append(f"Time in ZIP={item.zip_time}")
     return details
@@ -383,24 +417,35 @@ def _run_command(hive_path: str) -> None:
         log_source_files(logger, [failed], HASH_NOTES["files"])
         raise SystemExit(1) from exc
     if read is None:
-        logger.error("The hive holds no ShellBags (no BagMRU key).")
+        logger.error("No BagMRU key was found. Searched for: %s", "; ".join(_BAGMRU_PATHS))
+        source_file = read_result(hive_path, "registry", hashed, "part(s)", [])
+        log_source_files(logger, [source_file], HASH_NOTES["files"])
         raise SystemExit(1)
 
     keys, values = read
     written = {key.path: key.last_written for key in keys}
     parts = [(f.path or "path unknown", f.reason) for f in parser.parse_failures]
-    for bag in read_shellbags(values):
-        item = bag.item
-        details = _describe(item)
-        # Written again when the order of the folders in the key changes, so
-        # it is a time of the key, not of this folder.
+    bags = read_shellbags(values)
+    for bag in bags:
+        details = _describe(bag.item)
+        # A time of the key, which can hold many folders, not of this one.
         where = f"{bag.key_path}\\{bag.value_name}"
+        if bag.problem:
+            details.append(f"Problem: {bag.problem}")
         details.append(f"{where} (key last written {written.get(bag.key_path)})")
         logger.info("SHELLBAG %s | %s", bag.path, " | ".join(details))
-        if item.kind is ItemKind.UNRECOGNIZED:
-            parts.append((where, item.name))
+        if bag.problem:
+            parts.append((where, bag.problem))
+    logger.info(
+        "Listed %d ShellBag(s). The times in them were copied from the file system, in steps of "
+        "2 seconds. They do not show when a folder was opened. Transaction logs of the hive are "
+        "not read, so the latest changes may be missing.",
+        len(bags),
+    )
 
-    source_file = read_result(hive_path, "registry", hashed, "ShellBag(s)", parts)
+    source_file = read_result(
+        hive_path, "registry", hashed, "ShellBag(s), key(s) or value(s)", parts
+    )
     log_source_files(logger, [source_file], HASH_NOTES["files"])
     if source_file.status is not ReadStatus.READ:
         raise SystemExit(INCOMPLETE_EXIT_CODE)

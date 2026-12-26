@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import struct
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -101,12 +102,12 @@ def test_items_made_by_windows():
     assert (archive.kind, archive.name) == (ItemKind.FILE, "Sample files.zip")
     assert archive.modified == datetime(2026, 12, 26, 20, 2, 42, tzinfo=UTC)
     # What Windows gave as the file's number and sequence.
-    assert (archive.mft_record, archive.mft_sequence) == (2824827, 29)
+    assert (archive.file_number, archive.sequence) == (2824827, 29)
 
     docs = parse_shell_item(item("docs"))
     assert (docs.kind, docs.name) == (ItemKind.ZIP_FOLDER, "docs")
     assert docs.zip_time == "01/15/2025  12:00:02"
-    assert parse_shell_item(item("implied")).zip_time is None
+    assert parse_shell_item(item("implied")).zip_time == "N/A"
 
 
 @pytest.mark.parametrize("kind", [0x00, 0x1F, 0x2F, 0x31, 0x74, 0xF3])
@@ -148,7 +149,9 @@ def test_a_missing_item_shows_in_the_path(tmp_path):
     hive.write_bytes(zip_tree(*_IN_ZIP))
     values = RegistryHiveParser(hive).parse()[1]
     kept = [value for value in values if not value.key_path.endswith("BagMRU\\0")]
-    assert "This PC\\[missing]\\Sample files.zip" in {bag.path for bag in read_shellbags(kept)}
+    [archive] = [bag for bag in read_shellbags(kept) if bag.is_zip_file]
+    assert archive.path == "This PC\\[missing]\\Sample files.zip"
+    assert archive.problem == "an item above it is missing"
 
 
 def test_the_command_lists_every_folder(tmp_path, caplog):
@@ -160,7 +163,8 @@ def test_the_command_lists_every_folder(tmp_path, caplog):
     lines = [message for message in caplog.messages if message.startswith("SHELLBAG ")]
     assert len(lines) == 7
     [archive] = [line for line in lines if "\\C:\\Sample files.zip |" in line]
-    assert "MFT record=2824827, sequence=29" in archive
+    assert "File number=2824827, sequence=29" in archive
+    assert "Listed 7 ShellBag(s)." in caplog.text
     assert "BagMRU\\0\\0\\1 (key last written 2026-12-26 21:00:00+00:00)" in archive
 
 
@@ -183,7 +187,7 @@ def test_a_hive_without_shellbags_exits_with_1(tmp_path, caplog):
     with pytest.raises(SystemExit) as stopped:
         shellbags._main([str(hive)])
     assert stopped.value.code == 1
-    assert "holds no ShellBags" in caplog.text
+    assert "No BagMRU key was found" in caplog.text
 
 
 def test_an_item_with_only_a_short_name():
@@ -191,3 +195,36 @@ def test_an_item_with_only_a_short_name():
     data = bytes.fromhex("1a003100000000009a5d18a0100053484f525400000000000000") + b"\x00\x00"
     short = parse_shell_item(data)
     assert (short.kind, short.name) == (ItemKind.FOLDER, "SHORT")
+    assert short.problem == "only the short name and modification time could be read"
+
+
+def test_an_unknown_layout_falls_back_to_the_short_name():
+    data = item("zip").replace(bytes.fromhex("09000400efbe"), bytes.fromhex("14000400efbe"))
+    archive = parse_shell_item(data)
+    assert archive.name == "SAMPLE~1.ZIP" and archive.problem
+
+
+def test_a_longer_item_is_not_read_as_a_special_folder():
+    data = b"\x3c\x00\x1f\x50" + b"\x11" * 56
+    assert parse_shell_item(data).kind is ItemKind.UNRECOGNIZED
+
+
+def test_data_after_an_item_is_reported():
+    data = bytes.fromhex(ITEMS["drive"]) + item("zip")
+    drive = parse_shell_item(data)
+    assert drive.name == "C:"
+    assert drive.problem == "112 bytes after the item were not read"
+
+
+def test_a_value_of_another_type_is_listed(tmp_path):
+    hive = tmp_path / "UsrClass.dat"
+    hive.write_bytes(zip_tree())
+    values = RegistryHiveParser(hive).parse()[1]
+    changed = [
+        replace(value, value_type=1, value_type_str="RegSZ")
+        if value.key_path.endswith("BagMRU\\0\\0")
+        else value
+        for value in values
+    ]
+    problems = [bag.problem for bag in read_shellbags(changed) if bag.problem]
+    assert problems == ["value of type RegSZ, not a shell item"] * 2

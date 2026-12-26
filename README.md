@@ -39,12 +39,12 @@ interpretation to the examiner.
   them; backdating only those fields can look the same. If a ZIP file in the
   case holds a file with the same name and time, and the `SYSTEM` hive gives
   the time zone, a high finding becomes informational and names the ZIP, as
-  extracting it with Windows Explorer can cause this. If ShellBags show that
-  Explorer opened a ZIP of that name as a folder, the finding says so.
+  extracting it with Windows Explorer can cause this. If ShellBags list a
+  ZIP of that name, the finding says so.
 - **ShellBags parser** -- lists the folders in a user's ShellBags with their
-  full path, times and `$MFT` record number, including ZIP files opened as a
-  folder and the folders in them. Items of other types are listed as not
-  recognized.
+  path, the times and file number copied into them (the `$MFT` record number
+  on NTFS), ZIP files listed like a folder, and the folders in them. Items
+  of other types are listed as not recognized.
 - **Program-execution corroboration** -- normalizes execution evidence
   from Prefetch, EVTX (Security 4688 / Sysmon 1), Registry BAM/DAM, and
   UserAssist into one common record, then reports whether the sources agree
@@ -429,9 +429,10 @@ E01 or raw disk images (the `images` extra provides the libraries for
 both tools). Corrobora itself doesn't need Chronoscope; the plugin is
 loaded only by Chronoscope. Registry transaction logs
 (`.LOG1`/`.LOG2`) are not applied, here or in the rest of Corrobora: a
-hive with unflushed changes is parsed as it is on disk. Only the
-Chronoscope plugin warns about it. Elsewhere, recent BAM or UserAssist
-entries may be missing without notice.
+hive with unflushed changes is parsed as it is on disk. The
+Chronoscope plugin warns about it. Elsewhere, recent BAM, UserAssist
+or ShellBags entries may be missing, and only `Corrobora-shellbags` says
+so.
 
 ## Using Corrobora from Crush
 
@@ -575,12 +576,13 @@ Known limitations of the evidence itself:
   extraction under another time zone setting is not matched. Only files named
   `.zip` are checked and, in a disk image, only those on NTFS volumes that
   are not deleted.
-- **ShellBags show that Explorer kept settings for a folder**, not when it
-  was opened or what was done there. A ZIP in them was shown as a folder,
-  which does not mean that files were extracted, and a ZIP that is not in
-  them can still have been extracted. The parser was checked against items
-  that one Windows 11 Insider build (10.0.26300) made for synthetic files,
-  not against a hive written by Windows. Network locations, phones and
+- **ShellBags list folders that Windows recorded for a user**, not when they
+  were opened or what was done there. A ZIP in them was probably shown as a
+  folder, which does not mean that files were extracted, and a ZIP that is
+  not in them can still have been extracted. Only the current item layout
+  was checked, against items that one Windows 11 Insider build (10.0.26300)
+  made for synthetic files, not against a hive written by Windows. Older
+  layouts are decoded but were not checked. Network locations, phones and
   Control Panel pages are not decoded.
 
 Scope:
