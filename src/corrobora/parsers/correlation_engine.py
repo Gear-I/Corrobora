@@ -72,6 +72,7 @@ from ..rules.persistence.registry_vs_prefetch import RegistryPersistenceWithoutE
 from ..rules.program_execution.prefetch_vs_evtx import PrefetchExecutionWithoutEvtxRule
 from ..rules.rule_registry import DEFAULT_RULES
 from .command_log import add_logging_options, command_log
+from .data_streams import prefetch_streams_in_folder
 from .evtx import EvtxParser
 from .mft import MftParser
 from .prefetch import PrefetchParser
@@ -341,11 +342,19 @@ def _prefetch_files(
             continue
         try:
             yield from sorted(f for f in Path(path).iterdir() if f.suffix.lower() == ".pf")
+            streams, unread = prefetch_streams_in_folder(Path(path))
         except OSError as exc:
             logger.error("Skipping Prefetch folder '%s': %s", path, exc)
             reason = f"folder could not be listed: {exc.strerror or exc}"
             source_files.append(
                 SourceFile(str(path), "prefetch", ReadStatus.FAILED, None, reason)
+            )
+            continue
+        yield from streams
+        for entry, reason in unread:
+            logger.warning("'%s': %s", entry, reason)
+            source_files.append(
+                SourceFile(str(entry), "prefetch", ReadStatus.FAILED, None, reason)
             )
 
 

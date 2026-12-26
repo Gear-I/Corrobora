@@ -61,6 +61,7 @@ from .Base import (
     ParseFailure as CommonParseFailure,
 )
 from .command_log import add_logging_options, command_log
+from .data_streams import prefetch_streams_in_folder
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -796,8 +797,14 @@ def parse_folder(
             for f in folder.iterdir()
             if f.suffix.lower() == _EXPECTED_EXTENSION and not os.path.isdir(f)
         )
+        streams, unread_streams = prefetch_streams_in_folder(folder)
     except OSError as exc:
         raise PrefetchFileError(f"Could not list folder {folder}: {exc}") from exc
+
+    pf_files += streams
+    for path, reason in unread_streams:
+        logger.warning("'%s': %s", path, reason)
+        outcomes.append(SourceFile(str(path), "prefetch", ReadStatus.FAILED, None, reason))
 
     logger.info("Found %d .pf file(s) in %s", len(pf_files), folder)
     log_skipped_names(logger, folder, pf_files)

@@ -60,6 +60,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .command_log import add_logging_options, command_log
+from .data_streams import prefetch_streams
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -209,7 +210,15 @@ def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterato
     def on_error(exc: OSError) -> None:
         on_unread(str(exc.filename or folder), exc.strerror or str(exc))
 
+    def streams_of(path: Path) -> list[Path]:
+        try:
+            return prefetch_streams(path)
+        except OSError as exc:
+            on_unread(str(path), f"its data streams could not be listed: {exc.strerror or exc}")
+            return []
+
     for parent, folders, names in os.walk(folder, onerror=on_error):
+        yield from streams_of(Path(parent))
         for name in list(folders):
             path = os.path.join(parent, name)
             try:
@@ -224,6 +233,7 @@ def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterato
                 # Not Path.is_file(), which can return False when access is denied.
                 if stat.S_ISREG(entry.stat().st_mode):
                     yield entry
+                    yield from streams_of(entry)
                 else:
                     on_unread(str(entry), "not a regular file")
             except OSError as exc:
