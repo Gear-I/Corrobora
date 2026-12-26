@@ -498,7 +498,9 @@ Output formats, commands, and APIs may change between releases.
 **Not validated for evidentiary use.** Results are leads for examiner
 review, not conclusions. Verify anything that matters against the
 source artifacts, e.g. with `Corrobora-corroborate --list-evidence`,
-which lists every record behind a result.
+which lists every record behind a result. A
+[draft validation plan](docs/validation-plan.md) says what would have to
+be tested; none of its tests have been run.
 
 What has and hasn't been tested:
 

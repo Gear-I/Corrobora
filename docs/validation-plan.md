@@ -1,0 +1,268 @@
+# Validation plan (draft)
+
+**Status: draft. No test in this plan has been run.** Corrobora is not
+validated, and having a plan does not change that.
+
+This plan says what Corrobora claims, how each claim will be tested, and what
+counts as a pass. It is fixed **before** testing starts, so that the criteria
+can't be fitted to the results.
+
+It covers the tool, not a laboratory. A laboratory that wants to use Corrobora
+still has to verify it with its own systems, procedures and rules. This plan
+does not claim to meet any standard, such as ISO/IEC 17025.
+
+## 1. Intended use
+
+What a passed validation would support:
+
+> An examiner uses Corrobora on a verified copy of the evidence to find
+> records worth checking. The examiner confirms each result they rely on in
+> the source artifact.
+
+What it would not support, whatever the results:
+
+- Concluding from a finding alone that a file was timestomped, that a person
+  ran a program, or that someone intended anything.
+- Concluding from "no findings" that nothing happened.
+- Using Corrobora as the only tool behind a statement in a report.
+
+## 2. Scope of the first round
+
+| Part | In the first round | Left out for now |
+|---|---|---|
+| Commands | `corrobora-mft`, `corrobora-case --analyze`, `corrobora-corroborate` | The GUI, `corrobora-correlate`, the Hindsight link, Chronoscope and Crush |
+| Findings | `mft_si_older_than_fn`, with the ZIP match | The other rules |
+| Results | *Corroborated*, *Partially Corroborated*, *Needs Review* | Application Corroboration scores (GUI) |
+| Input | Case folders and raw disk images | E01, VHD/VHDX and VMDK images, damaged images |
+| Systems | Windows 10 and release builds of Windows 11, on NTFS | Windows Server, Windows 8.1 and older, ReFS |
+
+These two results come first because people are most likely to rely on them.
+The parsers behind them are tested first, since a finding can't be better than
+the values it compares. Anything left out stays described as not validated.
+
+## 3. Rules for every test
+
+1. **One exact version.** All tests use one released version, named by its tag
+   and commit. If a bug is fixed during testing, the fix gets a new version and
+   section 9 says what is run again.
+2. **Known answers first.** What was done is written down, or logged by a
+   script, before Corrobora is run.
+3. **New data.** Data that was used to design a rule can't validate it. The
+   measurements in [issue 81](https://github.com/Gear-I/Corrobora/issues/81)
+   and the three timed runs in `TimestampSemantics` count as development data.
+4. **Hashes.** Every input is hashed when it is made or downloaded, and
+   compared with that hash before and after each run. A changed input is a
+   failure.
+5. **Everything is reported.** Failed, stopped and skipped tests are in the
+   report with the reason. A test is not repeated until it passes.
+6. **Changes to the plan are recorded.** A criterion changed after testing
+   started is listed with the old value, the new value and the reason.
+7. **Private data stays private.** Data from real computers is kept outside the
+   repository, and only totals are published. Bugs get a synthetic fixture.
+
+## 4. Test systems and data
+
+**Test machines** (virtual or physical, with invented accounts and files):
+
+| System | Used for |
+|---|---|
+| Windows 10 22H2 | All tests |
+| Windows 11, a current release build | All tests |
+| Windows 11, a second release build | Timestomping and program execution, to see if results differ between builds |
+
+Edition, build, time zone, file system, audit policy and antivirus are recorded
+for each. At least one machine has a time zone with daylight saving time, and
+the ZIP tests are run with files dated in both summer and winter time.
+
+**Public data:** disk images with documented contents, such as those from NIST's
+CFReDS. For each, the report names the source, the licence or terms, the
+SHA-256 and where the documented answers come from. An image without documented
+answers can be used to compare tools, but not to measure missed findings.
+
+## 5. Tests
+
+### A. Parsers: are the values right?
+
+Each parser is compared with a tool that does not share its parsing library.
+
+| ID | What is compared | Corrobora reads it with | Compared with |
+|---|---|---|---|
+| A1 | `$MFT`: record number, in use or not, names, the 8 `$STANDARD_INFORMATION` and `$FILE_NAME` times, zero fractions | Its own parser | MFTECmd |
+| A2 | Prefetch: program name, run count, every run time | libscca | PECmd. Not plaso, which uses libscca too |
+| A3 | Security 4688 and Sysmon 1: record number, time, program path | python-evtx | EvtxECmd |
+| A4 | BAM/DAM and UserAssist: program, time, run count | python-registry | RECmd, or libregf with a separate decoder |
+| A5 | The ZIP entries' names and stored times | Python's `zipfile` | 7-Zip's listing |
+| A6 | Files taken out of a disk image: SHA-256 | pytsk3 | The same files copied out by another tool that does not use The Sleuth Kit |
+
+Every record is compared, not a sample. The commands don't print every
+value, so Corrobora's values are read through its Python parsers. Records that only one of the tools
+lists are counted too. Each difference is explained by looking at the raw bytes,
+since the other tool can be wrong.
+
+**Pass:** no difference caused by an error in Corrobora. Differences in
+precision or in what a tool chooses to show are allowed if the report lists
+them.
+
+### B. `mft_si_older_than_fn`: are older creation times reported correctly?
+
+Two questions are kept apart:
+
+- **B1. Is the statement true?** The finding says that one recorded time is
+  older than another, by more than 1 second. This has a right answer for every
+  record, taken from the values checked in A1.
+- **B2. How often does it point to a changed time?** This depends on what was
+  done to the files. It is measured per action and never given as one accuracy
+  figure, since that would depend on how many files of each kind were tested.
+
+**Actions for B2.** Each is done on every test machine with at least 20 files,
+in 3 separate runs. For each action the report gives the number of files with a
+high, medium, informational or no finding.
+
+| Group | Actions |
+|---|---|
+| Ordinary | Create, edit, rename, move on the same volume |
+| Ordinary | Copy and move from NTFS, FAT32 and exFAT with Explorer, `Copy-Item`, `Move-Item`, `xcopy` and robocopy |
+| Ordinary | Extract a ZIP with Explorer, `Expand-Archive`, `tar.exe` and 7-Zip, with files dated in summer and in winter |
+| Ordinary | Install a program with an installer, sync a folder with a cloud client, restore from a backup |
+| Changed on purpose | Set an older creation time with zero fractions, and with a realistic fraction |
+| Changed on purpose | Set an older time, then rename or move the file on the same volume |
+| Changed on purpose | Set a creation time less than 1 second older, or newer |
+| Changed on purpose | Set only the modification or access time |
+| Changed on purpose | Set an older time equal to one stored in a ZIP in the case, for a file of the same name |
+
+Some of these are expected to be missed, or explained by a ZIP that has nothing
+to do with it. They are included because an examiner needs to know that.
+
+**Pass for B1:** every reported record meets the rule, and every record that
+meets the rule is reported, with the severity that the README describes.
+
+**Pass for B2:** there is no pass mark. The result is the table itself, and the
+README must agree with it. An ordinary action that gives a high finding has to be
+named in the finding's text, or the rule has to change.
+
+### C. Program execution: do agreeing sources belong to one run?
+
+Runs are started by a script that logs each process's start and exit time, path
+and user. Runs from Explorer are started by hand or by input automation, with
+the same log.
+
+**C1. How far apart are the times?** For each source, the difference between its
+time and the logged start (or exit, for BAM) is measured, for at least 100 runs
+per machine. The report gives the smallest, median, 95th and 99th percentile
+and largest difference. UserAssist's meaning is settled first, with
+[userassist-measurement.md](userassist-measurement.md).
+
+**C2. Are the results right?** The correlation windows to be tested are chosen
+from C1 on **one** machine, written down, and then tested on the **others**.
+Cases:
+
+| Case | What the result should say |
+|---|---|
+| One run, every source on | Sources agree, and the times belong to that run |
+| Two runs of one program, inside and outside the window | The times that agree belong to one run |
+| Two programs with the same name in different folders, close together | Agreement is expected, as only names are compared. The report has to say so |
+| The same program run by two users | As above |
+| A program still running when the data is collected | No exit time is claimed for that run |
+| Auditing off, or the log rolled over | Missing events are not called a sign of deletion |
+| Prefetch off, or its file deleted | As above |
+| A program that was present but never run | No agreement |
+| A renamed program | The name that was run is reported |
+
+For each window the report gives two error rates:
+
+- **Wrong agreement:** *Corroborated* or *Partially Corroborated*, but the
+  agreeing records come from different runs.
+- **Missed agreement:** at least two sources recorded the run, but the result is
+  *Needs Review*.
+
+**Pass:** no wrong agreement except in the cases marked above as expected, and
+missed agreement in at most 5% of runs, for at least one window. If no window
+passes, none is recommended.
+
+### D. Does it fail safely?
+
+| ID | Test | Pass |
+|---|---|---|
+| D1 | Hash every input before and after every run in A to C | No input changes |
+| D2 | Run every case twice, and once on another operating system | The JSON output with `--relative-paths` is identical |
+| D3 | Cut files short, overwrite parts of them, or remove read permission | Every affected file is listed as unread or incomplete, and the exit code is not 0 |
+| D4 | Watch network activity during the runs | Corrobora makes no connection |
+| D5 | Put the output inside the evidence | Refused before anything is written |
+
+D3 only covers damage that can be noticed. A changed value in a file with no
+checksum can't be, and the report has to say so.
+
+## 6. Reading the numbers
+
+- Rates are given as counts ("0 of 300"), with a 95% confidence interval.
+- No errors does not mean an error rate of zero. With none in 300 independent
+  runs, the true rate can still be about 1%.
+- Files handled in one operation are not independent. For B2 the 3 runs per
+  machine count, not the number of files. That makes 9 runs per action on
+  three machines: even if all 9 agree, up to about 30% of other runs could
+  still differ. More runs are needed for a tighter figure.
+- Results hold for the systems and actions tested. They don't show how often
+  something happens in real cases.
+
+## 7. Independent repetition
+
+Everything above can be run by the project itself, which is not independent.
+Before a validation report is called final:
+
+- At least two examiners who did not work on Corrobora repeat tests B and C on
+  their own machines, from the published instructions alone.
+- Their results are published as they are, also if they differ, with their names
+  only if they agree.
+- Differences are explained, or listed as open.
+
+## 8. The report
+
+One report per validated version, in `docs/validation/`, with:
+
+- The version, commit, dependencies and Python version.
+- The systems, data and hashes, and the exact commands.
+- Every result with its counts, every failure and every change to the plan.
+- Who ran which tests, and any interest they have in the project.
+- What was not tested.
+
+Test scripts and synthetic data are published with it, so that others can repeat
+the tests.
+
+Until the report is final, the README keeps saying "Not validated for
+evidentiary use". Afterwards it may only name the version, the functions and the
+systems that passed, with a link to the report.
+
+## 9. After a change
+
+| Change | Run again |
+|---|---|
+| A parser, or the library it uses | Its test in A, and the tests that use its values |
+| The timestomping rule or the ZIP match | B |
+| The program-execution logic | C |
+| Reading files or images, or writing output | A6 and D |
+| A new Windows feature release | B and C on that release |
+| Only documentation, or the GUI | None of these |
+
+The report says which version each result is from. A version with changes that
+were not tested again is not covered by it.
+
+## 10. Order of work
+
+1. Agree on this plan, with the open decisions below settled.
+2. Write the scripts that make the test data and compare the output.
+3. A and D, on public images and test machines.
+4. B, together with the open measurements of issue 81.
+5. C1, then C2.
+6. Independent repetition.
+7. The report.
+
+If A finds an error, B and C wait until it is fixed.
+
+## 11. Open decisions
+
+- [ ] Is the intended use in section 1 right?
+- [ ] Is 5% missed agreement acceptable in C2? This is a proposal, not a figure
+      from a standard.
+- [ ] Are 20 files, 3 runs and 100 timed runs feasible, and enough?
+- [ ] Which Windows 11 builds, and which public images?
+- [ ] Who could repeat the tests independently?
