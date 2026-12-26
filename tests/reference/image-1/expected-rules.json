@@ -1,0 +1,223 @@
+{
+  "format_version": 1,
+  "report": "rule_findings",
+  "case": "corrobora-reference-image-1.dd",
+  "artifacts": {
+    "evtx": [
+      "Security.evtx"
+    ],
+    "registry": [
+      "SYSTEM",
+      "Users/analyst/NTUSER.DAT"
+    ],
+    "prefetch": [
+      "CERTUTIL.EXE-2B3C4D5E.pf",
+      "CMD.EXE-3C4D5E6F.pf",
+      "MSPAINT.EXE-708192A3.pf",
+      "NET.EXE-8192A3B4.pf",
+      "NOTEPAD.EXE-5E6F7081.pf",
+      "NOTES.TXT_HIDDEN.EXE-A3B4C5D6.pf",
+      "PING.EXE-6F708192.pf",
+      "POWERSHELL.EXE-1A2B3C4D.pf",
+      "TASKLIST.EXE-92A3B4C5.pf",
+      "TOOLS_SECRET.EXE-B4C5D6E7.pf",
+      "WHOAMI.EXE-4D5E6F70.pf"
+    ],
+    "mft": [
+      "$MFT"
+    ]
+  },
+  "unclassified_files": 0,
+  "source_files": [
+    {
+      "path": "Security.evtx",
+      "kind": "evtx",
+      "status": "read",
+      "sha256": "64d06051514cc5aad7f013dafa0f06fdeb0d34647e61de2ad9acbe5bc4cfc060",
+      "reason": null
+    },
+    {
+      "path": "SYSTEM",
+      "kind": "registry",
+      "status": "read",
+      "sha256": "e20a9dd38c6e7857c0bb27261e15c6f9147f8bd6fc5505506fc0ca3cc9e07324",
+      "reason": null
+    },
+    {
+      "path": "Users/analyst/NTUSER.DAT",
+      "kind": "registry",
+      "status": "read",
+      "sha256": "242dc2d044c816223fb82b8e3356f2e5c3df6973db45fb9f193a19f2bfe80ac0",
+      "reason": null
+    },
+    {
+      "path": "CERTUTIL.EXE-2B3C4D5E.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "62ba88b9df7e0f78d0db2c83a1566667650b99890f03e1136ef5fa9cb6c44c07",
+      "reason": null
+    },
+    {
+      "path": "CMD.EXE-3C4D5E6F.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "3cb0746ff76da9c1a4157e9f18f22d199d45e5a1f2243853f0c288daae4a3d55",
+      "reason": null
+    },
+    {
+      "path": "MSPAINT.EXE-708192A3.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "a7428333470eb944d9cbd7a6dedeb7ed5cdac3db4975c48873a18d786b436406",
+      "reason": null
+    },
+    {
+      "path": "NET.EXE-8192A3B4.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "38295a691eb6f6a067491d72610656a2d11f35183d6185c993082f559b8515e6",
+      "reason": null
+    },
+    {
+      "path": "NOTEPAD.EXE-5E6F7081.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "38b2ba35f4d98e0ca87e5a088864b74a79df48593488ce7b26f632443042ad2f",
+      "reason": null
+    },
+    {
+      "path": "NOTES.TXT_HIDDEN.EXE-A3B4C5D6.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "35ae3ab633158dabfa415ad1b940a8256aa06bf213e317ba817e03a97267e241",
+      "reason": null
+    },
+    {
+      "path": "PING.EXE-6F708192.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "6231d88c2d4fc5a25a543fb18a6f56e67481e0b921137e9fac22c41296086be1",
+      "reason": null
+    },
+    {
+      "path": "POWERSHELL.EXE-1A2B3C4D.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "ee54ef45cdb3c68cf93783bf170425c0e13b204b0f8aebb65565acf24b4cd060",
+      "reason": null
+    },
+    {
+      "path": "TASKLIST.EXE-92A3B4C5.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "29356da432e3ce592c701b9b258827fe45837ef18ef863eeea3bf1c5fdad09c9",
+      "reason": null
+    },
+    {
+      "path": "TOOLS_SECRET.EXE-B4C5D6E7.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "b9f4dbe4480db15e9d90fa56fc58b83e33232170a91462270541f2ed88f79c0e",
+      "reason": null
+    },
+    {
+      "path": "WHOAMI.EXE-4D5E6F70.pf",
+      "kind": "prefetch",
+      "status": "read",
+      "sha256": "e4729a06f52f6557bc14452047dfd57523170e54eeeeb8a3a1064135ac446fd8",
+      "reason": null
+    },
+    {
+      "path": "$MFT",
+      "kind": "mft",
+      "status": "read",
+      "sha256": "b24f7962e7bf1489e8f7f87b91af20d857f2b3e2c88479efec80115e3a9e9606",
+      "reason": null
+    }
+  ],
+  "unread_paths": [],
+  "hash_note": "SHA-256 of each file read, as extracted from the disk image. The image itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash. 'vol_0/NOTES.TXT_HIDDEN.EXE-A3B4C5D6.pf' was copied from the alternate data stream 'vol_0:/Windows/Prefetch/NOTES.TXT:HIDDEN.EXE-A3B4C5D6.pf'. 'vol_0/TOOLS_SECRET.EXE-B4C5D6E7.pf' was copied from the alternate data stream 'vol_0:/Windows/Prefetch/TOOLS:SECRET.EXE-B4C5D6E7.pf'.",
+  "rules": [
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution"
+    },
+    {
+      "rule": "persistence_without_execution",
+      "category": "persistence"
+    },
+    {
+      "rule": "prefetch_filename_hash_mismatch",
+      "category": "integrity"
+    },
+    {
+      "rule": "evtx_record_number_gap",
+      "category": "integrity"
+    },
+    {
+      "rule": "mft_si_older_than_fn",
+      "category": "integrity"
+    }
+  ],
+  "rule_errors": [],
+  "findings": [
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "medium",
+      "score": 45,
+      "description": "Prefetch shows 'NET.EXE' executed at 2026-09-20T14:05:00.030000+00:00, but no matching EVTX process-creation event was found within 0:05:00 (a fixed setting, not a validated forensic threshold), although the run falls in a period this rule treats as logged. This absence alone does not establish log clearing: process-creation auditing may have been off at the time, and the executable name may not appear in the event text. Examiner review is required.",
+      "evidence": [
+        "Prefetch source: NET.EXE-8192A3B4.pf",
+        "Run timestamp: 2026-09-20T14:05:00.030000+00:00"
+      ],
+      "source_paths": [
+        "NET.EXE-8192A3B4.pf"
+      ]
+    },
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "medium",
+      "score": 45,
+      "description": "Prefetch shows 'NOTES.TXT:HIDDEN.EXE' executed at 2026-09-20T14:06:00+00:00, but no matching EVTX process-creation event was found within 0:05:00 (a fixed setting, not a validated forensic threshold), although the run falls in a period this rule treats as logged. This absence alone does not establish log clearing: process-creation auditing may have been off at the time, and the executable name may not appear in the event text. Examiner review is required.",
+      "evidence": [
+        "Prefetch source: NOTES.TXT_HIDDEN.EXE-A3B4C5D6.pf",
+        "Run timestamp: 2026-09-20T14:06:00+00:00"
+      ],
+      "source_paths": [
+        "NOTES.TXT_HIDDEN.EXE-A3B4C5D6.pf"
+      ]
+    },
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "medium",
+      "score": 45,
+      "description": "Prefetch shows 'TOOLS:SECRET.EXE' executed at 2026-09-20T14:07:00+00:00, but no matching EVTX process-creation event was found within 0:05:00 (a fixed setting, not a validated forensic threshold), although the run falls in a period this rule treats as logged. This absence alone does not establish log clearing: process-creation auditing may have been off at the time, and the executable name may not appear in the event text. Examiner review is required.",
+      "evidence": [
+        "Prefetch source: TOOLS_SECRET.EXE-B4C5D6E7.pf",
+        "Run timestamp: 2026-09-20T14:07:00+00:00"
+      ],
+      "source_paths": [
+        "TOOLS_SECRET.EXE-B4C5D6E7.pf"
+      ]
+    },
+    {
+      "rule": "prefetch_execution_without_evtx",
+      "category": "program_execution",
+      "severity": "info",
+      "score": 10,
+      "description": "6 Prefetch-recorded execution(s) have no matching EVTX event but fall outside the periods in which the loaded event logs show process creation was being logged, so the logs cannot confirm or contradict them. The periods were set from Security Event ID 4719 (system audit policy changes) for the Process Creation subcategory, plus the span of any other process-creation events such as Sysmon Event ID 1. Executions before the first recorded change, or while auditing was off, may not have been logged. Review who changed the audit policy, and when. This is a limit of the available evidence and does not by itself show tampering.",
+      "evidence": [
+        "Covered periods set from: Security Event ID 4719",
+        "Covered period: 2026-09-20T13:59:00+00:00 to 2026-09-20T14:12:00+00:00",
+        "Process-creation events: 7",
+        "EVTX source: Security.evtx"
+      ],
+      "source_paths": [
+        "Security.evtx"
+      ]
+    }
+  ]
+}

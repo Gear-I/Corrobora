@@ -9,6 +9,9 @@ Usage:
     python scripts/build_reference_case.py build
     python scripts/verify_reference_case.py build/corrobora-reference-case-1.zip
 
+For the reference disk image, which needs the ``images`` extra, add
+``--manifest tests/reference/image-1/manifest.json``.
+
 The case can be built locally (it is synthetic and deterministic, so the
 build matches the published SHA-256) or downloaded from the release named
 in the manifest. Maintainers regenerate the expected outputs (after an
@@ -84,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="verify_reference_case.py",
         description="Check Corrobora's output on the reference case against the expected output.",
     )
-    parser.add_argument("case", type=Path, help="The reference case .zip.")
+    parser.add_argument(
+        "case", type=Path, help="The reference case .zip, or the reference image .dd."
+    )
     parser.add_argument(
         "--manifest",
         type=Path,
@@ -134,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if options.update:
         manifest["corrobora_version"] = metadata.version("corrobora")
-        options.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        options.manifest.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
         print("Updated the expected outputs and the manifest. Review the diff before committing.")
         return 0
     if failed:

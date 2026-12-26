@@ -145,7 +145,8 @@ macOS, and Linux with Python 3.11-3.13.
 
 ### The reference case
 
-`tests/reference/case-1/` pins Corrobora's output on a synthetic case byte for byte
+`tests/reference/case-1/` pins Corrobora's output on a synthetic case byte for byte, and
+`tests/reference/image-1/` does the same for a disk image, which needs the `images` extra
 (see [docs/reproducible-testing.md](docs/reproducible-testing.md)). If your change alters
 any output on purpose (wording, ordering, a new field, a new finding), regenerate the
 pinned outputs, review the diff, and commit them with your change:
@@ -153,11 +154,13 @@ pinned outputs, review the diff, and commit them with your change:
 ```bash
 python scripts/build_reference_case.py build
 python scripts/verify_reference_case.py build/corrobora-reference-case-1.zip --update
+python scripts/build_reference_image.py build
+python scripts/verify_reference_case.py build/corrobora-reference-image-1.dd --manifest tests/reference/image-1/manifest.json --update
 git diff tests/reference/
 ```
 
 If you change the scenario in `scripts/build_reference_case.py`, also update
-`case_sha256` in `tests/reference/case-1/manifest.json`, and check tests that count the
+`case_sha256` in both `manifest.json` files, and check tests that count the
 case's files or records (such as `tests/test_chronoscope_plugin.py`).
 
 An unexpected diff here means your change affected output you didn't intend to change.

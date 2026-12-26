@@ -164,6 +164,45 @@ the manifest:
 
 Windows prints the hash in upper case; the comparison is case-insensitive.
 
+## The reference disk image
+
+`corrobora-reference-image-1.dd` is a 1 MiB raw image of one NTFS volume,
+built by
+[`scripts/build_reference_image.py`](../scripts/build_reference_image.py).
+It holds the reference case's evidence files at their normal Windows paths,
+and Prefetch data in alternate data streams, which a zip usually leaves
+out. It is synthetic too, and nothing in it can be run.
+
+These entries are added to `Windows\Prefetch`:
+
+| Entry | Stream | Expected |
+|---|---|---|
+| `NOTES.TXT`, empty | `HIDDEN.EXE-A3B4C5D6.pf` | Read, as left behind by running `notes.txt:hidden.exe` |
+| `TOOLS`, a folder | `SECRET.EXE-B4C5D6E7.pf` | Read |
+| `OTHER.TXT`, empty | `Zone.Identifier` | Not reported, since it is not Prefetch data |
+
+The report names both streams below the hashes, and lists
+`notes.txt:hidden.exe` and `tools:secret.exe` as *Needs Review*, since
+only Prefetch records them.
+
+To check it, with the disk image support installed:
+
+```bash
+pip install -e ".[images]"
+python scripts/build_reference_image.py build
+python scripts/verify_reference_case.py build/corrobora-reference-image-1.dd --manifest tests/reference/image-1/manifest.json
+```
+
+A successful run ends with:
+
+```text
+PASS: all 3 run(s) are byte-for-byte identical to the expected output.
+```
+
+The image has what The Sleuth Kit and ntfs-3g need to read the volume. It
+was not made by Windows, and Windows may not mount it. It shows that
+Corrobora reads known input correctly, not how it behaves on real images.
+
 ## What makes output differ
 
 | Cause | Why |
@@ -186,9 +225,11 @@ outputs, review the diff, and commit them with the change:
 ```bash
 python scripts/build_reference_case.py build
 python scripts/verify_reference_case.py build/corrobora-reference-case-1.zip --update
+python scripts/build_reference_image.py build
+python scripts/verify_reference_case.py build/corrobora-reference-image-1.dd --manifest tests/reference/image-1/manifest.json --update
 git diff tests/reference/
 ```
 
-Changing the scenario in `build_reference_case.py` changes the zip, so
-update `case_sha256` in the manifest as well. Expected outputs are stored
+Changing the scenario in `build_reference_case.py` changes the zip and the
+disk image, so update `case_sha256` in both manifests as well. Expected outputs are stored
 with their line endings untouched (see `.gitattributes`).

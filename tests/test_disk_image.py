@@ -1,13 +1,10 @@
 """Unit tests for corrobora.parsers.disk_image.
 
 Only the pure, framework-independent logic is covered here (image-type
-detection from a file extension). Building a real, valid disk image
-(partition table, boot sector, and a working NTFS filesystem) to test
-the actual pytsk3/pyewf/pyvhdi/pyvmdk extraction code against is a
-much larger undertaking than this project's other synthetic test data
-(e.g. generate_sample_mft_bytes()'s bare MFT records) and is out of
-scope for this pass -- that extraction path is verified manually
-against a real disk image instead. tests/test_case_ingest.py's
+detection from a file extension). tests/test_reference_image.py tests the
+extraction from a raw NTFS volume. Partition tables and the E01, VHD/VHDX
+and VMDK formats have no synthetic image, so they are only verified
+manually. tests/test_case_ingest.py's
 TestLoadCaseFromDiskImage covers the *wiring* (that load_case()
 correctly routes image extensions here) using deliberately invalid
 image content, which doesn't require a real image either.
