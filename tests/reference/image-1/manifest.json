@@ -1,0 +1,43 @@
+{
+  "case_file": "corrobora-reference-image-1.dd",
+  "case_sha256": "2aa8ae48bcb3d15136129a91b5e38b049b5fd58242032657eba33d358fb8b3a1",
+  "case_generator": "scripts/build_reference_image.py",
+  "corrobora_version": "0.6.1",
+  "runs": [
+    {
+      "name": "summary",
+      "args": [
+        "--window",
+        "30",
+        "--relative-paths",
+        "--list-files"
+      ],
+      "expected_output": "expected-summary.txt",
+      "expected_output_sha256": "630138d07bddf53bd724129da86be152f5b70e56b58cc5368d072201481387d7"
+    },
+    {
+      "name": "json",
+      "args": [
+        "--window",
+        "30",
+        "--relative-paths",
+        "--format",
+        "json"
+      ],
+      "expected_output": "expected-summary.json",
+      "expected_output_sha256": "74fa6171e8b90d99e7e0292947309f32afd651fc55ce854227ce16fc8793298f"
+    },
+    {
+      "name": "rules",
+      "command": "corrobora-case",
+      "args": [
+        "--analyze",
+        "--format",
+        "json",
+        "--relative-paths"
+      ],
+      "expected_output": "expected-rules.json",
+      "expected_output_sha256": "4f11a9611bb50b367786b921764040bdec8886a3f22ebbf4e15a5ea00d6db535"
+    }
+  ]
+}

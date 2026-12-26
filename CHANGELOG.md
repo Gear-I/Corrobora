@@ -9,6 +9,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- **Synthetic reference disk image** (`scripts/build_reference_image.py`): a
+  1 MiB NTFS image with Prefetch data in alternate data streams, and
+  expected output to check Corrobora against. See
+  `docs/reproducible-testing.md`. The tests on GitHub now include disk
+  images.
 - **Every command can write a log for a bug report.** `--log-file FILE` saves
   a log that starts with the versions and options used, and `--debug` adds
   why files were skipped and where errors were raised. Both are off by
