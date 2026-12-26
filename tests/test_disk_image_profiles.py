@@ -326,7 +326,9 @@ def extract_entry(disk_image, monkeypatch, tmp_path):
             lambda _fs, path: [(name, is_folder)] if path == folder else [],
         )
         monkeypatch.setattr(
-            disk_image, "_extract_file", lambda _fs, path, _to: readable or path != f"{folder}/{name}"
+            disk_image,
+            "_extract_file",
+            lambda _fs, path, _to: readable or path != f"{folder}/{name}",
         )
 
         def open_entry(path):
