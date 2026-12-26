@@ -950,7 +950,7 @@ class TestMftTimestompingRule:
         # it said that none was found.
         notes = findings[0].evidence[3:]
         assert len(notes) == (severity is Severity.HIGH)
-        assert all(note.startswith("No ZIP file that was read") for note in notes)
+        assert all(note.startswith("No ZIP file that could be read") for note in notes)
 
     def test_does_not_flag_normal_record(self) -> None:
         record = _make_mft_record(likely_timestomped=False)

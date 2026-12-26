@@ -1,12 +1,12 @@
 """The times a ZIP archive stores for its files, to explain creation times.
 
-Windows Explorer sets the creation time of a file it extracts from a ZIP to
-the time stored in the ZIP for that file. In the ``$MFT`` this looks like a
-backdated creation time in whole seconds. A ZIP that holds a file of the
-same name with the same time is an ordinary explanation for it.
+Windows Explorer can set the creation time of a file it extracts from a ZIP
+to the time stored in the ZIP for that file. In the ``$MFT`` this looks like
+a backdated creation time in whole seconds. A ZIP that holds a file of the
+same name with the same time is a possible ordinary explanation for it.
 
 What Explorer does was measured with synthetic files on one Windows 11
-Insider build (10.0.26300); see issue 81:
+Insider build (10.0.26300), in winter, with US Eastern time:
 
 - It uses the MS-DOS time, which is local time in steps of 2 seconds, and
   ignores the finer times of the "extended timestamp" and NTFS extra fields.
@@ -15,7 +15,11 @@ Insider build (10.0.26300); see issue 81:
   offset.
 - Folders get the time of the extraction.
 
-Only the list of files in a ZIP is read. Nothing is extracted from it.
+Other tools may convert the time differently, so both the standard and the
+daylight-saving offset are accepted for any date.
+
+Matching uses only the list of files in a ZIP, and nothing is extracted from
+it. A ZIP that could match is also hashed and, in a disk image, copied out.
 """
 
 from __future__ import annotations
@@ -37,8 +41,9 @@ ZIP_SUFFIX = ".zip"
 _RECORD_SIZE = 1024
 _FILETIME_TICKS_PER_SECOND = 10_000_000
 
-# Every UTC offset in use is a multiple of this, so times in an unknown
-# time zone can still be told apart by their minutes and seconds.
+# UTC offsets are taken to be multiples of this, so times in an unknown time
+# zone can still be told apart by their minutes and seconds. A computer with
+# another offset gets no match.
 _OFFSET_STEP = timedelta(minutes=15)
 
 
@@ -77,7 +82,7 @@ def read_zip_members(archive: str | Path | IO[bytes]) -> list[ZipMember]:
             try:
                 stored_time = datetime(*info.date_time)
             except ValueError:
-                continue  # Not a real date, so no file can have it.
+                continue  # Not a valid date, so it can't be compared.
             members.append(ZipMember(path, stored_time))
     return members
 

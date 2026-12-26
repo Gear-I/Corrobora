@@ -684,6 +684,7 @@ def _extract_zips(  # pylint: disable=too-many-locals
         return []
 
     copies: list[tuple[Path, str]] = []
+    unreadable = 0
     for index, number, path in zips:
         source = f"vol_{index}:{path}"
         destination = staging_root / f"vol_{index}" / f"zip_{number}" / _safe_name(
@@ -698,15 +699,18 @@ def _extract_zips(  # pylint: disable=too-many-locals
             logger.warning("Could not read ZIP file '%s' in the image: %s", source, exc)
             reason = f"could not be read as a ZIP file: {exc or exc.__class__.__name__}"
             unread.append((source, reason))
+            unreadable += 1
             if not destination.exists():
                 continue
             partial_copies.append(str(destination))
         copies.append((destination, source))
     logger.info(
-        "Checked %d ZIP file(s) in the image for the time of a file with an older creation "
-        "time in whole seconds; %d could match.",
+        "Found %d ZIP file(s) in the image to check for the time of a file with an older "
+        "creation time in whole seconds; copied %d that could match, and could not (fully) "
+        "read %d.",
         len(zips),
         len(copies),
+        unreadable,
     )
     return copies
 

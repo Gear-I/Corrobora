@@ -104,7 +104,8 @@ def test_a_matching_zip_makes_the_finding_informational(case, creation):
     assert finding.description.startswith("1 MFT record(s)") and archive in finding.description
     assert finding.source_paths == (str(case / "$MFT"), archive, str(case / "SYSTEM"))
     offset = "UTC-05:00" if creation == _WINTER else "UTC-04:00"
-    assert "'docs/report.txt': 2025-07-15T12:00:02 local time" in finding.evidence[0]
+    stored = f"'docs/report.txt' in the ZIP file '{archive}': 2025-07-15T12:00:02 local time"
+    assert stored in finding.evidence[0]
     assert f"equal at {offset}" in finding.evidence[0]
     # The ZIP is hashed, like every file a result depends on.
     [read] = [file for file in context.source_files if file.kind == "zip"]
@@ -116,7 +117,6 @@ def test_a_matching_zip_makes_the_finding_informational(case, creation):
     [
         ("other.txt", _WINTER),
         ("report.txt", _WINTER + timedelta(seconds=2)),
-        ("report.txt", _WINTER + timedelta(hours=3)),  # Not an offset of this computer.
     ],
 )
 def test_another_name_or_time_stays_high(case, name, creation):
@@ -124,8 +124,41 @@ def test_another_name_or_time_stays_high(case, name, creation):
     [finding], _context = _findings(case)
 
     assert (finding.severity, finding.score) == (Severity.HIGH, 90)
-    assert finding.evidence[-1].startswith("No ZIP file that was read holds a file with this name")
+    assert finding.evidence[-1].startswith("No ZIP file that could be read holds a file with this")
     assert finding.source_paths == (str(case / "$MFT"),)
+
+
+def test_a_zip_that_fits_another_offset_is_named(case):
+    (case / "$MFT").write_bytes(_record("report.txt", _WINTER + timedelta(hours=3)))
+    [finding], _context = _findings(case)
+
+    archive = str(case / "Downloads" / "files.zip")
+    assert finding.severity == Severity.HIGH
+    assert archive in finding.evidence[-1]
+    assert "(UTC-05:00, UTC-04:00)" in finding.evidence[-1]
+    assert finding.source_paths == (str(case / "$MFT"), archive)
+
+
+def test_every_matching_zip_is_named(case):
+    copy = _write_zip(case / "copy.zip", "report.txt")
+    [finding], _context = _findings(case)
+
+    assert len(finding.evidence) == 1
+    for archive in (copy, case / "Downloads" / "files.zip"):
+        assert str(archive) in finding.evidence[0]
+        assert str(archive) in finding.source_paths
+
+
+def test_a_zip_inside_a_case_zip_is_found(case, tmp_path):
+    packed = tmp_path / "packed.zip"
+    with zipfile.ZipFile(packed, "w") as archive:
+        for file in case.rglob("*"):
+            archive.write(file, file.relative_to(case))
+    document = analyze_case_document(str(packed), relative_paths=True)
+
+    [finding] = [f for f in document["findings"] if f["rule"] == "mft_si_older_than_fn"]
+    assert finding["severity"] == "info"
+    assert "'Downloads/files.zip'" in finding["description"]
 
 
 def test_without_a_time_zone_the_possible_zip_is_only_named(case):
@@ -149,15 +182,15 @@ def test_a_folder_or_a_time_with_a_fraction_is_not_matched(case):
     assert [finding.severity for finding in findings] == [Severity.HIGH, Severity.MEDIUM]
 
 
-def test_many_files_of_one_zip_are_one_finding(case):
+def test_every_file_of_a_zip_is_listed_in_one_finding(case):
     names = [f"file{number}.txt" for number in range(7)]
     _write_zip(case / "Downloads" / "files.zip", *names)
     (case / "$MFT").write_bytes(b"".join(_record(name, _WINTER) for name in names))
     [finding], _context = _findings(case)
 
     assert finding.description.startswith("7 MFT record(s)")
-    assert len(finding.evidence) == 6
-    assert finding.evidence[-1] == "... and 2 more record(s)"
+    assert len(finding.evidence) == 7
+    assert all(name in line for name, line in zip(names, finding.evidence, strict=True))
 
 
 def test_a_damaged_zip_is_reported_but_an_unrelated_one_is_not_listed(case):

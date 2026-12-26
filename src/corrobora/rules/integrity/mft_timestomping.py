@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, timedelta
 
 from ...extractors.time_zone import offset_label, utc_offsets
@@ -32,7 +33,7 @@ _OLDER_TIMES_SCORE = 0
 # Weight for the summary of records whose creation time a ZIP explains.
 _ZIP_SCORE = 0
 
-# How many of those records a summary names.
+# How many of the records with only another older time the summary names.
 _MAX_LISTED_RECORDS = 5
 
 
@@ -53,6 +54,21 @@ def _compared_times(record: MftRecord) -> tuple[str, ...]:
     return tuple(lines)
 
 
+@dataclass(frozen=True, slots=True)
+class _ZipMatch:
+    """A file in a ZIP with a record's name and creation time.
+
+    Attributes:
+        zip_entry: The file in the ZIP.
+        offset: The UTC offset at which the times are equal.
+        hive: The SYSTEM hive the offset is from.
+    """
+
+    zip_entry: ZipEntry
+    offset: timedelta
+    hive: str
+
+
 class _ZipMatcher:
     """Looks up creation times among the times stored in ZIP archives."""
 
@@ -67,71 +83,95 @@ class _ZipMatcher:
             return []
         return self._by_name.get((record.filename or "").lower(), [])
 
-    def match(self, record: MftRecord) -> tuple[ZipEntry, timedelta, str] | None:
-        """The ZIP entry with the record's name and creation time, the UTC
-        offset at which the times are equal, and the hive it is from."""
+    def matches(self, record: MftRecord) -> list[_ZipMatch]:
+        """Every ZIP entry with the record's name and creation time."""
         si = record.standard_information
-        for zip_entry in self._candidates(record):
-            stored = zip_entry.member.stored_time.replace(tzinfo=UTC)
-            for offset, hive in self._offsets.items():
-                if si is not None and stored - offset == si.creation_time:
-                    return zip_entry, offset, hive
-        return None
+        return [
+            _ZipMatch(zip_entry, offset, hive)
+            for zip_entry in self._candidates(record)
+            for offset, hive in self._offsets.items()
+            if si is not None
+            and zip_entry.member.stored_time.replace(tzinfo=UTC) - offset == si.creation_time
+        ]
 
     def note(self, record: MftRecord) -> tuple[str, tuple[str, ...]]:
         """What to say about a record without a match, and the ZIPs it names."""
         si = record.standard_information
-        if not self._offsets and si is not None and si.creation_time is not None:
-            for zip_entry in self._candidates(record):
-                if fits_some_time_zone(zip_entry.member, si.creation_time):
-                    return (
-                        f"ZIP file '{zip_entry.source_path}' holds '{zip_entry.member.path}' "
-                        f"with the local time {zip_entry.member.stored_time.isoformat()}. "
-                        f"Its minutes and seconds fit, but the computer's time zone is not "
-                        f"known, as no SYSTEM hive with one was read. So it is not known "
-                        f"whether the times are equal."
-                    ), (zip_entry.source_path,)
-        return (
-            "No ZIP file that was read holds a file with this name and creation time. One "
-            "could have been deleted or not collected."
-        ), ()
+        near = [
+            entry
+            for entry in self._candidates(record)
+            if si is not None
+            and si.creation_time is not None
+            and fits_some_time_zone(entry.member, si.creation_time)
+        ]
+        if not near:
+            return (
+                "No ZIP file that could be read holds a file with this name and creation "
+                "time. A ZIP could have been deleted or not collected."
+            ), ()
+        held = "; ".join(
+            f"ZIP file '{entry.source_path}' holds '{entry.member.path}' with the local time "
+            f"{entry.member.stored_time.isoformat()}"
+            for entry in near
+        )
+        if self._offsets:
+            known = ", ".join(offset_label(offset) for offset in self._offsets)
+            reason = (
+                f"This equals the creation time at another UTC offset, but not at those in "
+                f"the SYSTEM hive ({known}). The time zone setting could have been different "
+                f"at the time."
+            )
+        else:
+            reason = (
+                "Its minutes and seconds fit, but the computer's time zone is not known, as "
+                "no SYSTEM hive with one was read. So it is not known whether the times are "
+                "equal."
+            )
+        return f"{held}. {reason}", tuple(dict.fromkeys(entry.source_path for entry in near))
 
 
 def _zip_finding(
-    rule_name: str, matches: Sequence[tuple[MftEntry, ZipEntry, timedelta, str]]
+    rule_name: str, matched: Sequence[tuple[MftEntry, list[_ZipMatch]]]
 ) -> CorrelationFinding:
-    """Summarize the records of one ``$MFT`` whose times one ZIP explains."""
+    """Report the records of one ``$MFT`` whose times one ZIP could explain.
+
+    Every record is listed, as each would be a finding of its own without
+    the ZIP. Other ZIPs that match a record too are named with it.
+    """
     evidence = []
-    for entry, zip_entry, offset, hive in matches[:_MAX_LISTED_RECORDS]:
-        record, member = entry.record, zip_entry.member
+    source_paths = []
+    for entry, matches in matched:
+        record = entry.record
+        zips = "; ".join(
+            f"time stored for '{match.zip_entry.member.path}' in the ZIP file "
+            f"'{match.zip_entry.source_path}': "
+            f"{match.zip_entry.member.stored_time.isoformat()} local time, equal at "
+            f"{offset_label(match.offset)} (time zone from {match.hive})"
+            for match in matches
+        )
         evidence.append(
             f"MFT record #{record.record_number} ('{record.filename}'): "
-            f"{'; '.join(_compared_times(record))}; time stored in the ZIP for "
-            f"'{member.path}': {member.stored_time.isoformat()} local time, equal at "
-            f"{offset_label(offset)} (time zone from {hive})"
+            f"{'; '.join(_compared_times(record))}; {zips}"
         )
-    if len(matches) > len(evidence):
-        evidence.append(f"... and {len(matches) - len(evidence)} more record(s)")
-    zip_path = matches[0][1].source_path
+        source_paths.append(entry.source_path)
+        for match in matches:
+            source_paths += [match.zip_entry.source_path, match.hive]
+    zip_path = matched[0][1][0].zip_entry.source_path
     return CorrelationFinding(
         rule_name=rule_name,
         severity=Severity.INFO,
         description=(
-            f"{len(matches)} MFT record(s) have a $STANDARD_INFORMATION creation time that "
+            f"{len(matched)} MFT record(s) have a $STANDARD_INFORMATION creation time that "
             f"predates their $FILE_NAME creation time and equals the time stored for a file "
-            f"of the same name in the ZIP file '{zip_path}'. Extracting the ZIP with Windows "
-            f"Explorer sets this time, which is an ordinary explanation. It is not proof: "
-            f"only names and times were compared, not the files' contents, and a tool can "
-            f"set the same time."
+            f"of the same name in the ZIP file '{zip_path}'. Extracting a ZIP with Windows "
+            f"Explorer can cause this, so each is reported here instead of as a high "
+            f"finding. It is not proof: only file names and times were compared, not folders "
+            f"or contents. The ZIP could also have been made from a backdated file later, "
+            f"and a tool can set the same time. Whether the UTC offset was in use when the "
+            f"file was extracted was not checked."
         ),
         evidence=tuple(evidence),
-        source_paths=tuple(
-            dict.fromkeys(
-                path
-                for entry, zip_entry, _offset, hive in matches
-                for path in (entry.source_path, zip_entry.source_path, hive)
-            )
-        ),
+        source_paths=tuple(dict.fromkeys(source_paths)),
         score=_ZIP_SCORE,
     )
 
@@ -194,8 +234,8 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
     NTFS volume kept the original fraction when measured (issue 81).
 
     If a ZIP archive in the case holds a file of the same name with the
-    same time, the record goes into one ``INFO`` finding per archive
-    instead: that is what extracting it with Windows Explorer leaves.
+    same time, the record goes into one ``INFO`` finding per ``$MFT`` and
+    archive instead: extracting it with Windows Explorer can cause this.
 
     Records in which only the modification, MFT-modification or access
     time is older than the $FILE_NAME creation time can come from copying
@@ -211,20 +251,20 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
         findings: list[CorrelationFinding] = []
         older_times_only: list[MftEntry] = []
         zips = _ZipMatcher(context)
-        by_zip: dict[tuple[str, str], list[tuple[MftEntry, ZipEntry, timedelta, str]]] = {}
+        by_zip: dict[tuple[str, str], list[tuple[MftEntry, list[_ZipMatch]]]] = {}
         for entry in context.mft_entries:
             record = entry.record
             if not record.likely_timestomped:
                 if record.timestamp_anomalies:
                     older_times_only.append(entry)
                 continue
-            match = zips.match(record)
-            if match is not None:
-                key = (entry.source_path, match[0].source_path)
-                by_zip.setdefault(key, []).append((entry, *match))
+            matches = zips.matches(record)
+            if matches:
+                key = (entry.source_path, matches[0].zip_entry.source_path)
+                by_zip.setdefault(key, []).append((entry, matches))
                 continue
             findings.append(_creation_time_finding(self.rule_name, entry, zips))
-        findings += [_zip_finding(self.rule_name, matches) for matches in by_zip.values()]
+        findings += [_zip_finding(self.rule_name, matched) for matched in by_zip.values()]
         if older_times_only:
             findings.append(self._older_times_finding(older_times_only))
         return findings

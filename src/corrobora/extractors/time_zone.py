@@ -1,7 +1,8 @@
 """The UTC offsets a computer can use, from its SYSTEM hive.
 
-``ControlSetNNN\\Control\\TimeZoneInformation`` holds the time zone set when
-the hive was collected. Windows does not keep earlier ones there.
+``ControlSetNNN\\Control\\TimeZoneInformation`` holds a time zone setting for
+each control set, and all of them are used. An earlier setting may not be
+there.
 """
 
 from __future__ import annotations
