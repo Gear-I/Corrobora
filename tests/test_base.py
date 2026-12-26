@@ -126,11 +126,13 @@ class TestMftParseCommon:
             (("access",), False),
             (("modification", "access"), False),  # extracted from an archive
             (("creation",), True),
-            (("mft_modification",), True),
+            # Copied from another NTFS volume with Explorer or Copy-Item.
+            (("modification", "mft_modification"), False),
+            (("mft_modification",), False),
             (("creation", "modification"), True),
         ],
     )
-    def test_only_creation_or_mft_modification_time_flags_timestomping(
+    def test_only_creation_time_flags_timestomping(
         self, tmp_path: Path, older_fields: tuple[str, ...], flagged: bool
     ) -> None:
         from mft_fixtures import build_mft_record  # type: ignore[import-not-found] # pylint: disable=import-outside-toplevel
@@ -147,6 +149,33 @@ class TestMftParseCommon:
 
         assert record.timestamp_anomalies == tuple(f"{name}_time" for name in older_fields)
         assert record.likely_timestomped is flagged
+
+    def test_whole_second_fields_use_the_stored_value(self, tmp_path: Path) -> None:
+        from mft_fixtures import (  # type: ignore[import-not-found] # pylint: disable=import-outside-toplevel
+            build_mft_record,
+            datetime_to_filetime,
+        )
+
+        whole = datetime(2020, 1, 1, 10, tzinfo=UTC)
+        ticks = datetime_to_filetime(whole)
+        mft_file = tmp_path / "MFT"
+        mft_file.write_bytes(
+            build_mft_record(
+                si_creation=ticks,
+                si_modification=ticks + 1,  # 100 ns: too small for a datetime
+                si_mft_modification=ticks + 1234567,
+                si_access=None,  # Not set, so not a whole second either.
+                fn_creation=whole,
+            )
+        )
+
+        times = MftParser(mft_file).parse()[0].standard_information
+
+        assert times is not None
+        assert times.whole_second_fields == ("creation_time",)
+        assert times.modification_time == whole
+        assert times.mft_modification_time == whole.replace(microsecond=123456)
+        assert times.access_time is None
 
     def test_get_common_failures_reflects_native_failures(self, tmp_path: Path) -> None:
         mft_file = tmp_path / "MFT"

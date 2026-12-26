@@ -896,10 +896,56 @@ class TestMftTimestompingRule:
         findings = MftTimestompingRule().evaluate(context)
 
         assert len(findings) == 1
-        assert findings[0].severity == Severity.HIGH
+        assert findings[0].severity == Severity.MEDIUM
         assert findings[0].rule_name == "mft_si_older_than_fn"
-        assert findings[0].score == 90
+        assert findings[0].score == 60
         assert "creation_time" in findings[0].evidence[0]
+
+    @pytest.mark.parametrize(
+        ("whole_second_fields", "severity", "score", "ordinary_cause"),
+        [
+            (("creation_time",), Severity.HIGH, 90, "ZIP"),
+            ((), Severity.MEDIUM, 60, "robocopy"),
+            # Only the creation time's fraction counts.
+            (("modification_time",), Severity.MEDIUM, 60, "robocopy"),
+        ],
+    )
+    def test_zero_fractional_seconds_decide_the_severity(
+        self,
+        whole_second_fields: tuple[str, ...],
+        severity: Severity,
+        score: int,
+        ordinary_cause: str,
+    ) -> None:
+        created = datetime(2026, 9, 20, 14, 0, tzinfo=UTC)
+        older = datetime(2020, 1, 1, tzinfo=UTC)
+        record = replace(
+            _make_mft_record(
+                likely_timestomped=True,
+                timestamp_anomalies=("creation_time", "modification_time"),
+            ),
+            standard_information=MftTimestamps(
+                older, older, created, created, whole_second_fields
+            ),
+            file_name_information=MftTimestamps(created, created, created, created),
+        )
+        context = CorrelationContext(
+            evtx_entries=(),
+            registry_value_entries=(),
+            prefetch_entries=(),
+            mft_entries=(MftEntry("C_MFT", record),),
+        )
+
+        findings = MftTimestompingRule().evaluate(context)
+
+        assert [(f.severity, f.score) for f in findings] == [(severity, score)]
+        assert ordinary_cause in findings[0].description
+        shown = {True: "zero", False: "not zero"}
+        assert findings[0].evidence[1:] == tuple(
+            f"Older $STANDARD_INFORMATION {name}: 2020-01-01T00:00:00+00:00 "
+            f"(fractional seconds: {shown[name in whole_second_fields]})"
+            for name in ("creation_time", "modification_time")
+        )
 
     def test_does_not_flag_normal_record(self) -> None:
         record = _make_mft_record(likely_timestomped=False)
@@ -939,7 +985,7 @@ class TestMftTimestompingRule:
 
         findings = MftTimestompingRule().evaluate(context)
 
-        assert [finding.severity for finding in findings] == [Severity.HIGH, Severity.INFO]
+        assert [finding.severity for finding in findings] == [Severity.MEDIUM, Severity.INFO]
         assert "#9" in findings[0].description
         summary = findings[1]
         assert summary.description.startswith("7 MFT record(s)")
@@ -973,7 +1019,8 @@ class TestMftTimestompingRule:
         assert len(findings) == 1
         assert findings[0].evidence == (
             "$FILE_NAME creation_time: 2026-09-20T14:00:00+00:00",
-            "Older $STANDARD_INFORMATION creation_time: 2020-01-01T00:00:00+00:00",
+            "Older $STANDARD_INFORMATION creation_time: 2020-01-01T00:00:00+00:00 "
+            "(fractional seconds: not zero)",
         )
 
     def test_older_times_summary_names_each_records_mft_file(self) -> None:

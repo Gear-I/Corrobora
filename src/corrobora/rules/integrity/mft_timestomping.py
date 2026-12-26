@@ -5,14 +5,16 @@ from __future__ import annotations
 from ...parsers.mft import MftRecord
 from ..base import CorrelationContext, CorrelationFinding, CorrelationRule, MftEntry, Severity
 
-# Fixed weight for this rule's findings: high, because it compares two
-# recorded times (a $STANDARD_INFORMATION creation or MFT-modification
-# time that predates $FILE_NAME creation time) and does not rest on
-# something being absent. It is not a probability of tampering.
-_SCORE = 90
+# Fixed weights for this rule's findings, not probabilities of
+# tampering. Both compare two recorded times (a $STANDARD_INFORMATION
+# creation time that predates $FILE_NAME creation time) and do not rest
+# on something being absent. The higher one also has a second sign: the
+# older creation time has zero fractional seconds.
+_WHOLE_SECOND_SCORE = 90
+_FRACTION_SCORE = 60
 
-# Weight for the summary of records with only an older modification or
-# access time, which says nothing about tampering.
+# Weight for the summary of records with only another older time, which
+# says nothing about tampering.
 _OLDER_TIMES_SCORE = 0
 
 # How many of those records the summary names.
@@ -27,9 +29,48 @@ def _compared_times(record: MftRecord) -> tuple[str, ...]:
         lines.append(f"$FILE_NAME creation_time: {fn.creation_time.isoformat()}")
     for name in record.timestamp_anomalies:
         moment = getattr(si, name, None)
-        shown = "not available" if moment is None else moment.isoformat()
+        if si is None or moment is None:
+            shown = "not available"
+        else:
+            whole = name in si.whole_second_fields
+            shown = f"{moment.isoformat()} (fractional seconds: {'zero' if whole else 'not zero'})"
         lines.append(f"Older $STANDARD_INFORMATION {name}: {shown}")
     return tuple(lines)
+
+
+def _creation_time_finding(rule_name: str, entry: MftEntry) -> CorrelationFinding:
+    """One record's older creation time, rated by its fractional seconds."""
+    record = entry.record
+    si = record.standard_information
+    start = (
+        f"MFT record #{record.record_number} ('{record.filename}') has a "
+        f"$STANDARD_INFORMATION creation time that predates its $FILE_NAME "
+        f"creation time"
+    )
+    if si is not None and "creation_time" in si.whole_second_fields:
+        severity, score = Severity.HIGH, _WHOLE_SECOND_SCORE
+        description = (
+            f"{start} and has zero fractional seconds. Both are consistent with "
+            f"timestomping, as some tools set whole seconds. Extracting a ZIP with "
+            f"Windows Explorer, or software that restores a creation time stored in "
+            f"whole seconds, can also cause this."
+        )
+    else:
+        severity, score = Severity.MEDIUM, _FRACTION_SCORE
+        description = (
+            f"{start}, which is consistent with timestomping. Its fractional seconds "
+            f"are not zero, but a tool can set those too. A move from another volume, "
+            f"robocopy, or software that restores original creation times can also "
+            f"cause this."
+        )
+    return CorrelationFinding(
+        rule_name=rule_name,
+        severity=severity,
+        description=description,
+        evidence=_compared_times(record),
+        source_paths=(entry.source_path,),
+        score=score,
+    )
 
 
 class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-methods
@@ -42,11 +83,15 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
     unified report rather than requiring a separate MFT-specific
     workflow.
 
-    Records in which only the modification or access time is older than
-    the $FILE_NAME creation time can come from copying or extracting
-    files. They are counted in one ``INFO`` finding instead of being
-    flagged one by one, so the report still says they exist: backdating
-    only those fields would look the same.
+    An older creation time with zero fractional seconds is ``HIGH``, and
+    one without is ``MEDIUM``: Windows normally records fractions, and
+    ordinary moves keep them.
+
+    Records in which only the modification, MFT-modification or access
+    time is older than the $FILE_NAME creation time can come from copying
+    or extracting files. They are counted in one ``INFO`` finding instead
+    of being flagged one by one, so the report still says they exist:
+    backdating only those fields would look the same.
     """
 
     rule_name = "mft_si_older_than_fn"
@@ -61,29 +106,13 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
                 if record.timestamp_anomalies:
                     older_times_only.append(entry)
                 continue
-            findings.append(
-                CorrelationFinding(
-                    rule_name=self.rule_name,
-                    severity=Severity.HIGH,
-                    description=(
-                        f"MFT record #{record.record_number} "
-                        f"('{record.filename}') has $STANDARD_INFORMATION "
-                        f"timestamp(s) that predate its $FILE_NAME creation "
-                        f"time, which is consistent with timestomping. Software "
-                        f"that restores original creation times, or a move from "
-                        f"another volume, can also cause this."
-                    ),
-                    evidence=_compared_times(record),
-                    source_paths=(entry.source_path,),
-                    score=_SCORE,
-                )
-            )
+            findings.append(_creation_time_finding(self.rule_name, entry))
         if older_times_only:
             findings.append(self._older_times_finding(older_times_only))
         return findings
 
     def _older_times_finding(self, entries: list[MftEntry]) -> CorrelationFinding:
-        """Summarize the records with only an older modification or access time."""
+        """Summarize the records with an older time, but no older creation time."""
         listed = entries[:_MAX_LISTED_RECORDS]
         evidence = tuple(
             f"MFT record #{entry.record.record_number} ('{entry.record.filename}'): "
@@ -96,9 +125,9 @@ class MftTimestompingRule(CorrelationRule):  # pylint: disable=too-few-public-me
             rule_name=self.rule_name,
             severity=Severity.INFO,
             description=(
-                f"{len(entries)} MFT record(s) have a modification or access time "
-                f"older than their $FILE_NAME creation time, but no older creation "
-                f"or MFT-modification time. Copying or extracting files can cause this. "
+                f"{len(entries)} MFT record(s) have a modification, MFT-modification or "
+                f"access time older than their $FILE_NAME creation time, but no older "
+                f"creation time. Copying or extracting files can cause this. "
                 f"Backdating only these fields would look the same."
             ),
             evidence=evidence,
