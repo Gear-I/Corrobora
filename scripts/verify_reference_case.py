@@ -139,7 +139,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if options.update:
         manifest["corrobora_version"] = metadata.version("corrobora")
-        options.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        options.manifest.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
         print("Updated the expected outputs and the manifest. Review the diff before committing.")
         return 0
     if failed:

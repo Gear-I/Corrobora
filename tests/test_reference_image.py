@@ -106,3 +106,12 @@ def test_reference_outputs_are_byte_identical(image, capsys):
     out = capsys.readouterr().out
     assert exit_code == 0, out
     assert "PASS: all" in out
+
+
+def test_updating_writes_the_same_bytes_on_every_system(image, tmp_path, capsys):
+    copy = tmp_path / "manifest.json"
+    copy.write_bytes(_MANIFEST.read_bytes())
+    assert verify.main([str(image), "--manifest", str(copy), "--update"]) == 0, capsys.readouterr()
+
+    for name in ("manifest.json", "expected-rules.json", "expected-summary.json"):
+        assert (tmp_path / name).read_bytes() == (_MANIFEST.parent / name).read_bytes(), name
