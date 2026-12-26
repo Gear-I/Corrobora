@@ -26,7 +26,7 @@ Sources
   UserAssist: examined -- 1 file(s) parsed, 0 failed
       parsed: Users/analyst/NTUSER.DAT
           SHA-256: 242dc2d044c816223fb82b8e3356f2e5c3df6973db45fb9f193a19f2bfe80ac0
-  SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash.
+  SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash. A zip archive usually leaves out alternate data streams, so Prefetch data stored in one can be missing.
 
 ================================================
 

@@ -530,6 +530,13 @@ Known limitations of the evidence itself:
   before Windows 8) and is disabled by default on Windows Server. Real
   Prefetch files with fewer than eight recorded runs have not yet been
   tested.
+- **Prefetch data in alternate data streams** is read from disk images, and
+  on Windows from folders on a file system that keeps streams, such as
+  NTFS. A program run from a stream, such as `notes.txt:evil.exe`, leaves
+  its Prefetch data in a stream of an empty-looking `NOTES.TXT`. Copying
+  the files to another file system or into a zip usually loses it, and on
+  Linux and macOS Corrobora can't find it in a folder. Use the disk image
+  instead if there is one.
 - **BAM** keeps only the most recent exit time per user and program, so
   it can support at most one run.
 - **UserAssist** records only programs started through the Windows shell

@@ -2512,7 +2512,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             ),
             unread=artifacts.unread if artifacts else (),
             rule_errors=outcome.rule_errors,
-            hash_note=HASH_NOTES[artifacts.origin if artifacts else "files"],
+            hash_note=artifacts.hash_note if artifacts else HASH_NOTES["files"],
             skipped=self._run_skipped,
         )
 

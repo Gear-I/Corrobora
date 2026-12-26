@@ -55,7 +55,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from corrobora.parsers.source_files import (
-    HASH_NOTES,
     ReadStatus,
     SourceFile,
     mark_partial_copies,
@@ -169,7 +168,7 @@ def build_rules_document(  # pylint: disable=too-many-arguments
             }
             for path, reason in artifacts.unread
         ],
-        "hash_note": HASH_NOTES[artifacts.origin],
+        "hash_note": artifacts.hash_note,
         "rules": [{"rule": rule.rule_name, "category": rule.category} for rule in rules],
         "rule_errors": [
             {"rule": name, "error": paths.text(error)} for name, error in rule_errors

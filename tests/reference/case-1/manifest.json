@@ -13,7 +13,7 @@
         "--list-files"
       ],
       "expected_output": "expected-summary.txt",
-      "expected_output_sha256": "cf967335a248dd18406a728a7faf0a3b51c1be9c836befeb920f815e0e3e073f"
+      "expected_output_sha256": "e21bd8ebbd2a4428284363375fe5322d66b1e71c97a6c3ef8962c2ad217042e0"
     },
     {
       "name": "reports",
@@ -32,7 +32,7 @@
         "--list-evidence"
       ],
       "expected_output": "expected-reports.txt",
-      "expected_output_sha256": "15e5f146b2574c491272f2fb0fbcfdb8e8ec6b5594ea59faa5ceb40c2038e922"
+      "expected_output_sha256": "279de50ac1a86c2960ff17fab21846ff5003fcc12eb9f12f821b979cdd7c1fea"
     },
     {
       "name": "json",
@@ -44,7 +44,7 @@
         "json"
       ],
       "expected_output": "expected-summary.json",
-      "expected_output_sha256": "a0fbef0e3b6f99c048e7da2d6c50d9fd98ea49b1f137a38603859ceb888d49ed"
+      "expected_output_sha256": "655201e05a41a625932cd6448234e0cf0400aa4d712c2e0bb1677774c535605e"
     },
     {
       "name": "rules",
@@ -56,7 +56,7 @@
         "--relative-paths"
       ],
       "expected_output": "expected-rules.json",
-      "expected_output_sha256": "8fd0f8539a287be35f426912afe620f0c3ab18575eb9a2ccd1a002ade9e83bb8"
+      "expected_output_sha256": "35d49e483f7f123e907ff360b592ad8231466d27fd51816d1194ac04267dd2d5"
     }
   ]
 }

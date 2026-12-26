@@ -30,7 +30,8 @@ HASH_NOTES: dict[str, str] = {
     "folder": f"SHA-256 of each file read from the case folder. {_NOT_COMPARED}",
     "zip": (
         "SHA-256 of each file read, as extracted from the zip archive. The archive itself was "
-        f"not hashed. {_NOT_COMPARED}"
+        f"not hashed. {_NOT_COMPARED} A zip archive usually leaves out alternate data streams, "
+        "so Prefetch data stored in one can be missing."
     ),
     "disk_image": (
         "SHA-256 of each file read, as extracted from the disk image. The image itself was not "

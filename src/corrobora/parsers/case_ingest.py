@@ -60,6 +60,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .command_log import add_logging_options, command_log
+from .data_streams import prefetch_streams
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -135,6 +136,8 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
         partial_copies: The files above that were only partly copied out
             of a disk image. They may parse without an error, but are
             incomplete.
+        stream_sources: ``(copy, source)`` for each file above that was
+            copied out of an alternate data stream in a disk image.
     """
 
     evtx_paths: tuple[str, ...]
@@ -145,6 +148,16 @@ class DiscoveredArtifacts:  # pylint: disable=too-many-instance-attributes
     unread: tuple[tuple[str, str], ...] = ()
     origin: str = "folder"
     partial_copies: tuple[str, ...] = ()
+    stream_sources: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def hash_note(self) -> str:
+        """What the hashes of the files are of, for reports."""
+        streams = [
+            f"'{copy}' was copied from the alternate data stream '{source}'."
+            for copy, source in self.stream_sources
+        ]
+        return " ".join([HASH_NOTES[self.origin], *streams])
 
     @property
     def total_count(self) -> int:
@@ -209,7 +222,15 @@ def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterato
     def on_error(exc: OSError) -> None:
         on_unread(str(exc.filename or folder), exc.strerror or str(exc))
 
+    def streams_of(path: Path) -> list[Path]:
+        try:
+            return prefetch_streams(path)
+        except OSError as exc:
+            on_unread(str(path), f"its data streams could not be listed: {exc.strerror or exc}")
+            return []
+
     for parent, folders, names in os.walk(folder, onerror=on_error):
+        yield from streams_of(Path(parent))
         for name in list(folders):
             path = os.path.join(parent, name)
             try:
@@ -224,6 +245,7 @@ def _files_below(folder: Path, on_unread: Callable[[str, str], None]) -> Iterato
                 # Not Path.is_file(), which can return False when access is denied.
                 if stat.S_ISREG(entry.stat().st_mode):
                     yield entry
+                    yield from streams_of(entry)
                 else:
                     on_unread(str(entry), "not a regular file")
             except OSError as exc:
@@ -526,7 +548,7 @@ def _run_command(args: argparse.Namespace) -> None:
         source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
         unread=artifacts.unread,
         rule_errors=tuple(engine.rule_errors),
-        hash_note=HASH_NOTES[artifacts.origin],
+        hash_note=artifacts.hash_note,
     )
     log_results(findings, coverage)
     if not coverage.complete:

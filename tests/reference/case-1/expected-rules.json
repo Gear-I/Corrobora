@@ -111,7 +111,7 @@
     }
   ],
   "unread_paths": [],
-  "hash_note": "SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash.",
+  "hash_note": "SHA-256 of each file read, as extracted from the zip archive. The archive itself was not hashed. Calculated by Corrobora just before reading the file; not compared with any recorded hash. A zip archive usually leaves out alternate data streams, so Prefetch data stored in one can be missing.",
   "rules": [
     {
       "rule": "prefetch_execution_without_evtx",
