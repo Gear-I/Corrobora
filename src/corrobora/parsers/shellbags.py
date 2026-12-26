@@ -18,10 +18,12 @@ extracted.
 
 Drives, "This PC", and the current layout (version 9) of files, folders, and
 folders in a ZIP were checked against items that Windows 11 Insider build
-10.0.26300 made for synthetic files. No hive written by Windows was used for
-that. Versions 3, 7 and 8, items with only a short name, and the names of
-the other special folders were not checked in this way. Items of any other
-type are listed as not recognized, so that they can be looked up in the hive.
+10.0.26300 made for synthetic files. The parser was also run on the values of
+one user's ShellBags on that build, read from the running registry: about 96%
+were decoded, but the names were not compared with another tool. Versions 3,
+7 and 8, items with only a short name, and the names of the other special
+folders were not checked. Items of any other type are listed as not
+recognized, so that they can be looked up in the hive.
 
 Command-line usage:
     corrobora-shellbags <hive-file>

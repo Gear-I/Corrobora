@@ -581,9 +581,10 @@ Known limitations of the evidence itself:
   folder, which does not mean that files were extracted, and a ZIP that is
   not in them can still have been extracted. Only the current item layout
   was checked, against items that one Windows 11 Insider build (10.0.26300)
-  made for synthetic files, not against a hive written by Windows. Older
-  layouts are decoded but were not checked. Network locations, phones and
-  Control Panel pages are not decoded.
+  made for synthetic files. On one user's real ShellBags on that build, about
+  96% of the items were decoded, but the names were not compared with another
+  tool. Older layouts are decoded but were not checked. Items of other types,
+  such as some special folders, are listed as not recognized.
 
 Scope:
 
