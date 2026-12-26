@@ -29,6 +29,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Fixed
 
+- **Prefetch data in alternate data streams is found.** A program run from
+  a stream, such as `notes.txt:evil.exe`, leaves its Prefetch data in a
+  stream of `NOTES.TXT`, which was skipped without a message. It is now read
+  from disk images and, on Windows, from folders. For a disk image, reports
+  show where the data was. Reports on a zip say that it can be missing.
 - **Files that could not be read are listed in every report.** The rules'
   JSON listed a corrupt file like any other, and the GUI's HTML report and
   the event log batch report left it out; only the log said so. Files read
