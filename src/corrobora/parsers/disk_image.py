@@ -389,12 +389,20 @@ _RESERVED_NAME = re.compile(
 )
 
 
+def _safe_name(name: str) -> str:
+    """Make a name from the image usable as a local Windows file name.
+
+    Characters that are not allowed in one (including path separators) are
+    replaced, and a name Windows reserves for a device gets a leading ``_``.
+    """
+    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or "_"
+    return f"_{safe_name}" if _RESERVED_NAME.fullmatch(safe_name) else safe_name
+
+
 def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     """Create the local folder for one user profile's hives.
 
-    The name comes from the image, so characters that are not allowed in
-    a Windows file name (including path separators) are replaced, and a
-    name Windows reserves for a device gets a leading ``_``. Names that
+    The name comes from the image, so it is made safe first. Names that
     become equal get a number, so no profile overwrites another.
 
     Args:
@@ -404,9 +412,7 @@ def _create_profile_dir(users_dir: Path, user_name: str) -> Path:
     Returns:
         The new, empty folder.
     """
-    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", user_name).rstrip(". ") or "_"
-    if _RESERVED_NAME.fullmatch(safe_name):
-        safe_name = f"_{safe_name}"
+    safe_name = _safe_name(user_name)
     candidate = users_dir / safe_name
     number = 2
     while candidate.exists():
@@ -434,8 +440,73 @@ def _unused_path(destination: Path) -> Path:
     return candidate
 
 
-def _extract_from_filesystem(
-    fs_info: pytsk3.FS_Info, staging_dir: Path, unread_folders: list[str] | None = None
+def _extract_prefetch_streams(
+    fs_info: pytsk3.FS_Info,
+    path: str,
+    staging_dir: Path,
+    stream_sources: list[tuple[Path, str]],
+) -> list[tuple[str, Path | None]]:
+    """Extract Prefetch data stored in alternate data streams of an entry.
+
+    Windows names a Prefetch file after the program. For a program run from
+    a stream, such as ``notes.txt:evil.exe``, that name has a colon in it, so
+    the data ends up in a stream of ``NOTES.TXT``.
+
+    Args:
+        fs_info: The filesystem to read from.
+        path: The path in the image of a file or folder.
+        staging_dir: Local directory to extract the streams into.
+        stream_sources: Gets each local copy and its path in the image
+            appended.
+
+    Returns:
+        The same as :func:`_extract_from_filesystem`, for the streams.
+    """
+    unread: list[tuple[str, Path | None]] = []
+    try:
+        entry = fs_info.open(path)
+        streams = [
+            (attribute.info.name.decode("utf-8", errors="replace"), attribute.info)
+            for attribute in entry
+            if attribute.info.type == pytsk3.TSK_FS_ATTR_TYPE_NTFS_DATA and attribute.info.name
+        ]
+    except OSError as exc:
+        logger.warning("Could not list the data streams of image file '%s': %s", path, exc)
+        return [(path, None)]
+
+    for name, info in streams:
+        if classify_file(Path(name)) != "prefetch":
+            continue
+        stream_path = f"{path}:{name}"
+        # The colon is replaced, since it would create a stream again.
+        entry_name = path.rpartition("/")[2]
+        destination = _unused_path(staging_dir / _safe_name(f"{entry_name}:{name}"))
+        try:
+            data = entry.read_random(0, info.size, info.type, info.id)
+        except OSError as exc:
+            logger.warning("Skipping unreadable image file '%s': %s", stream_path, exc)
+            unread.append((stream_path, None))
+            continue
+        destination.write_bytes(data)
+        stream_sources.append((destination, stream_path))
+        logger.warning(
+            "Prefetch data in an alternate data stream: '%s', extracted as %s",
+            stream_path,
+            destination,
+        )
+        if len(data) != info.size:
+            logger.warning(
+                "Read only %d of %d bytes of image file '%s'", len(data), info.size, stream_path
+            )
+            unread.append((stream_path, destination))
+    return unread
+
+
+def _extract_from_filesystem(  # pylint: disable=too-many-locals
+    fs_info: pytsk3.FS_Info,
+    staging_dir: Path,
+    unread_folders: list[str] | None = None,
+    stream_sources: list[tuple[Path, str]] | None = None,
 ) -> list[tuple[str, Path | None]]:
     """Extract every well-known artifact type from one NTFS filesystem.
 
@@ -444,6 +515,8 @@ def _extract_from_filesystem(
         staging_dir: Local directory to extract matched files into.
         unread_folders: Gets the path of each folder appended that exists
             but can't be opened. Any artifact in it is missing.
+        stream_sources: Gets the local copy of each alternate data stream,
+            and its path in the image, appended.
 
     Returns:
         For each file not (fully) extracted, its path in the image, and
@@ -451,6 +524,7 @@ def _extract_from_filesystem(
     """
     unread: list[tuple[str, Path | None]] = []
     folders: list[str] = [] if unread_folders is None else unread_folders
+    sources: list[tuple[Path, str]] = [] if stream_sources is None else stream_sources
 
     def list_folder(path: str) -> list[tuple[str, bool]]:
         try:
@@ -471,6 +545,10 @@ def _extract_from_filesystem(
 
     for directory_path in (_EVTX_LOGS_DIR, _PREFETCH_DIR, _CONFIG_DIR):
         for name, is_directory in list_folder(directory_path):
+            if directory_path == _PREFETCH_DIR:
+                unread += _extract_prefetch_streams(
+                    fs_info, f"{directory_path}/{name}", staging_dir, sources
+                )
             if is_directory or classify_file(Path(name)) is None:
                 logger.debug(
                     "Skipped, since it is not a file Corrobora looks for: %s/%s in the image",
@@ -494,7 +572,9 @@ def _extract_from_filesystem(
     return unread
 
 
-def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
+def load_disk_image(  # pylint: disable=too-many-locals
+    path: str | Path,
+) -> DiscoveredArtifacts:
     """Extract known Windows artifacts from a disk image and classify them.
 
     Args:
@@ -526,11 +606,15 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
     )
     unread: list[tuple[str, str]] = []
     partial_copies: list[str] = []
+    stream_sources: list[tuple[str, str]] = []
     for index, fs_info in enumerate(filesystems):
         volume_dir = staging_root / f"vol_{index}"
         volume_dir.mkdir(parents=True, exist_ok=True)
         unread_folders: list[str] = []
-        for source, partial_copy in _extract_from_filesystem(fs_info, volume_dir, unread_folders):
+        streams: list[tuple[Path, str]] = []
+        for source, partial_copy in _extract_from_filesystem(
+            fs_info, volume_dir, unread_folders, streams
+        ):
             if partial_copy is None:
                 reason = "could not be read from the image"
             else:
@@ -541,6 +625,10 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
             (f"vol_{index}:{folder}", "a folder in the image that could not be opened")
             for folder in unread_folders
         )
+        stream_sources.extend(
+            (copy.relative_to(staging_root).as_posix(), f"vol_{index}:{source}")
+            for copy, source in streams
+        )
 
     artifacts = discover_artifacts(staging_root)
     return replace(
@@ -548,6 +636,7 @@ def load_disk_image(path: str | Path) -> DiscoveredArtifacts:
         unread=(*unread, *artifacts.unread),
         origin="disk_image",
         partial_copies=tuple(partial_copies),
+        stream_sources=tuple(stream_sources),
     )
 
 

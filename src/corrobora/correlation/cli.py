@@ -228,7 +228,7 @@ def collect_evidence(
         were parsed, failed, or skipped.
     """
     result = CollectionResult(
-        unread=list(artifacts.unread), hash_note=HASH_NOTES[artifacts.origin]
+        unread=list(artifacts.unread), hash_note=artifacts.hash_note
     )
 
     _collect(

@@ -206,6 +206,10 @@ class _FakeVolume:  # pylint: disable=too-few-public-methods
             for name, kind in [(".", "dir"), ("..", "dir"), *entries]
         ]
 
+    def open(self, _path: str) -> list:
+        """A file or folder without attributes, so without data streams."""
+        return []
+
 
 _FOLDERS = {
     "/": [("WINDOWS", "dir"), ("Users", "dir")],
@@ -271,3 +275,141 @@ def test_missing_folders_are_not_reported(unread_folders):
 def test_a_deleted_folder_or_a_file_of_that_name_is_not_reported(unread_folders, kind):
     folders = {"/": [("Windows", "dir")], "/windows": [("Prefetch", kind)]}
     assert not unread_folders(folders)
+
+
+# --------------------------------------------------------------------------
+# Prefetch data in alternate data streams
+# --------------------------------------------------------------------------
+
+
+class _FakeEntry:
+    """Stands in for a ``pytsk3.File``: iterating it gives its attributes."""
+
+    def __init__(self, streams: dict[str | None, bytes], readable: int | None = None) -> None:
+        self._contents = list(streams.values())
+        self._names = list(streams)
+        self._readable = readable
+
+    def __iter__(self):
+        for number, name in enumerate(self._names):
+            yield SimpleNamespace(
+                info=SimpleNamespace(
+                    type="data",
+                    id=number,
+                    name=None if name is None else name.encode("utf-8"),
+                    size=len(self._contents[number]),
+                )
+            )
+
+    def read_random(self, _offset, size, _type, number):
+        if self._readable is None:
+            return self._contents[number][:size]
+        if self._readable == 0:
+            raise OSError("read error")
+        return self._contents[number][: self._readable]
+
+
+@pytest.fixture
+def extract_entry(disk_image, monkeypatch, tmp_path):
+    """Extract a volume with one entry in its Prefetch folder."""
+    monkeypatch.setattr(
+        sys.modules["pytsk3"], "TSK_FS_ATTR_TYPE_NTFS_DATA", "data", raising=False
+    )
+    staging = tmp_path / "staging" / "vol_0"
+    staging.mkdir(parents=True)
+
+    def extract(name: str, entry, is_folder: bool = False):
+        folder = disk_image._PREFETCH_DIR
+        monkeypatch.setattr(
+            disk_image,
+            "_list_directory",
+            lambda _fs, path: [(name, is_folder)] if path == folder else [],
+        )
+        monkeypatch.setattr(disk_image, "_extract_file", lambda *_args: True)
+
+        def open_entry(path):
+            assert path == f"{folder}/{name}"
+            if entry is None:
+                raise OSError("Unable to open file")
+            return entry
+
+        unread = disk_image._extract_from_filesystem(SimpleNamespace(open=open_entry), staging)
+        files = {p.name: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+        return unread, files
+
+    return extract
+
+
+@pytest.mark.parametrize(
+    ("main", "is_folder"), [({None: b""}, False), ({None: b"text"}, False), ({}, True)]
+)
+def test_a_prefetch_stream_is_extracted(extract_entry, caplog, main, is_folder):
+    entry = _FakeEntry({**main, "EVIL.EXE-12345678.pf": b"prefetch"})
+    unread, files = extract_entry("NOTES.TXT", entry, is_folder)
+
+    assert not unread
+    assert files == {"NOTES.TXT_EVIL.EXE-12345678.pf": b"prefetch"}
+    assert "/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf" in caplog.text
+
+
+def test_other_streams_are_not_extracted(extract_entry):
+    entry = _FakeEntry({None: b"", "Zone.Identifier": b"[ZoneTransfer]"})
+    assert extract_entry("NOTES.TXT", entry) == ([], {})
+
+
+@pytest.mark.parametrize(
+    ("name", "stream", "local_name"),
+    [
+        ("NOTES.TXT", r"..\..\OUT.EXE-12345678.pf", "NOTES.TXT_.._.._OUT.EXE-12345678.pf"),
+        ("LPT1.TXT", "EVIL.EXE-12345678.pf", "_LPT1.TXT_EVIL.EXE-12345678.pf"),
+    ],
+)
+def test_a_stream_gets_a_safe_local_name(extract_entry, tmp_path, name, stream, local_name):
+    extract_entry(name, _FakeEntry({stream: b"prefetch"}))
+    assert (tmp_path / "staging" / "vol_0" / local_name).read_bytes() == b"prefetch"
+
+
+def test_a_stream_that_cannot_be_read_is_reported(extract_entry):
+    path = "/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf"
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"}, readable=0)
+    assert extract_entry("NOTES.TXT", entry) == ([(path, None)], {})
+
+
+def test_a_stream_read_in_part_is_reported_with_its_partial_copy(extract_entry):
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"}, readable=3)
+    [(path, partial_copy)], files = extract_entry("NOTES.TXT", entry)
+
+    assert path == "/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf"
+    assert files == {partial_copy.name: b"pre"}
+
+
+def test_an_entry_whose_streams_cannot_be_listed_is_reported(extract_entry):
+    assert extract_entry("NOTES.TXT", None) == ([("/Windows/Prefetch/NOTES.TXT", None)], {})
+
+
+def test_reports_say_where_a_stream_was_in_the_image(disk_image, monkeypatch, tmp_path):
+    entry = _FakeEntry({"EVIL.EXE-12345678.pf": b"prefetch"})
+    volume = _FakeVolume({"/windows/prefetch": [("NOTES.TXT", "file")]}, set())
+    monkeypatch.setattr(volume, "open", lambda _path: entry, raising=False)
+    monkeypatch.setattr(
+        sys.modules["pytsk3"], "TSK_FS_ATTR_TYPE_NTFS_DATA", "data", raising=False
+    )
+    monkeypatch.setattr(
+        disk_image,
+        "_list_directory",
+        lambda _fs, path: [("NOTES.TXT", False)] if path == disk_image._PREFETCH_DIR else [],
+    )
+    monkeypatch.setattr(disk_image, "_extract_file", lambda *_args: True)
+    monkeypatch.setattr(disk_image, "_open_image", lambda _path: None)
+    monkeypatch.setattr(disk_image, "_find_ntfs_filesystems", lambda _image: [volume])
+    monkeypatch.setattr(disk_image.tempfile, "mkdtemp", lambda prefix: str(tmp_path / prefix))
+    image = tmp_path / "case.dd"
+    image.write_bytes(b"")
+
+    artifacts = disk_image.load_disk_image(image)
+
+    assert len(artifacts.prefetch_paths) == 1
+    assert artifacts.hash_note.endswith(
+        "'vol_0/NOTES.TXT_EVIL.EXE-12345678.pf' was copied from the alternate data stream "
+        "'vol_0:/Windows/Prefetch/NOTES.TXT:EVIL.EXE-12345678.pf'."
+    )
