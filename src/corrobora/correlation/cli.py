@@ -99,6 +99,7 @@ from corrobora.extractors.userassist import USERASSIST_KEY_PATH, extract_userass
 from corrobora.models.evidence import EvidenceRecord, normalize_executable_name
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts, InvalidCasePathError, load_case
+from corrobora.parsers.command_log import add_logging_options, command_log
 from corrobora.parsers.evtx import EvtxParser
 from corrobora.parsers.prefetch import PrefetchParser
 from corrobora.parsers.registry import (
@@ -246,6 +247,7 @@ def collect_evidence(
             selected_evtx.append(path)
         else:
             evtx_info.skipped.append(path)
+            logger.debug("Not read, since it is not a Security or Sysmon log: %s", path)
     _collect(
         selected_evtx,
         evtx_info,
@@ -263,6 +265,7 @@ def collect_evidence(
             ntuser_hives.append(path)
         else:
             registry_info.skipped.append(path)
+            logger.debug("Not read, since it is not a SYSTEM or NTUSER.DAT hive: %s", path)
     _collect(
         system_hives,
         registry_info,
@@ -293,6 +296,7 @@ def collect_evidence(
             # only its message is kept; the path is listed alongside it.
             reason = (exc.strerror or str(exc)) if isinstance(exc, OSError) else str(exc)
             logger.warning("Could not read Hindsight file '%s': %s", path, reason)
+            logger.debug("Cause: %s", exc)
             result.hindsight_failed.append((path, reason))
 
     return result
@@ -685,6 +689,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--verbose", action="store_true", help="Show parser progress logging.")
+    add_logging_options(parser)
     return parser
 
 
@@ -876,11 +881,21 @@ def _main(argv: Sequence[str] | None = None) -> int:
         refuse_evidence_target(
             parser, "--output", args.output, [args.case, *(args.hindsight or ())]
         )
-    logging.basicConfig(
-        level=logging.INFO if args.verbose else logging.WARNING,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+    with command_log(
+        parser,
+        args,
+        evidence=[args.case, *(args.hindsight or ())],
+        outputs=[args.output] if args.output else [],
+        console_level=logging.INFO if args.verbose else logging.WARNING,
+        console_format="%(levelname)s %(name)s: %(message)s",
+    ):
+        code = _run_command(args)
+        logger.info("Exit code: %d", code)
+        return code
 
+
+def _run_command(args: argparse.Namespace) -> int:
+    """Run the command with parsed arguments and return its exit code."""
     missing_files = [path for path in args.hindsight or () if not Path(path).is_file()]
     if missing_files:
         logger.error("Hindsight file not found: %s", ", ".join(missing_files))

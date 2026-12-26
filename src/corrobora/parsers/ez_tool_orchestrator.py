@@ -64,6 +64,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .Base import ArtifactRecord
+from .command_log import add_logging_options, command_log
 from .ez_tool_importer import EzToolsCsvParser, EzToolsImportError
 
 logger = logging.getLogger(__name__)
@@ -461,11 +462,6 @@ def _main() -> None:
         corrobora-ez-run --tool evtxecmd --tools-dir DIR --input PATH
             --output DIR [--batch-file PATH] [--directory]
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="ez_tools_orchestrator.py",
         description="Run an EZ Tools executable directly and parse its CSV output. "
@@ -489,11 +485,18 @@ def _main() -> None:
         action="store_true",
         help="Treat --input as a folder rather than a single file (evtxecmd/pecmd only).",
     )
+    add_logging_options(parser)
     args = parser.parse_args()
 
     if args.tool == "recmd" and not args.batch_file:
         parser.error("--tool recmd requires --batch-file")
 
+    with command_log(parser, args, evidence=[args.input]):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     runner = EzToolsRunner(tools_dir=args.tools_dir)
 
     try:

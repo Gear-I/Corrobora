@@ -69,6 +69,7 @@ from .Base import (
     BaseArtifactParser,
     ParseFailure,
 )
+from .command_log import add_logging_options, command_log
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,7 @@ def discover_ez_tools_csvs(folder: str | Path) -> DiscoveredEzToolsCsvs:
         tool_key = _classify_csv_filename(entry.name.lower())
         if tool_key is None:
             unclassified += 1
+            logger.debug("Skipped, since its name is not one Corrobora looks for: %s", entry)
             continue
         by_tool[tool_key].append(str(entry))
 
@@ -479,19 +481,21 @@ def _main() -> None:
     Usage:
         corrobora-ez-import <path-to-Processed-folder>
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="ez_tools_import.py",
         description="Discover and parse EZ Tools CSV output (e.g. from a KAPE "
         "Processed folder) into normalized Corrobora records.",
     )
     parser.add_argument("target", help="Path to a folder containing EZ Tools CSV output.")
+    add_logging_options(parser)
     args = parser.parse_args()
 
+    with command_log(parser, args, evidence=[args.target]):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     try:
         discovered = discover_ez_tools_csvs(args.target)
     except EzToolsFileError as exc:

@@ -57,6 +57,7 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .command_log import add_logging_options, command_log
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -724,13 +725,15 @@ def _main(argv: Sequence[str] | None = None) -> None:
             "(e.g. 'Software\\Microsoft'). Walks the whole hive if omitted."
         ),
     )
+    add_logging_options(arg_parser)
     args = arg_parser.parse_args(argv)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
+    with command_log(arg_parser, args, evidence=[args.hive]):
+        _run_command(args)
 
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     hive_path = args.hive
     root_path = args.root_path
 

@@ -60,6 +60,7 @@ Command-line usage:
 
 from __future__ import annotations
 
+import argparse
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -76,6 +77,7 @@ from .Base import (
 from .Base import (
     ParseFailure as CommonParseFailure,
 )
+from .command_log import add_logging_options, command_log
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -956,13 +958,6 @@ def _main(argv: Sequence[str] | None = None) -> None:
         argv: Arguments (without the program name); ``None`` uses
             ``sys.argv``.
     """
-    import argparse  # pylint: disable=import-outside-toplevel
-
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="mft.py",
         description="Parse an NTFS $MFT file and list $SI times older than $FN creation.",
@@ -971,8 +966,15 @@ def _main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--record-size", type=int, default=_DEFAULT_RECORD_SIZE, help="MFT record size in bytes."
     )
+    add_logging_options(parser)
     args = parser.parse_args(argv)
 
+    with command_log(parser, args, evidence=[args.target]):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     hashed = try_hash_file(args.target)
     mft_parser = MftParser(args.target, record_size=args.record_size)
     try:

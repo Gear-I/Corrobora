@@ -59,6 +59,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .command_log import add_logging_options, command_log
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -276,6 +277,7 @@ def discover_artifacts(folder: str | Path) -> DiscoveredArtifacts:
             mft.append(str(entry))
         else:
             unclassified += 1
+            logger.debug("Skipped, since its name is not one Corrobora looks for: %s", entry)
 
     logger.info(
         "Case scan of '%s': %d EVTX, %d registry, %d Prefetch, %d MFT, "
@@ -422,11 +424,6 @@ def _main(argv: list[str] | None = None) -> None:
         argv: Arguments (without the program name); ``None`` uses
             ``sys.argv``.
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="case_ingest.py",
         description="Discover Corrobora-recognized artifacts in a case folder or zip archive.",
@@ -462,6 +459,7 @@ def _main(argv: list[str] | None = None) -> None:
             "stdout. FILE can't be in the case folder."
         ),
     )
+    add_logging_options(parser)
     args = parser.parse_args(argv)
     if args.format == "json" and not args.analyze:
         parser.error("--format json requires --analyze")
@@ -470,6 +468,17 @@ def _main(argv: list[str] | None = None) -> None:
     if args.output:
         refuse_evidence_target(parser, "--output", args.output, [args.target])
 
+    with command_log(
+        parser,
+        args,
+        evidence=[args.target],
+        outputs=[args.output] if args.output else [],
+    ):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     if args.format == "json":
         _write_json(args.target, relative_paths=args.relative_paths, output=args.output)
         return

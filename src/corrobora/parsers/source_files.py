@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 
+_module_logger = logging.getLogger(__name__)
+
 INCOMPLETE_EXIT_CODE = 3
 """Exit code of a command that finished, but could not read everything or
 had a rule fail. 1 means that it could not run, 2 a wrong command line."""
@@ -101,8 +103,58 @@ def hash_file(path: str | Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+# What the first bytes of the files Corrobora reads look like.
+_SIGNATURES = (
+    (b"ElfFile\x00", "event log"),
+    (b"regf", "registry hive"),
+    (b"MAM", "compressed Prefetch"),
+    (b"FILE", "MFT record"),
+    (b"BAAD", "MFT record marked as damaged"),
+)
+
+
+def _describe_signature(head: bytes) -> str:
+    """Name a file's format from its first eight bytes."""
+    if head[4:8] == b"SCCA":
+        return f"Prefetch version {int.from_bytes(head[:4], 'little')}"
+    return next((name for start, name in _SIGNATURES if head.startswith(start)), "not recognized")
+
+
+def _log_file_details(path: str | Path) -> None:
+    """Log a file's size and format, which matter if it can't be parsed."""
+    if not _module_logger.isEnabledFor(logging.DEBUG):
+        return
+    try:
+        size = Path(path).stat().st_size
+        with open(path, "rb") as handle:
+            head = handle.read(8)
+    except OSError as exc:
+        _module_logger.debug("Could not look at '%s': %s", path, exc)
+        return
+    _module_logger.debug(
+        "Reading '%s': %d bytes, format by its first bytes: %s",
+        path,
+        size,
+        _describe_signature(head),
+    )
+
+
+def log_skipped_names(command_logger: logging.Logger, folder: Path, used: Iterable[Path]) -> None:
+    """Log the entries of a folder that are not read, because of their name."""
+    if not command_logger.isEnabledFor(logging.DEBUG):
+        return
+    try:
+        skipped = sorted(set(folder.iterdir()) - set(used))
+    except OSError as exc:
+        command_logger.debug("Could not list '%s' again: %s", folder, exc)
+        return
+    for entry in skipped:
+        command_logger.debug("Skipped, since it is not a file Corrobora looks for: %s", entry)
+
+
 def try_hash_file(path: str | Path) -> tuple[str | None, str | None]:
     """Hash a file, returning ``(sha256, None)`` or ``(None, reason)``."""
+    _log_file_details(path)
     try:
         return hash_file(path), None
     except OSError as exc:

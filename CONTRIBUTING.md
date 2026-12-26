@@ -83,7 +83,8 @@ Corrobora follows the following standards:
 - Meaningful variable and function names
 - Small, modular functions
 - Robust exception handling
-- Logging instead of print statements
+- Logging instead of print statements. Pass a caught exception as an argument
+  (`logger.warning("Skipping %s: %s", path, exc)`), so `--debug` can show where it was raised
 
 Please avoid unnecessary complexity.
 
@@ -251,6 +252,10 @@ When reporting bugs, include:
 - Actual behavior
 - Error messages
 - Stack trace
+
+If you can't share the evidence, attach a log made with
+`--debug --log-file FILE`. Read it first, and remove what you can't share. See
+[Logs for reporting a problem](README.md#logs-for-reporting-a-problem).
 
 ---
 

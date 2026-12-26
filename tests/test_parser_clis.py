@@ -23,7 +23,9 @@ class TestRegistryCli:
         with pytest.raises(SystemExit) as exc:
             registry._main(["--help"])
         assert exc.value.code == 0
-        assert "usage: corrobora-registry [-h] hive [root_path]" in capsys.readouterr().out
+        usage = " ".join(capsys.readouterr().out.partition("\n\n")[0].split())
+        assert usage.startswith("usage: corrobora-registry [-h]")
+        assert usage.endswith(" hive [root_path]")
 
     def test_missing_hive_exits_two(self, capsys):
         with pytest.raises(SystemExit) as exc:
@@ -71,7 +73,9 @@ class TestPrefetchCli:
         with pytest.raises(SystemExit) as exc:
             prefetch._main(["--help"])
         assert exc.value.code == 0
-        assert "usage: corrobora-prefetch [-h] target" in capsys.readouterr().out
+        usage = " ".join(capsys.readouterr().out.partition("\n\n")[0].split())
+        assert usage.startswith("usage: corrobora-prefetch [-h]")
+        assert usage.endswith(" target")
 
     def test_missing_target_exits_two(self, capsys):
         with pytest.raises(SystemExit) as exc:

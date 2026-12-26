@@ -71,6 +71,7 @@ from ..rules.integrity.prefetch_hash_mismatch import PrefetchFilenameHashMismatc
 from ..rules.persistence.registry_vs_prefetch import RegistryPersistenceWithoutExecutionRule
 from ..rules.program_execution.prefetch_vs_evtx import PrefetchExecutionWithoutEvtxRule
 from ..rules.rule_registry import DEFAULT_RULES
+from .command_log import add_logging_options, command_log
 from .evtx import EvtxParser
 from .mft import MftParser
 from .prefetch import PrefetchParser
@@ -484,11 +485,6 @@ def _main() -> None:
     flag. Exits with 3 if a file could not be (fully) read or a rule
     failed.
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
     parser = argparse.ArgumentParser(
         prog="correlation_engine.py",
         description="Cross-reference EVTX, Registry, Prefetch, and MFT artifacts "
@@ -508,6 +504,7 @@ def _main() -> None:
     parser.add_argument(
         "--mft", nargs="*", default=[], metavar="FILE", help="Raw $MFT file(s)."
     )
+    add_logging_options(parser)
     args = parser.parse_args()
 
     if not (args.evtx or args.registry or args.prefetch or args.mft):
@@ -515,6 +512,16 @@ def _main() -> None:
             "At least one of --evtx, --registry, --prefetch, or --mft is required."
         )
 
+    with command_log(
+        parser,
+        args,
+        evidence=[*args.evtx, *args.registry, *args.prefetch, *args.mft],
+    ):
+        _run_command(args)
+
+
+def _run_command(args: argparse.Namespace) -> None:
+    """Run the command with parsed arguments."""
     context = build_context(
         evtx_paths=args.evtx,
         registry_paths=args.registry,

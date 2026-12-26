@@ -298,6 +298,32 @@ evidence file, such as the further segments of an E01 image, are not
 protected, so write output to a separate folder. `corrobora-ez-run` does
 not check its `--output` folder.
 
+### Logs for reporting a problem
+
+Every command except `Corrobora-gui` has these options. They are off by
+default, and don't change the results or reports.
+
+| Option | What it does |
+|---|---|
+| `--log-file FILE` | Writes a log to `FILE`: the Corrobora, Python and library versions, the operating system, the options used, and what happened. `FILE` must not exist yet and can't be in the evidence |
+| `--debug` | Adds detail: why files were skipped, each file's size and format, and where in the code errors were raised. Goes to the log file, or to the screen without one |
+
+If something goes wrong and you can't share the evidence, run the command
+again with both and attach the log to an
+[issue](https://github.com/Gear-I/Corrobora/issues):
+
+```powershell
+Corrobora-case C:\Cases\Case1 --analyze --debug --log-file C:\Logs\corrobora.log
+```
+
+**Read the log before you share it, and remove what you can't share.** It is
+a plain text file, and it can contain names, paths and other data from the
+evidence, so treat it like the evidence itself. A debug log of a large event
+log, registry hive or `$MFT` can be very large.
+
+If the problem is in the GUI, `Corrobora-case --analyze` runs the
+same rules and can write a log.
+
 ### From Python
 
 Programs that use Corrobora as a library can get the same results
