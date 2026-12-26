@@ -11,8 +11,10 @@ commands, output formats, and APIs may change between minor releases.
 
 **Before you update**, if scripts or other programs use Corrobora:
 
-- Commands exit with 3 if something could not be read. The output is still
-  written.
+- Commands exit with 3 if a run finished but something could not be read. The
+  output is still written. `corrobora-evtx`, `corrobora-registry`,
+  `corrobora-prefetch` and `corrobora-mft` still exit with 1, without
+  results, if they can't open their only input file.
 - `--output` and `--html` can't write into the evidence.
 - The rule `mft_timestomping_detected` is now `mft_si_older_than_fn`.
 - The text of many findings changed, and older creation times are rated
