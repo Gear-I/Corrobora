@@ -499,8 +499,8 @@ Output formats, commands, and APIs may change between releases.
 review, not conclusions. Verify anything that matters against the
 source artifacts, e.g. with `Corrobora-corroborate --list-evidence`,
 which lists every record behind a result. A
-[draft validation plan](docs/validation-plan.md) says what would have to
-be tested; none of its tests have been run.
+[draft validation plan](docs/validation-plan.md) describes a first round
+of tests; none of them have been run.
 
 What has and hasn't been tested:
 

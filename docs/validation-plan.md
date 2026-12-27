@@ -3,9 +3,9 @@
 **Status: draft. No test in this plan has been run.** Corrobora is not
 validated, and having a plan does not change that.
 
-This plan says what Corrobora claims, how each claim will be tested, and what
-counts as a pass. It is fixed **before** testing starts, so that the criteria
-can't be fitted to the results.
+This plan says which of Corrobora's claims are tested first, how, and what
+counts as a pass. It will be fixed **before** testing starts, so that the
+criteria can't be fitted to the results. Section 11 lists what is still open.
 
 It covers the tool, not a laboratory. A laboratory that wants to use Corrobora
 still has to verify it with its own systems, procedures and rules. This plan
@@ -33,10 +33,11 @@ What it would not support, whatever the results:
 | Commands | `corrobora-mft`, `corrobora-case --analyze`, `corrobora-corroborate` | The GUI, `corrobora-correlate`, the Hindsight link, Chronoscope and Crush |
 | Findings | `mft_si_older_than_fn`, with the ZIP match | The other rules |
 | Results | *Corroborated*, *Partially Corroborated*, *Needs Review* | Application Corroboration scores (GUI) |
-| Input | Case folders and raw disk images | E01, VHD/VHDX and VMDK images, damaged images |
-| Systems | Windows 10 and release builds of Windows 11, on NTFS | Windows Server, Windows 8.1 and older, ReFS |
+| Input | Case folders and raw disk images | Case ZIPs, E01, VHD/VHDX and VMDK images, damaged images |
+| Systems | Windows 10 and release builds of Windows 11, on NTFS with 1024-byte `$MFT` records | 4096-byte `$MFT` records, Windows Server, Windows 8.1 and older, ReFS |
 
-These two results come first because people are most likely to rely on them.
+These two results come first because the maintainer expects people to rely on
+them most.
 The parsers behind them are tested first, since a finding can't be better than
 the values it compares. Anything left out stays described as not validated.
 
@@ -75,8 +76,12 @@ differ from that on a physical computer, so the report says that the timing
 results are from virtual machines.
 
 Edition, build, time zone, file system, audit policy and antivirus are recorded
-for each. At least one machine has a time zone with daylight saving time, and
-the ZIP tests are run with files dated in both summer and winter time.
+for each. At least one machine has a time zone with daylight saving time.
+
+**Collection:** for each run, the report says how the evidence was collected:
+from the running system, after a shutdown, or from the virtual disk. This
+matters for registry hives, whose newest entries can still be in the `.LOG1` and
+`.LOG2` files. Corrobora does not read those.
 
 **Public data:** disk images with documented contents, such as those from NIST's
 CFReDS. For each, the report names the source, the licence or terms, the
@@ -91,29 +96,34 @@ Each parser is compared with a tool that does not share its parsing library.
 
 | ID | What is compared | Corrobora reads it with | Compared with |
 |---|---|---|---|
-| A1 | `$MFT`: record number, in use or not, names, the 8 `$STANDARD_INFORMATION` and `$FILE_NAME` times, zero fractions | Its own parser | MFTECmd |
+| A1 | `$MFT`: record number, in use or not, the preferred name, its 4 times and the 4 `$STANDARD_INFORMATION` times, zero fractions | Its own parser | MFTECmd |
 | A2 | Prefetch: program name, run count, every run time | libscca | PECmd. Not plaso, which uses libscca too |
 | A3 | Security 4688 and Sysmon 1: record number, time, program path | python-evtx | EvtxECmd |
 | A4 | BAM/DAM and UserAssist: program, time, run count | python-registry | RECmd, or libregf with a separate decoder |
-| A5 | The ZIP entries' names and stored times | Python's `zipfile` | 7-Zip's listing |
+| A5 | The ZIP entries' names and MS-DOS times | Python's `zipfile` | 7-Zip's listing for the names, and the raw bytes for the times. 7-Zip can show a more exact time from another field |
 | A6 | Files taken out of a disk image: SHA-256 | pytsk3 | The same files copied out by another tool that does not use The Sleuth Kit |
+| A7 | The SHA-256 that Corrobora reports for each file read | Python's `hashlib` | Another hashing tool |
+| A8 | The times, names and counts in the text and JSON output | | The values checked in A1 to A5 |
+| A9 | Which files are read, with renamed, archived and extra files in the case | File names, and signatures for some types | The list of files put into the case |
 
 Every record is compared, not a sample. The commands don't print every
-value, so Corrobora's values are read through its Python parsers. Records that only one of the tools
-lists are counted too. Each difference is explained by looking at the raw bytes,
-since the other tool can be wrong.
+value, so Corrobora's values are read through its Python parsers. Records that
+only one of the tools lists are counted too. Each difference is explained by
+looking at the raw bytes, since the other tool can be wrong.
 
 **Pass:** no difference caused by an error in Corrobora. Differences in
 precision or in what a tool chooses to show are allowed if the report lists
-them.
+them. A4 is run with and without the transaction logs; entries that are only in
+those logs are counted as a known limitation. For A9, every file that was left
+out has to be listed or counted in the output.
 
 ### B. `mft_si_older_than_fn`: are older creation times reported correctly?
 
 Two questions are kept apart:
 
 - **B1. Is the statement true?** The finding says that one recorded time is
-  older than another, by more than 1 second. This has a right answer for every
-  record, taken from the values checked in A1.
+  older than another. The rule behind it needs more than 1 second. This has a
+  right answer for every record, taken from the values checked in A1.
 - **B2. How often does it point to a changed time?** This depends on what was
   done to the files. It is measured per action and never given as one accuracy
   figure, since that would depend on how many files of each kind were tested.
@@ -124,9 +134,9 @@ high, medium, informational or no finding.
 
 | Group | Actions |
 |---|---|
-| Ordinary | Create, edit, rename, move on the same volume |
+| Ordinary | Create, edit, rename, move on the same volume, also for files with many hard links or very long attribute lists |
 | Ordinary | Copy and move from NTFS, FAT32 and exFAT with Explorer, `Copy-Item`, `Move-Item`, `xcopy` and robocopy |
-| Ordinary | Extract a ZIP with Explorer, `Expand-Archive`, `tar.exe` and 7-Zip, with files dated in summer and in winter |
+| Ordinary | Extract a ZIP with Explorer, `Expand-Archive`, `tar.exe` and 7-Zip. Files dated in summer and in winter are each extracted with the clock in summer and in winter time |
 | Ordinary | Install a program with an installer, sync a folder with a cloud client, restore from a backup |
 | Changed on purpose | Set an older creation time with zero fractions, and with a realistic fraction |
 | Changed on purpose | Set an older time, then rename or move the file on the same volume |
@@ -137,18 +147,26 @@ high, medium, informational or no finding.
 Some of these are expected to be missed, or explained by a ZIP that has nothing
 to do with it. They are included because an examiner needs to know that.
 
-**Pass for B1:** every reported record meets the rule, and every record that
-meets the rule is reported, with the severity that the README describes.
+**Pass for B1:** every reported record meets the rule. Every record with an older
+creation time is reported, with the severity that the README describes. For
+records with only another older time, which are summarized, the count is right.
+Records whose times are spread over several `$MFT` records are not compared
+today; they are counted as a known limitation.
 
-**Pass for B2:** there is no pass mark. The result is the table itself, and the
-README must agree with it. An ordinary action that gives a high finding has to be
-named in the finding's text, or the rule has to change.
+**Pass for B2:** there is no pass mark for the counts. The result is the table
+itself. Two conditions apply: the README must agree with the table, and an ordinary
+action that gives a high finding has to be named in the finding's text, or the
+rule has to change.
 
 ### C. Program execution: do agreeing sources belong to one run?
 
 Runs are started by a script that logs each process's start and exit time, path
 and user. Runs from Explorer are started by hand or by input automation, with
 the same log.
+
+Corrobora gives one result per program, not per run, and some sources keep only
+the latest runs. So each run that is counted uses its own program name, or the
+evidence is collected and the machine reset after it.
 
 **C1. How far apart are the times?** For each source, the difference between its
 time and the logged start (or exit, for BAM) is measured, for at least 100 runs
@@ -157,8 +175,8 @@ and largest difference. UserAssist's meaning is settled first, with
 [userassist-measurement.md](userassist-measurement.md).
 
 **C2. Are the results right?** The correlation windows to be tested are chosen
-from C1 on **one** machine, written down, and then tested on the **others**.
-Cases:
+from C1 on **one** machine, at most three of them, written down, and then tested
+on the **others**. All windows tested are reported. Cases:
 
 | Case | What the result should say |
 |---|---|
@@ -171,42 +189,52 @@ Cases:
 | Prefetch off, or its file deleted | As above |
 | A program that was present but never run | No agreement |
 | A renamed program | The name that was run is reported |
+| A program with a name longer than 29 characters | Prefetch cuts the name off, so it does not match. The report has to say so |
+| A later run whose start was not recorded, but whose exit is in BAM | The exit must not be joined to an earlier run. **Corrobora does join it today**, since the window does not limit exit times |
 
 For each window the report gives two error rates:
 
 - **Wrong agreement:** *Corroborated* or *Partially Corroborated*, but the
-  agreeing records come from different runs.
+  agreeing records come from different runs. Given separately for start times
+  and for BAM exit times.
 - **Missed agreement:** at least two sources recorded the run, but the result is
   *Needs Review*.
 
 **Pass:** no wrong agreement except in the cases marked above as expected, and
-missed agreement in at most 5% of the runs on each test machine, for at least
-one window. The 5% applies to the measured rate, and its confidence interval is
-reported with it. If no window
-passes, none is recommended.
+missed agreement in at most 5% of the runs on each machine that was not used to
+choose the windows, for at least one window. The 5% applies to the measured
+rate, and its confidence interval is reported with it. If no window passes, none
+is recommended.
 
 ### D. Does it fail safely?
 
 | ID | Test | Pass |
 |---|---|---|
 | D1 | Hash every input before and after every run in A to C | No input changes |
-| D2 | Run every case twice, and once on another operating system | The JSON output with `--relative-paths` is identical |
+| D2 | Run every case twice with the same command, and once on another operating system | The output of the two runs is identical. On the other system, so is the JSON output of `corrobora-case` and `corrobora-corroborate` with `--relative-paths`, for undamaged cases without data streams |
 | D3 | Cut files short, overwrite parts of them, or remove read permission | Every affected file is listed as unread or incomplete, and the exit code is not 0 |
 | D4 | Watch network activity during the runs | Corrobora makes no connection |
-| D5 | Put the output inside the evidence | Refused before anything is written |
+| D5 | Put the output or the log inside the case folder, or over the evidence file | Refused before anything is written |
 
-D3 only covers damage that can be noticed. A changed value in a file with no
-checksum can't be, and the report has to say so.
+Some damage can't be noticed, such as a changed value in a file with no checksum,
+or an `$MFT` cut off exactly between two records. The kinds of damage used in D3,
+and which of them have to be noticed, are listed before the test. The report
+names each kind that was not noticed.
+
+**Known before testing:** Corrobora 0.7.0 fails D3. An event log that is cut off,
+or partly overwritten, can be reported as fully read, with exit code 0. So can an
+`$MFT` record with a damaged attribute length. This has to be fixed first.
 
 ## 6. Reading the numbers
 
 - Rates are given as counts ("0 of 300"), with a 95% confidence interval.
 - No errors does not mean an error rate of zero. With none in 300 independent
-  runs, the true rate can still be about 1%.
+  runs, the 95% interval still reaches about 1.2%.
 - Files handled in one operation are not independent. For B2 the 3 runs per
-  machine count, not the number of files. That makes 9 runs per action on
-  three machines: even if all 9 agree, up to about 30% of other runs could
-  still differ. More runs are needed for a tighter figure.
+  machine count, not the number of files. For 9 independent runs that all
+  agree, the interval would reach about 34%, and runs on only three machines are
+  not fully independent. So B2 shows what happened in these runs, not a general
+  rate.
 - Results hold for the systems and actions tested. They don't show how often
   something happens in real cases.
 
@@ -248,7 +276,7 @@ systems that passed, with a link to the report.
 | The timestomping rule or the ZIP match | B |
 | The program-execution logic | C |
 | Reading files or images, or writing output | A6 and D |
-| A new Windows feature release | B and C on that release |
+| A new Windows feature release | A1 to A4, B and C on that release |
 | Only documentation, or the GUI | None of these |
 
 The report says which version each result is from. A version with changes that
@@ -256,10 +284,12 @@ were not tested again is not covered by it.
 
 ## 10. Order of work
 
-1. Agree on this plan, with the open decisions below settled.
+1. Agree on this plan, with the open decisions below settled, and fix the
+   problems that are already known.
 2. Write the scripts that make the test data and compare the output.
 3. A and D, on public images and test machines.
-4. B, together with the open measurements of issue 81.
+4. The open measurements of issue 81, as development data. Then B, with new
+   data.
 5. C1, then C2.
 6. Independent repetition.
 7. The report.
@@ -273,6 +303,11 @@ If A finds an error, B and C wait until it is fixed.
       choice, not a figure from a standard.
 - [x] Which test machines? Three virtual machines, as in section 4.
 - [x] How are independent examiners found? With an open call.
+- [ ] Which released version is tested? It has to be later than 0.7.0 (see D3).
+- [ ] How many runs per case and machine in C2? Proposed: at least 100 for each
+      machine. With 5 misses in 100, the 95% interval reaches about 11%.
+- [ ] Is the join of a BAM exit to an earlier run fixed, or accepted as a known
+      limitation?
 - [ ] Are 20 files, 3 runs and 100 timed runs enough? To be settled when the
       scripts show how long a run takes, before the first test that counts.
 - [ ] Which two Windows 11 builds, and which public images?
