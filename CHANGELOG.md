@@ -7,14 +7,19 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+**Use this version instead of 0.7.0**, which can report a damaged or cut-off
+event log or `$MFT` file as fully read.
+
 ### Fixed
 
 - **Many kinds of damage to event logs and `$MFT` files, and files that are
   cut off, are now reported.** Some damage still can't be noticed; see the
   README. 0.7.0 and earlier could leave out all records of a cut-off
   `.evtx` file, or a finding for a damaged `$MFT` record, without a message
-  and, in 0.7.0, with exit code 0. The files are now listed as incomplete, and the
-  commands exit with 3:
+  and, in 0.7.0, with exit code 0. The files are now listed as incomplete,
+  and the commands exit with 3:
   - Event logs: missing or damaged chunks, missing records and wrong
     checksums.
   - `$MFT`: damaged attributes, and a file that is shorter than the size the
@@ -488,7 +493,8 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Gear-I/Corrobora/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.0
