@@ -7,6 +7,36 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
+**Use this version instead of 0.7.0**, which can report a damaged or cut-off
+event log or `$MFT` file as fully read.
+
+### Fixed
+
+- **Many kinds of damage to event logs and `$MFT` files, and files that are
+  cut off, are now reported.** Some damage still can't be noticed; see the
+  README. 0.7.0 and earlier could leave out all records of a cut-off
+  `.evtx` file, or a finding for a damaged `$MFT` record, without a message
+  and, in 0.7.0, with exit code 0. The files are now listed as incomplete,
+  and the commands exit with 3:
+  - Event logs: missing or damaged chunks, missing records and wrong
+    checksums.
+  - `$MFT`: damaged attributes, and a file that is shorter than the size the
+    `$MFT` gives for itself.
+
+  **If you relied on exit code 0 from 0.7.0, run it again on event logs and
+  `$MFT` files that could be incomplete.**
+- An event log with more chunks than its header lists is reported too. The
+  extra chunks are still not read, and neither is a chunk that is cut off, so
+  they can hold records. Extra chunks and a wrong checksum can also be there
+  because the log was copied while Windows was using it.
+- Damage that makes reading run past the end of an event log no longer makes
+  the whole log fail. The other chunks are still read.
+- A file with the extension `.evtx` that is not an event log is now an error.
+  A command exits with 1 if it is the only file given, and with 3 in a folder
+  or case.
+
 ## [0.7.0] - 2026-12-26
 
 **Before you update**, if scripts or other programs use Corrobora:
@@ -463,7 +493,8 @@ project and renamed on August 7, 2026.
 - `Corrobora-registry --help` and `Corrobora-prefetch --help` print usage
   instead of treating `--help` as a file path.
 
-[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Gear-I/Corrobora/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Gear-I/Corrobora/releases/tag/v0.7.1
 [0.7.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Gear-I/Corrobora/releases/tag/v0.6.0

@@ -162,6 +162,10 @@ def try_hash_file(path: str | Path) -> tuple[str | None, str | None]:
         return None, f"could not be hashed: {exc.strerror or exc}"
 
 
+# How many problems with a damaged file its reason describes.
+_SHOWN_PROBLEMS = 3
+
+
 def unread_parts_reason(what: str, failures: Sequence[tuple[str, str]]) -> str:
     """Describe the parts of a file that could not be read.
 
@@ -170,6 +174,18 @@ def unread_parts_reason(what: str, failures: Sequence[tuple[str, str]]) -> str:
         failures: ``(where, reason)`` for each part. Must not be empty.
     """
     where, why = failures[0]
+    if what == "record(s)" and any(not place.startswith("record ") for place, _ in failures):
+        # Not only single records that could not be read. What concerns more
+        # than one record comes first, as only some problems are shown.
+        single = ("record ", "part of record ")
+        ordered = sorted(failures, key=lambda failure: failure[0].startswith(single))
+        shown = "; ".join(f"{place}: {reason}" for place, reason in ordered[:_SHOWN_PROBLEMS])
+        count = len(failures)
+        first = f"first {_SHOWN_PROBLEMS}: " if count > _SHOWN_PROBLEMS else ""
+        return (
+            f"{count} problem(s) found: parts of the file are missing, damaged or could not "
+            f"be read, so evidence in them may be missing or wrong; {first}{shown}"
+        )
     return (
         f"{len(failures)} {what} could not be read, so evidence in them "
         f"may be missing; first: {where}: {why}"
