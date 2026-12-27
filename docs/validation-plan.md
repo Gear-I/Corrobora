@@ -141,12 +141,16 @@ high, medium, informational or no finding.
 | Ordinary | Restore single files and whole folders from a backup, to the same computer and to another one, as after a laptop is replaced: with File History, with robocopy to an external drive and back, and with at least one other backup program. The report names each program, its version and its settings |
 | Changed on purpose | Set an older creation time with zero fractions, and with a realistic fraction |
 | Changed on purpose | Set an older time, then rename or move the file on the same volume |
-| Changed on purpose | Set a creation time less than 1 second older, or newer |
+| Changed on purpose | Set a creation time less than 1 second older, 2 seconds older, or newer |
 | Changed on purpose | Set only the modification or access time |
 | Changed on purpose | Set an older time equal to one stored in a ZIP in the case, for a file of the same name |
 
 Some of these are expected to be missed, or explained by a ZIP that has nothing
 to do with it. They are included because an examiner needs to know that.
+
+The scripts for these tests, and for A1, are described in
+[validation-timestomping.md](validation-timestomping.md), with the actions they
+don't cover yet.
 
 **Pass for B1:** every reported record meets the rule. Every record with a
 creation time more than 1 second older is reported, with the severity that the
