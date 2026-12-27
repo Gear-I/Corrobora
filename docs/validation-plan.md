@@ -147,8 +147,9 @@ high, medium, informational or no finding.
 Some of these are expected to be missed, or explained by a ZIP that has nothing
 to do with it. They are included because an examiner needs to know that.
 
-**Pass for B1:** every reported record meets the rule. Every record with an older
-creation time is reported, with the severity that the README describes. For
+**Pass for B1:** every reported record meets the rule. Every record with a
+creation time more than 1 second older is reported, with the severity that the
+README describes, and none with a smaller difference is. For
 records with only another older time, which are summarized, the count is right.
 Records whose times are spread over several `$MFT` records are not compared
 today; they are counted as a known limitation.
@@ -211,7 +212,7 @@ is recommended.
 | ID | Test | Pass |
 |---|---|---|
 | D1 | Hash every input before and after every run in A to C | No input changes |
-| D2 | Run every case twice with the same command, and once on another operating system | The output of the two runs is identical. On the other system, so is the JSON output of `corrobora-case` and `corrobora-corroborate` with `--relative-paths`, for undamaged cases without data streams |
+| D2 | Run every case twice with the same command, and once on another operating system | The output of the two runs is identical, apart from the date and time at the start of log lines. On the other system, so is the JSON output of `corrobora-case` and `corrobora-corroborate` with `--relative-paths`, for undamaged cases without data streams |
 | D3 | Cut files short, overwrite parts of them, or remove read permission | Every affected file is listed as unread or incomplete, and the exit code is not 0 |
 | D4 | Watch network activity during the runs | Corrobora makes no connection |
 | D5 | Put the output or the log inside the case folder, or over the evidence file | Refused before anything is written |
