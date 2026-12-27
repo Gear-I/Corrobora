@@ -260,7 +260,7 @@ If A finds an error, B and C wait until it is fixed.
 
 ## 11. Open decisions
 
-- [ ] Is the intended use in section 1 right?
+- [x] Is the intended use in section 1 right? Yes, agreed by the maintainer.
 - [ ] Is 5% missed agreement acceptable in C2? This is a proposal, not a figure
       from a standard.
 - [ ] Are 20 files, 3 runs and 100 timed runs feasible, and enough?
