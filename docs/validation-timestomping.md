@@ -104,4 +104,7 @@ the raw bytes, as MFTECmd can be wrong too.
 - These actions of the plan have no script yet: installing a program, syncing
   with a cloud client, File History, another backup program, and restoring to
   another computer.
-- Nothing is known yet about how long a run with 20 files per action takes.
+- A trial with 3 files per action worked on one Windows 11 computer and took
+  about a minute. It used The Sleuth Kit in place of MFTECmd, so the comparison
+  has not been tried with MFTECmd's own output. How long a run with 20 files
+  takes is not known yet.
