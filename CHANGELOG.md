@@ -9,10 +9,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Fixed
 
-- **Damaged and cut-off event logs and `$MFT` files are no longer reported as
-  fully read.** 0.7.0 and earlier could leave out all records of a cut-off
+- **Many kinds of damage to event logs and `$MFT` files, and files that are
+  cut off, are now reported.** Some damage still can't be noticed; see the
+  README. 0.7.0 and earlier could leave out all records of a cut-off
   `.evtx` file, or a finding for a damaged `$MFT` record, without a message
-  and, in 0.7.0, with exit code 0. They are now listed as incomplete, and the
+  and, in 0.7.0, with exit code 0. The files are now listed as incomplete, and the
   commands exit with 3:
   - Event logs: missing or damaged chunks, missing records and wrong
     checksums.
@@ -25,8 +26,11 @@ commands, output formats, and APIs may change between minor releases.
   extra chunks are still not read, and neither is a chunk that is cut off, so
   they can hold records. Extra chunks and a wrong checksum can also be there
   because the log was copied while Windows was using it.
-- One damaged chunk no longer stops the rest of an event log from being read.
+- Damage that makes reading run past the end of an event log no longer makes
+  the whole log fail. The other chunks are still read.
 - A file with the extension `.evtx` that is not an event log is now an error.
+  A command exits with 1 if it is the only file given, and with 3 in a folder
+  or case.
 
 ## [0.7.0] - 2026-12-26
 

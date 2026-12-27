@@ -721,11 +721,14 @@ class EvtxParser(BaseArtifactParser):
         """
         no_checksums = bool(header.flags() & _FLAG_NO_CRC32)
         can_find_chunks = header.header_chunk_size() == _FIRST_CHUNK_OFFSET
-        valid = (
-            header.check_magic()
-            and can_find_chunks
-            and _checksum_matches(header.checksum(), header.calculate_checksum(), no_checksums)
-        )
+        problem = None
+        if not (header.check_magic() and can_find_chunks):
+            problem = "it is damaged, so the number of chunks in it can be wrong"
+        elif not _checksum_matches(header.checksum(), header.calculate_checksum(), no_checksums):
+            problem = (
+                "its checksum does not match, so the number of chunks in it can be wrong. "
+                "This can also happen if the log was copied while Windows was using it"
+            )
         listed = header.chunk_count() if can_find_chunks else 0
         size = max(self.file_path.stat().st_size - _FIRST_CHUNK_OFFSET, 0)
         present = size // _CHUNK_SIZE
@@ -735,11 +738,11 @@ class EvtxParser(BaseArtifactParser):
         if not (header.check_magic() or has_records or unlisted):
             raise EvtxFileError(f"Not an event log: {self.file_path}")
 
-        if not valid:
-            self._note_damage(
-                "file header", "it is damaged, so the number of chunks in it can be wrong"
-            )
-        if valid and present < listed:
+        if problem:
+            if present < listed:
+                problem += f". It lists {listed} chunk(s), but the file holds only {present}"
+            self._note_damage("file header", problem)
+        if not problem and present < listed:
             self._note_missing_chunks(present, listed, size % _CHUNK_SIZE)
         elif unlisted:
             self._note_damage(
@@ -748,8 +751,9 @@ class EvtxParser(BaseArtifactParser):
                 else f"{unlisted} chunk(s)",
                 "they were not read and can hold records. This can happen if the log was "
                 "copied while Windows was using it"
-                if valid
-                else "they were not read, because the file header is damaged, and can hold records",
+                if not problem
+                else "they were not read, because the file header can't be relied on, and can "
+                "hold records",
             )
 
     def _note_missing_chunks(self, present: int, listed: int, rest: int) -> None:
@@ -867,7 +871,8 @@ def _chunk_problem(chunk: ChunkHeader, count: int, no_checksums: bool) -> str | 
     ):
         return (
             f"the checksum of its header does not match; {count} record(s) were found in "
-            "it, and others can be missing"
+            "it, and others can be missing. This can also happen if the log was copied while "
+            "Windows was using it"
         )
 
     end = chunk.next_record_offset()
@@ -1200,8 +1205,9 @@ def _render_failures(parse_failures: list[RecordParseFailure]) -> str:
         for f in parse_failures
     )
     return (
-        f'<details class="failures"><summary>{len(parse_failures)} record(s) or '
-        f"part(s) of the file missing, damaged or not read</summary><ul>{items}</ul></details>"
+        f'<details class="failures"><summary>{len(parse_failures)} problem(s): '
+        "records or parts of the file missing, damaged or not read</summary>"
+        f"<ul>{items}</ul></details>"
     )
 
 

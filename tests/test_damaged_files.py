@@ -20,8 +20,10 @@ from mft_fixtures import build_mft_record  # type: ignore[import-not-found]
 
 from corrobora.correlation import cli
 from corrobora.parsers import case_ingest, evtx, mft
+from corrobora.parsers.correlation_engine import load_mft_entries
 from corrobora.parsers.evtx import EvtxFileError, EvtxParser
 from corrobora.parsers.mft import MftParser
+from corrobora.parsers.source_files import SourceFile
 
 _CHUNK = 0x10000
 _FIRST_CHUNK = 0x1000
@@ -150,6 +152,13 @@ def test_a_damaged_file_header_is_noticed(tmp_path, log):
     assert places == ["file header", "2 chunk(s) after the 1 that the file header lists"]
 
 
+def test_a_cut_off_log_with_a_wrong_header_checksum_is_called_short(tmp_path, log):
+    log[8] ^= 0xFF
+    [(place, reason)] = _read(tmp_path, log[: _FIRST_CHUNK + _CHUNK])[1]
+    assert place == "file header" and "copied while Windows was using it" in reason
+    assert "It lists 3 chunk(s), but the file holds only 1" in reason
+
+
 def test_a_log_without_checksums_is_not_called_damaged(tmp_path, log):
     struct.pack_into("<I", log, 120, 0x4)
     struct.pack_into("<I", log, 124, 0)
@@ -190,7 +199,7 @@ def test_a_log_with_a_wiped_header_is_still_an_event_log(tmp_path, log, wiped):
     if wiped == _FIRST_CHUNK:
         [_, (place, reason)] = problems
         assert (count, place) == (0, "3 chunk(s)")
-        assert "not read, because the file header is damaged" in reason
+        assert "not read, because the file header can't be relied on" in reason
     else:
         assert count and len(problems) == 1
 
@@ -279,6 +288,28 @@ def test_an_mft_cut_between_two_records_is_incomplete(tmp_path):
     count, [(number, reason)] = _read_mft(tmp_path, _own_record(5) + _record())
     assert (count, number) == (2, 2)
     assert "gives its own size as 5120, so 3 record(s) are missing" in reason
+
+
+def _reason(tmp_path: Path, data: bytes) -> str:
+    _read_mft(tmp_path, data)
+    sources: list[SourceFile] = []
+    load_mft_entries([tmp_path / "$MFT"], sources)
+    assert len(sources) == 1 and sources[0].reason is not None
+    return sources[0].reason
+
+
+def test_the_reason_does_not_count_missing_records_as_one(tmp_path):
+    reason = _reason(tmp_path, _own_record(5) + _record())
+    assert "1 problem(s) found" in reason and "all records from 2 on" in reason
+    assert "1 record(s)" not in reason
+
+
+def test_missing_records_are_named_before_damaged_ones(tmp_path):
+    damaged = _record()
+    struct.pack_into("<I", damaged, _attribute(damaged, 0x30) + 4, 0)
+    reason = _reason(tmp_path, _own_record(9) + damaged * 4)
+    assert "5 problem(s) found" in reason
+    assert "first 3: all records from 5 on" in reason and "part of record 1" in reason
 
 
 # --------------------------------------------------------------------------

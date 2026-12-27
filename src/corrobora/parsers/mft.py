@@ -288,10 +288,18 @@ class ParseFailure:
         record_number: The 0-indexed position of the record that
             failed to parse, or could be read only in part.
         reason: A human-readable description of why extraction failed.
+        place: What the problem is with, if it is not one record that
+            could not be read (e.g. ``part of record 7``).
     """
 
     record_number: int
     reason: str
+    place: str | None = None
+
+    @property
+    def label(self) -> str:
+        """Which record or records this is about, for the examiner."""
+        return self.place or f"record {self.record_number}"
 
 
 # --------------------------------------------------------------------------
@@ -1009,7 +1017,8 @@ class MftParser(BaseArtifactParser):
             if record.damage is not None:
                 reason = f"{record.damage}, so its name or times can be missing"
                 logger.warning("Record %d is damaged: %s", record_index, reason)
-                self.parse_failures.append(ParseFailure(record_index, reason))
+                place = f"part of record {record_index}"
+                self.parse_failures.append(ParseFailure(record_index, reason, place))
         except RecordExtractionError as exc:
             logger.warning("Skipping record %d: %s", record_index, exc)
             self.parse_failures.append(ParseFailure(record_number=record_index, reason=str(exc)))
@@ -1041,11 +1050,12 @@ class MftParser(BaseArtifactParser):
         missing = (recorded_size or 0) // self.record_size - first_missing
         if missing > 0:
             reason = (
-                f"the file ends before this record: it has {size} bytes, but the $MFT gives "
+                f"the file ends before them: it has {size} bytes, but the $MFT gives "
                 f"its own size as {recorded_size}, so {missing} record(s) are missing"
             )
-            logger.warning("Record %d: %s", first_missing, reason)
-            self.parse_failures.append(ParseFailure(record_number=first_missing, reason=reason))
+            place = f"all records from {first_missing} on"
+            logger.warning("'%s': %s: %s", self.file_path, place, reason)
+            self.parse_failures.append(ParseFailure(first_missing, reason, place))
 
     def _validate_file_path(self) -> None:
         """Validate that the configured file path is a readable file.
@@ -1137,7 +1147,7 @@ def _run_command(args: argparse.Namespace) -> None:
             older_only,
         )
 
-    parts = [(f"record {f.record_number}", f.reason) for f in mft_parser.parse_failures]
+    parts = [(f.label, f.reason) for f in mft_parser.parse_failures]
     source_file = read_result(args.target, "mft", hashed, "record(s)", parts)
     log_source_files(logger, [source_file], HASH_NOTES["files"])
     if source_file.status is not ReadStatus.READ:

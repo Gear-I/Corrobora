@@ -404,7 +404,7 @@ def load_mft_entries(
     def read(path: str) -> tuple[list[MftEntry], list[tuple[str, str]]]:
         parser = MftParser(path)
         entries = [MftEntry(source_path=path, record=r) for r in parser.parse()]
-        return entries, [(f"record {f.record_number}", f.reason) for f in parser.parse_failures]
+        return entries, [(f.label, f.reason) for f in parser.parse_failures]
 
     return _read_files(paths, "mft", "record(s)", read, source_files)
 
