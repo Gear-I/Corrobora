@@ -343,15 +343,7 @@ def _extract_evtx_file(path: str, incomplete: list[tuple[str, str]]) -> list[Evi
     evidence: list[EvidenceRecord] = []
     for record in parser.parse():
         evidence.extend(extract_evtx_evidence(record, path))
-    failures = [
-        (
-            "record number unknown"
-            if failure.record_number is None
-            else f"record {failure.record_number}",
-            failure.reason,
-        )
-        for failure in parser.parse_failures
-    ]
+    failures = [(failure.label, failure.reason) for failure in parser.parse_failures]
     _note_incomplete(path, "record(s)", failures, incomplete)
     return evidence
 

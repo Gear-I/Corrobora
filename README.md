@@ -279,12 +279,25 @@ The output of `Corrobora-case --analyze`, `Corrobora-correlate`,
 `Corrobora-registry`, `Corrobora-mft` and the GUI's HTML report lists,
 where it applies:
 
-- each file that could not be read, or only in part, with the reason;
+- each file that could not be read, or only in part, with the number of
+  problems and the first of them;
 - files and folders in the case that could not be opened, links to other
   folders (which are not followed), and known files that could not be
   copied out of a disk image. A folder in a disk image that isn't there is
   not reported. If a folder's entry in its parent folder is damaged too,
   Corrobora can't tell that it was there;
+- event logs and `$MFT` files that are damaged or cut off. For event logs,
+  the number of chunks, the number of records in each chunk and the
+  checksums are compared with what the file says about itself. Gaps in the
+  record numbers are not checked for. Chunks (64 KB blocks of records) that
+  are cut off, or that the file header doesn't list, are reported but not
+  read, so they can hold records. A log that was copied while Windows
+  was using it can be listed too, although it isn't damaged. For an `$MFT`,
+  the attributes of each record are checked, and the file's size is compared
+  with the size in its first record. If that record is damaged or doesn't
+  hold the size, a cut between two records isn't noticed. Damage that
+  leaves no such trace isn't noticed, such as a changed time in the `$MFT`,
+  which has no checksums, or an `$MFT` record overwritten with zeros;
 - rules that failed;
 - the SHA-256 of each file read. Corrobora calculates it from the file
   just before reading it. It has no recorded hash to compare with, so

@@ -7,6 +7,31 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Many kinds of damage to event logs and `$MFT` files, and files that are
+  cut off, are now reported.** Some damage still can't be noticed; see the
+  README. 0.7.0 and earlier could leave out all records of a cut-off
+  `.evtx` file, or a finding for a damaged `$MFT` record, without a message
+  and, in 0.7.0, with exit code 0. The files are now listed as incomplete, and the
+  commands exit with 3:
+  - Event logs: missing or damaged chunks, missing records and wrong
+    checksums.
+  - `$MFT`: damaged attributes, and a file that is shorter than the size the
+    `$MFT` gives for itself.
+
+  **If you relied on exit code 0 from 0.7.0, run it again on event logs and
+  `$MFT` files that could be incomplete.**
+- An event log with more chunks than its header lists is reported too. The
+  extra chunks are still not read, and neither is a chunk that is cut off, so
+  they can hold records. Extra chunks and a wrong checksum can also be there
+  because the log was copied while Windows was using it.
+- Damage that makes reading run past the end of an event log no longer makes
+  the whole log fail. The other chunks are still read.
+- A file with the extension `.evtx` that is not an event log is now an error.
+  A command exits with 1 if it is the only file given, and with 3 in a folder
+  or case.
+
 ## [0.7.0] - 2026-12-26
 
 **Before you update**, if scripts or other programs use Corrobora:

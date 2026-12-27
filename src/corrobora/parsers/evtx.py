@@ -43,7 +43,7 @@ import argparse
 import html
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import ClassVar
 from xml.etree import ElementTree
 
-from Evtx.Evtx import Evtx
+from Evtx.Evtx import ChunkHeader, Evtx, FileHeader
 from Evtx.Views import evtx_record_xml_view
 
 from .Base import (
@@ -112,6 +112,21 @@ logger = logging.getLogger(__name__)
 _EVENT_NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
 _EXPECTED_EXTENSION = ".evtx"
+
+_CHUNK_MAGIC = b"ElfChnk\x00"
+_CHUNK_SIZE = 0x10000
+
+# Where the first chunk starts in the file, and the first record in a chunk.
+_FIRST_CHUNK_OFFSET = 0x1000
+_FIRST_RECORD_OFFSET = 0x200
+
+# A flag for logs written without checksums, in the file and chunk headers.
+# No checksum covers the flag itself, so it doesn't excuse a stored checksum.
+_FLAG_NO_CRC32 = 0x4
+_CHUNK_FLAGS_OFFSET = 0x78
+
+# What an empty chunk has as its last record number.
+_NO_RECORD = 2**64 - 1
 
 
 # --------------------------------------------------------------------------
@@ -224,10 +239,22 @@ class RecordParseFailure:
             could be determined before the failure occurred.
             ``None`` if the record number itself could not be read.
         reason: A human-readable description of why extraction failed.
+        place: The part of the file that is missing or damaged, if the
+            problem is not with a single record (e.g. ``chunk 2 of 5``).
     """
 
     record_number: int | None
     reason: str
+    place: str | None = None
+
+    @property
+    def label(self) -> str:
+        """Which record or part this is, for the examiner."""
+        if self.place is not None:
+            return self.place
+        if self.record_number is None:
+            return "record number unknown"
+        return f"record {self.record_number}"
 
 
 # --------------------------------------------------------------------------
@@ -473,10 +500,16 @@ class EvtxParser(BaseArtifactParser):
     anti-forensic artifact," and would discard all records that
     parsed successfully.
 
+    A log that is cut off or damaged is still read as far as possible.
+    What the file and chunk headers say (the number of chunks, record
+    numbers and checksums) is compared with what was found, and every
+    difference is recorded in :attr:`parse_failures` too.
+
     Attributes:
         file_path: The path to the ``.evtx`` file being parsed.
-        parse_failures: Details of any records that failed to parse,
-            populated after calling :meth:`parse`.
+        parse_failures: Details of any records that failed to parse, and
+            of missing or damaged parts of the file, populated after
+            calling :meth:`parse`.
 
     Example:
         >>> parser = EvtxParser("Security.evtx")
@@ -542,7 +575,7 @@ class EvtxParser(BaseArtifactParser):
 
         try:
             with Evtx(str(self.file_path)) as evtx_log:
-                record_iter = evtx_log.records()
+                record_iter = self._read_chunks(evtx_log)
                 if show_progress:
                     estimated_total = self._estimate_record_count(evtx_log)
                     record_iter = tqdm(
@@ -553,6 +586,7 @@ class EvtxParser(BaseArtifactParser):
                     )
                 for raw_record in record_iter:
                     self._process_record(raw_record, records)
+                self._check_file_header(evtx_log.get_file_header(), bool(records))
         except EvtxFileError:
             raise
         except Exception as exc:
@@ -595,7 +629,7 @@ class EvtxParser(BaseArtifactParser):
         """
         return [
             CommonParseFailure(
-                identifier=None if f.record_number is None else str(f.record_number),
+                identifier=f.place if f.record_number is None else str(f.record_number),
                 reason=f.reason,
             )
             for f in self.parse_failures
@@ -650,6 +684,113 @@ class EvtxParser(BaseArtifactParser):
             # (e.g. an unusual/corrupt file header) must never abort
             # the actual parse, so we deliberately catch broadly.
             return None
+
+    def _note_damage(self, place: str, reason: str) -> None:
+        """Record that a part of the file is missing or damaged."""
+        logger.warning("'%s': %s: %s", self.file_path, place, reason)
+        self.parse_failures.append(RecordParseFailure(None, reason, place))
+
+    def _read_chunks(self, evtx_log: Evtx) -> Iterator[object]:
+        """Yield each record of the chunks that the file header lists.
+
+        Chunks that are damaged are noted, and their records are read as
+        far as possible.
+        """
+        header = evtx_log.get_file_header()
+        if header.header_chunk_size() != _FIRST_CHUNK_OFFSET:
+            return  # The header is damaged, which _check_file_header reports.
+        for number, chunk in enumerate(evtx_log.chunks(), start=1):
+            place = f"chunk {number} of {header.chunk_count()}"
+            count = 0
+            try:
+                for record in chunk.records():
+                    count += 1
+                    yield record
+            except Exception as exc:  # noqa: BLE001 pylint: disable=broad-exception-caught
+                # Deliberately broad: one damaged chunk must not stop the others.
+                self._note_damage(place, f"reading stopped after {count} record(s): {exc}")
+            problem = _chunk_problem(chunk, count, bool(header.flags() & _FLAG_NO_CRC32))
+            if problem:
+                self._note_damage(place, problem)
+
+    def _check_file_header(self, header: FileHeader, has_records: bool) -> None:
+        """Compare the file header with the chunks that are in the file.
+
+        Raises:
+            EvtxFileError: If the file is not an event log.
+        """
+        no_checksums = bool(header.flags() & _FLAG_NO_CRC32)
+        can_find_chunks = header.header_chunk_size() == _FIRST_CHUNK_OFFSET
+        problem = None
+        if not (header.check_magic() and can_find_chunks):
+            problem = "it is damaged, so the number of chunks in it can be wrong"
+        elif not _checksum_matches(header.checksum(), header.calculate_checksum(), no_checksums):
+            problem = (
+                "its checksum does not match, so the number of chunks in it can be wrong. "
+                "This can also happen if the log was copied while Windows was using it"
+            )
+        listed = header.chunk_count() if can_find_chunks else 0
+        size = max(self.file_path.stat().st_size - _FIRST_CHUNK_OFFSET, 0)
+        present = size // _CHUNK_SIZE
+        unlisted = self._count_unlisted_chunks(
+            _FIRST_CHUNK_OFFSET + min(listed, present) * _CHUNK_SIZE
+        )
+        if not (header.check_magic() or has_records or unlisted):
+            raise EvtxFileError(f"Not an event log: {self.file_path}")
+
+        if problem:
+            if present < listed:
+                problem += f". It lists {listed} chunk(s), but the file holds only {present}"
+            self._note_damage("file header", problem)
+        if present < listed:
+            # What is left of the file is part of a listed chunk.
+            if not problem or unlisted:
+                self._note_cut_chunk(present + 1, listed, size % _CHUNK_SIZE)
+            if not problem:
+                self._note_missing_chunks(size, listed)
+        elif unlisted:
+            self._note_damage(
+                f"{unlisted} chunk(s) after the {listed} that the file header lists"
+                if can_find_chunks
+                else f"{unlisted} chunk(s)",
+                "they were not read and can hold records. This can happen if the log was "
+                "copied while Windows was using it"
+                if not problem
+                else "they were not read, because the file header can't be relied on, and can "
+                "hold records",
+            )
+
+    def _note_cut_chunk(self, number: int, listed: int, rest: int) -> None:
+        """Note a chunk of which only the first ``rest`` bytes are in the file."""
+        if rest:
+            self._note_damage(
+                f"chunk {number} of {listed}",
+                f"the file ends after {rest} of its {_CHUNK_SIZE} bytes. It was not read, "
+                "and the part that is there can hold records",
+            )
+
+    def _note_missing_chunks(self, size: int, listed: int) -> None:
+        """Note the listed chunks that start after ``size`` bytes of chunks."""
+        first = -(-size // _CHUNK_SIZE) + 1
+        if first <= listed:
+            self._note_damage(
+                f"chunk {listed} of {listed}"
+                if first == listed
+                else f"chunks {first} to {listed} of {listed}",
+                "the file ends before this, so the records there are missing",
+            )
+
+    def _count_unlisted_chunks(self, offset: int) -> int:
+        """Count the chunks from ``offset`` on, which the header doesn't list."""
+        count = 0
+        with self.file_path.open("rb") as log_file:
+            while True:
+                log_file.seek(offset)
+                start = log_file.read(len(_CHUNK_MAGIC))
+                if not start:
+                    return count
+                count += start == _CHUNK_MAGIC
+                offset += _CHUNK_SIZE
 
     def _process_record(self, raw_record: object, records: list[EventRecord]) -> None:
         """Extract a single raw record and append it to ``records`` on success.
@@ -709,6 +850,56 @@ class EvtxParser(BaseArtifactParser):
             )
 
 
+def _checksum_matches(stored: int, calculated: int, no_checksums: bool) -> bool:
+    """Whether a checksum is right, or was never written."""
+    return stored == calculated or (no_checksums and stored == 0)
+
+
+def _chunk_problem(chunk: ChunkHeader, count: int, no_checksums: bool) -> str | None:
+    """What is wrong with a chunk, compared with its own header, if anything.
+
+    Args:
+        chunk: The chunk.
+        count: How many records were found in it.
+        no_checksums: Whether the log was written without checksums.
+    """
+    if not chunk.check_magic():
+        return f"it has no valid chunk header; {count} record(s) were found in it"
+    no_checksums = no_checksums or bool(chunk.unpack_dword(_CHUNK_FLAGS_OFFSET) & _FLAG_NO_CRC32)
+    if not _checksum_matches(
+        chunk.header_checksum(), chunk.calculate_header_checksum(), no_checksums
+    ):
+        return (
+            f"the checksum of its header does not match; {count} record(s) were found in "
+            "it, and others can be missing. This can also happen if the log was copied while "
+            "Windows was using it"
+        )
+
+    end = chunk.next_record_offset()
+    if not _FIRST_RECORD_OFFSET <= end <= _CHUNK_SIZE:
+        return (
+            f"its header gives an impossible end for its records; {count} record(s) were "
+            "found in it, and others can be missing"
+        )
+
+    first, last = chunk.log_first_record_number(), chunk.log_last_record_number()
+    listed = 0 if last == _NO_RECORD else max(last - first + 1, 0)
+    if count != listed:
+        return (
+            f"its header lists {listed} record(s), but {count} were found. This can also "
+            "happen if the log was copied while Windows was using it"
+        )
+
+    if not _checksum_matches(
+        chunk.data_checksum(), chunk.calculate_data_checksum(), no_checksums
+    ):
+        return (
+            "the checksum of its records does not match, so they can be damaged. This can "
+            "also happen if the log was copied while Windows was using it"
+        )
+    return None
+
+
 # --------------------------------------------------------------------------
 # Batch (folder) orchestration
 # --------------------------------------------------------------------------
@@ -718,13 +909,7 @@ def _source_file(
     file_path: Path, hashed: tuple[str | None, str | None], failures: list[RecordParseFailure]
 ) -> SourceFile:
     """Describe a log that was opened, and any records in it not read."""
-    parts = [
-        (
-            "record number unknown" if f.record_number is None else f"record {f.record_number}",
-            f.reason,
-        )
-        for f in failures
-    ]
+    parts = [(f.label, f.reason) for f in failures]
     return read_result(str(file_path), "evtx", hashed, "record(s)", parts)
 
 
@@ -1019,12 +1204,13 @@ def _render_failures(parse_failures: list[RecordParseFailure]) -> str:
     if not parse_failures:
         return ""
     items = "".join(
-        f"<li>Record {html.escape(str(f.record_number))}: {html.escape(f.reason)}</li>"
+        f"<li>{html.escape(f.label.capitalize())}: {html.escape(f.reason)}</li>"
         for f in parse_failures
     )
     return (
-        f'<details class="failures"><summary>{len(parse_failures)} record(s) '
-        f"failed to parse</summary><ul>{items}</ul></details>"
+        f'<details class="failures"><summary>{len(parse_failures)} problem(s): '
+        "records or parts of the file missing, damaged or not read</summary>"
+        f"<ul>{items}</ul></details>"
     )
 
 
