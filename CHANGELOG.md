@@ -22,8 +22,9 @@ commands, output formats, and APIs may change between minor releases.
   **If you relied on exit code 0 from 0.7.0, run it again on event logs and
   `$MFT` files that could be incomplete.**
 - An event log with more chunks than its header lists is reported too. The
-  extra chunks are still not read. This, and a wrong checksum, can also happen
-  if the log was copied while Windows was using it.
+  extra chunks are still not read, and neither is a chunk that is cut off, so
+  they can hold records. Extra chunks and a wrong checksum can also be there
+  because the log was copied while Windows was using it.
 - One damaged chunk no longer stops the rest of an event log from being read.
 - A file with the extension `.evtx` that is not an event log is now an error.
 

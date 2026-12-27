@@ -87,13 +87,20 @@ def test_empty_space_after_the_last_chunk_is_normal(tmp_path, log):
 
 @pytest.mark.parametrize(
     ("kept", "missing"),
-    [(2.5, "chunks 3 to 3 of 3"), (1, "chunks 2 to 3 of 3"), (0.1, "chunks 1 to 3 of 3")],
+    [
+        (2.5, ["chunk 3 of 3"]),
+        (2, ["chunk 3 of 3"]),
+        (1, ["chunks 2 to 3 of 3"]),
+        (0.1, ["chunk 1 of 3", "chunks 2 to 3 of 3"]),
+    ],
 )
 def test_a_cut_off_log_is_incomplete(tmp_path, log, kept, missing):
     count, problems = _read(tmp_path, log[: _FIRST_CHUNK + int(kept * _CHUNK)])
     assert count == _read(tmp_path, log)[0] // 3 * int(kept)
-    [(place, reason)] = problems
-    assert place == missing and "the file ends before" in reason
+    assert [place for place, _ in problems] == missing
+    is_partly_there = kept != int(kept)
+    assert ("the part that is there can hold records" in problems[0][1]) == is_partly_there
+    assert ("the records there are missing" in problems[-1][1]) == (kept != 2.5)
 
 
 def test_an_overwritten_record_is_noticed(tmp_path, log):
@@ -150,6 +157,50 @@ def test_a_log_without_checksums_is_not_called_damaged(tmp_path, log):
         struct.pack_into("<I", log, _FIRST_CHUNK + number * _CHUNK + 0x34, 0)
         struct.pack_into("<I", log, _FIRST_CHUNK + number * _CHUNK + 0x7C, 0)
     assert _read(tmp_path, log)[1] == []
+
+
+def test_the_flag_for_no_checksums_does_not_hide_a_wrong_one(tmp_path, log):
+    end = struct.unpack_from("<I", log, _FIRST_CHUNK + 0x30)[0]
+    log[_FIRST_CHUNK + end - 8] ^= 0xFF
+    for flags in (120, _FIRST_CHUNK + 0x78):
+        damaged = bytearray(log)
+        struct.pack_into("<I", damaged, flags, 0x4)
+        places = [place for place, _ in _read(tmp_path, damaged)[1]]
+        assert "chunk 1 of 3" in places
+
+
+@pytest.mark.parametrize("end", [0, 0x1FF, _CHUNK + 1])
+def test_an_impossible_end_of_a_chunk_does_not_stop_the_others(tmp_path, log, end):
+    count = _read(tmp_path, log)[0]
+    chunk = _FIRST_CHUNK + _CHUNK
+    struct.pack_into("<I", log, chunk + 0x30, end)
+    covered = bytes(log[chunk : chunk + 0x78] + log[chunk + 0x80 : chunk + 0x200])
+    struct.pack_into("<I", log, chunk + 0x7C, binascii.crc32(covered))
+    left, problems = _read(tmp_path, log)
+    assert left >= count // 3 * 2
+    assert "chunk 2 of 3" in dict(problems)
+    assert "impossible end" in dict(problems)["chunk 2 of 3"]
+
+
+@pytest.mark.parametrize("wiped", [8, _FIRST_CHUNK])
+def test_a_log_with_a_wiped_header_is_still_an_event_log(tmp_path, log, wiped):
+    log[:wiped] = bytes(wiped)
+    count, problems = _read(tmp_path, log)
+    assert problems[0][0] == "file header"
+    if wiped == _FIRST_CHUNK:
+        [_, (place, reason)] = problems
+        assert (count, place) == (0, "3 chunk(s)")
+        assert "not read, because the file header is damaged" in reason
+    else:
+        assert count and len(problems) == 1
+
+
+def test_the_html_report_says_which_part_is_damaged(tmp_path, log):
+    evidence, report = tmp_path / "Security.evtx", tmp_path / "report.html"
+    evidence.write_bytes(log[: _FIRST_CHUNK + _CHUNK])
+    assert _exit_code(evtx._main, str(evidence), "--html", str(report)) == 3
+    text = report.read_text(encoding="utf-8")
+    assert "<li>Chunks 2 to 3 of 3: the file ends" in text and "Record None" not in text
 
 
 def test_another_kind_of_file_is_not_an_event_log(tmp_path):
@@ -259,4 +310,4 @@ def test_every_command_says_that_a_cut_off_file_is_incomplete(tmp_path, one_chun
 
     if is_log:
         assert _exit_code(cli._main, str(case), "--window", "30", *options) == 3
-        assert "chunks 1 to 1 of 1" in report.read_text(encoding="utf-8")
+        assert "chunk 1 of 1" in report.read_text(encoding="utf-8")

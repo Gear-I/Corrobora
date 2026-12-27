@@ -116,7 +116,12 @@ _EXPECTED_EXTENSION = ".evtx"
 _CHUNK_MAGIC = b"ElfChnk\x00"
 _CHUNK_SIZE = 0x10000
 
+# Where the first chunk starts in the file, and the first record in a chunk.
+_FIRST_CHUNK_OFFSET = 0x1000
+_FIRST_RECORD_OFFSET = 0x200
+
 # A flag for logs written without checksums, in the file and chunk headers.
+# No checksum covers the flag itself, so it doesn't excuse a stored checksum.
 _FLAG_NO_CRC32 = 0x4
 _CHUNK_FLAGS_OFFSET = 0x78
 
@@ -692,6 +697,8 @@ class EvtxParser(BaseArtifactParser):
         far as possible.
         """
         header = evtx_log.get_file_header()
+        if header.header_chunk_size() != _FIRST_CHUNK_OFFSET:
+            return  # The header is damaged, which _check_file_header reports.
         for number, chunk in enumerate(evtx_log.chunks(), start=1):
             place = f"chunk {number} of {header.chunk_count()}"
             count = 0
@@ -712,29 +719,61 @@ class EvtxParser(BaseArtifactParser):
         Raises:
             EvtxFileError: If the file is not an event log.
         """
-        valid = header.check_magic()
-        if not valid and not has_records:
+        no_checksums = bool(header.flags() & _FLAG_NO_CRC32)
+        can_find_chunks = header.header_chunk_size() == _FIRST_CHUNK_OFFSET
+        valid = (
+            header.check_magic()
+            and can_find_chunks
+            and _checksum_matches(header.checksum(), header.calculate_checksum(), no_checksums)
+        )
+        listed = header.chunk_count() if can_find_chunks else 0
+        size = max(self.file_path.stat().st_size - _FIRST_CHUNK_OFFSET, 0)
+        present = size // _CHUNK_SIZE
+        unlisted = self._count_unlisted_chunks(
+            _FIRST_CHUNK_OFFSET + min(listed, present) * _CHUNK_SIZE
+        )
+        if not (header.check_magic() or has_records or unlisted):
             raise EvtxFileError(f"Not an event log: {self.file_path}")
-        if valid and not header.flags() & _FLAG_NO_CRC32:
-            valid = header.checksum() == header.calculate_checksum()
+
         if not valid:
             self._note_damage(
                 "file header", "it is damaged, so the number of chunks in it can be wrong"
             )
-
-        listed, first = header.chunk_count(), header.header_chunk_size()
-        present = max(self.file_path.stat().st_size - first, 0) // _CHUNK_SIZE
         if valid and present < listed:
+            self._note_missing_chunks(present, listed, size % _CHUNK_SIZE)
+        elif unlisted:
             self._note_damage(
-                f"chunks {present + 1} to {listed} of {listed}",
-                "the file ends before the end of them, so their records are missing",
-            )
-        unlisted = self._count_unlisted_chunks(first + min(listed, present) * _CHUNK_SIZE)
-        if present >= listed and unlisted:
-            self._note_damage(
-                f"{unlisted} chunk(s) after the {listed} that the file header lists",
+                f"{unlisted} chunk(s) after the {listed} that the file header lists"
+                if can_find_chunks
+                else f"{unlisted} chunk(s)",
                 "they were not read and can hold records. This can happen if the log was "
-                "copied while Windows was using it",
+                "copied while Windows was using it"
+                if valid
+                else "they were not read, because the file header is damaged, and can hold records",
+            )
+
+    def _note_missing_chunks(self, present: int, listed: int, rest: int) -> None:
+        """Note the chunks that a cut-off file doesn't hold, or only in part.
+
+        Args:
+            present: How many complete chunks are in the file.
+            listed: How many the file header lists.
+            rest: How many bytes follow the last complete chunk.
+        """
+        if rest:
+            present += 1
+            self._note_damage(
+                f"chunk {present} of {listed}",
+                f"the file ends after {rest} of its {_CHUNK_SIZE} bytes. It was not read, "
+                "and the part that is there can hold records",
+            )
+        if present < listed:
+            first = present + 1
+            self._note_damage(
+                f"chunk {listed} of {listed}"
+                if first == listed
+                else f"chunks {first} to {listed} of {listed}",
+                "the file ends before this, so the records there are missing",
             )
 
     def _count_unlisted_chunks(self, offset: int) -> int:
@@ -807,6 +846,11 @@ class EvtxParser(BaseArtifactParser):
             )
 
 
+def _checksum_matches(stored: int, calculated: int, no_checksums: bool) -> bool:
+    """Whether a checksum is right, or was never written."""
+    return stored == calculated or (no_checksums and stored == 0)
+
+
 def _chunk_problem(chunk: ChunkHeader, count: int, no_checksums: bool) -> str | None:
     """What is wrong with a chunk, compared with its own header, if anything.
 
@@ -817,22 +861,30 @@ def _chunk_problem(chunk: ChunkHeader, count: int, no_checksums: bool) -> str | 
     """
     if not chunk.check_magic():
         return f"it has no valid chunk header; {count} record(s) were found in it"
-    if not (no_checksums or chunk.unpack_dword(_CHUNK_FLAGS_OFFSET) & _FLAG_NO_CRC32):
-        if chunk.calculate_header_checksum() != chunk.header_checksum():
-            return (
-                f"the checksum of its header does not match; {count} record(s) were found in "
-                "it, and others can be missing"
-            )
+    no_checksums = no_checksums or bool(chunk.unpack_dword(_CHUNK_FLAGS_OFFSET) & _FLAG_NO_CRC32)
+    if not _checksum_matches(
+        chunk.header_checksum(), chunk.calculate_header_checksum(), no_checksums
+    ):
+        return (
+            f"the checksum of its header does not match; {count} record(s) were found in "
+            "it, and others can be missing"
+        )
+
+    end = chunk.next_record_offset()
+    if not _FIRST_RECORD_OFFSET <= end <= _CHUNK_SIZE:
+        return (
+            f"its header gives an impossible end for its records; {count} record(s) were "
+            "found in it, and others can be missing"
+        )
 
     first, last = chunk.log_first_record_number(), chunk.log_last_record_number()
     listed = 0 if last == _NO_RECORD else max(last - first + 1, 0)
     if count < listed:
         return f"only {count} of the {listed} records that its header lists were found"
 
-    if no_checksums or chunk.unpack_dword(_CHUNK_FLAGS_OFFSET) & _FLAG_NO_CRC32:
-        return None
-    end = chunk.next_record_offset()
-    if end > _CHUNK_SIZE or chunk.calculate_data_checksum() != chunk.data_checksum():
+    if not _checksum_matches(
+        chunk.data_checksum(), chunk.calculate_data_checksum(), no_checksums
+    ):
         return (
             "the checksum of its records does not match, so they can be damaged. This can "
             "also happen if the log was copied while Windows was using it"
@@ -1144,12 +1196,12 @@ def _render_failures(parse_failures: list[RecordParseFailure]) -> str:
     if not parse_failures:
         return ""
     items = "".join(
-        f"<li>Record {html.escape(str(f.record_number))}: {html.escape(f.reason)}</li>"
+        f"<li>{html.escape(f.label.capitalize())}: {html.escape(f.reason)}</li>"
         for f in parse_failures
     )
     return (
-        f'<details class="failures"><summary>{len(parse_failures)} record(s) '
-        f"failed to parse</summary><ul>{items}</ul></details>"
+        f'<details class="failures"><summary>{len(parse_failures)} record(s) or '
+        f"part(s) of the file missing, damaged or not read</summary><ul>{items}</ul></details>"
     )
 
 

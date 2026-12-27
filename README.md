@@ -287,7 +287,9 @@ where it applies:
   Corrobora can't tell that it was there;
 - event logs and `$MFT` files that are damaged or cut off. For event logs,
   the number of chunks, the record numbers and the checksums are compared
-  with what the file says about itself. A log that was copied while Windows
+  with what the file says about itself. Chunks (64 KB blocks of records) that
+  are cut off, or that the file header doesn't list, are reported but not
+  read, so they can hold records. A log that was copied while Windows
   was using it can be listed too, although it isn't damaged. Damage that
   leaves no such trace isn't noticed, such as a changed time in the `$MFT`,
   which has no checksums, or an `$MFT` record overwritten with zeros;
