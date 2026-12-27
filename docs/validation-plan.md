@@ -217,13 +217,15 @@ is recommended.
 | D5 | Put the output or the log inside the case folder, or over the evidence file | Refused before anything is written |
 
 Some damage can't be noticed, such as a changed value in a file with no checksum,
-or an `$MFT` cut off exactly between two records. The kinds of damage used in D3,
-and which of them have to be noticed, are listed before the test. The report
-names each kind that was not noticed.
+or an `$MFT` record overwritten with zeros. The README names the limits known so
+far. The kinds of damage used in D3, and which of them have to be noticed, are
+listed before the test. The report names each kind that was not noticed.
 
-**Known before testing:** Corrobora 0.7.0 fails D3. An event log that is cut off,
-or partly overwritten, can be reported as fully read, with exit code 0. So can an
-`$MFT` record with a damaged attribute length. This has to be fixed first.
+**Known before testing:** Corrobora 0.7.0 fails D3. It can report an event log
+that is cut off or partly overwritten, or an `$MFT` record with a damaged
+attribute length, as fully read, with exit code 0. This was changed in 0.7.1.
+That change has been checked with synthetic files made during development, which
+don't count for D3, and not with logs freshly copied from a running system.
 
 ## 6. Reading the numbers
 
@@ -303,7 +305,9 @@ If A finds an error, B and C wait until it is fixed.
       choice, not a figure from a standard.
 - [x] Which test machines? Three virtual machines, as in section 4.
 - [x] How are independent examiners found? With an open call.
-- [ ] Which released version is tested? It has to be later than 0.7.0 (see D3).
+- [x] Which released version is tested? 0.7.1, or a later one if a known problem,
+      such as the BAM exit below, is fixed before testing starts. 0.7.0 is ruled
+      out (see D3).
 - [ ] How many runs per case and machine in C2? Proposed: at least 100 for each
       machine. With 5 misses in 100, the 95% interval reaches about 11%.
 - [ ] Is the join of a BAM exit to an earlier run fixed, or accepted as a known
