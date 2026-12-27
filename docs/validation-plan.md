@@ -137,7 +137,8 @@ high, medium, informational or no finding.
 | Ordinary | Create, edit, rename, move on the same volume, also for files with many hard links or very long attribute lists |
 | Ordinary | Copy and move from NTFS, FAT32 and exFAT with Explorer, `Copy-Item`, `Move-Item`, `xcopy` and robocopy |
 | Ordinary | Extract a ZIP with Explorer, `Expand-Archive`, `tar.exe` and 7-Zip. Files dated in summer and in winter are each extracted with the clock in summer and in winter time |
-| Ordinary | Install a program with an installer, sync a folder with a cloud client, restore from a backup |
+| Ordinary | Install a program with an installer, sync a folder with a cloud client |
+| Ordinary | Restore single files and whole folders from a backup, to the same computer and to another one, as after a laptop is replaced: with File History, with robocopy to an external drive and back, and with at least one other backup program. The report names each program, its version and its settings |
 | Changed on purpose | Set an older creation time with zero fractions, and with a realistic fraction |
 | Changed on purpose | Set an older time, then rename or move the file on the same volume |
 | Changed on purpose | Set a creation time less than 1 second older, or newer |
