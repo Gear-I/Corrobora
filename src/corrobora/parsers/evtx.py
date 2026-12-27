@@ -742,8 +742,12 @@ class EvtxParser(BaseArtifactParser):
             if present < listed:
                 problem += f". It lists {listed} chunk(s), but the file holds only {present}"
             self._note_damage("file header", problem)
-        if not problem and present < listed:
-            self._note_missing_chunks(present, listed, size % _CHUNK_SIZE)
+        if present < listed:
+            # What is left of the file is part of a listed chunk.
+            if not problem or unlisted:
+                self._note_cut_chunk(present + 1, listed, size % _CHUNK_SIZE)
+            if not problem:
+                self._note_missing_chunks(size, listed)
         elif unlisted:
             self._note_damage(
                 f"{unlisted} chunk(s) after the {listed} that the file header lists"
@@ -756,23 +760,19 @@ class EvtxParser(BaseArtifactParser):
                 "hold records",
             )
 
-    def _note_missing_chunks(self, present: int, listed: int, rest: int) -> None:
-        """Note the chunks that a cut-off file doesn't hold, or only in part.
-
-        Args:
-            present: How many complete chunks are in the file.
-            listed: How many the file header lists.
-            rest: How many bytes follow the last complete chunk.
-        """
+    def _note_cut_chunk(self, number: int, listed: int, rest: int) -> None:
+        """Note a chunk of which only the first ``rest`` bytes are in the file."""
         if rest:
-            present += 1
             self._note_damage(
-                f"chunk {present} of {listed}",
+                f"chunk {number} of {listed}",
                 f"the file ends after {rest} of its {_CHUNK_SIZE} bytes. It was not read, "
                 "and the part that is there can hold records",
             )
-        if present < listed:
-            first = present + 1
+
+    def _note_missing_chunks(self, size: int, listed: int) -> None:
+        """Note the listed chunks that start after ``size`` bytes of chunks."""
+        first = -(-size // _CHUNK_SIZE) + 1
+        if first <= listed:
             self._note_damage(
                 f"chunk {listed} of {listed}"
                 if first == listed
@@ -884,8 +884,11 @@ def _chunk_problem(chunk: ChunkHeader, count: int, no_checksums: bool) -> str | 
 
     first, last = chunk.log_first_record_number(), chunk.log_last_record_number()
     listed = 0 if last == _NO_RECORD else max(last - first + 1, 0)
-    if count < listed:
-        return f"only {count} of the {listed} records that its header lists were found"
+    if count != listed:
+        return (
+            f"its header lists {listed} record(s), but {count} were found. This can also "
+            "happen if the log was copied while Windows was using it"
+        )
 
     if not _checksum_matches(
         chunk.data_checksum(), chunk.calculate_data_checksum(), no_checksums

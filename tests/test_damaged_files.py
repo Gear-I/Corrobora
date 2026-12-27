@@ -112,7 +112,7 @@ def test_an_overwritten_record_is_noticed(tmp_path, log):
     log[middle + size : middle + size + 256] = bytes(256)
     left, [(place, reason)] = _read(tmp_path, log)
     assert left < count
-    assert place == "chunk 2 of 3" and "records that its header lists were found" in reason
+    assert place == "chunk 2 of 3" and "its header lists 9 record(s), but 1 were found" in reason
 
 
 def test_a_changed_byte_is_noticed_by_the_checksum(tmp_path, log):
@@ -157,6 +157,22 @@ def test_a_cut_off_log_with_a_wrong_header_checksum_is_called_short(tmp_path, lo
     [(place, reason)] = _read(tmp_path, log[: _FIRST_CHUNK + _CHUNK])[1]
     assert place == "file header" and "copied while Windows was using it" in reason
     assert "It lists 3 chunk(s), but the file holds only 1" in reason
+
+
+def test_a_cut_chunk_that_the_header_lists_is_not_called_extra(tmp_path, log):
+    log[8] ^= 0xFF
+    problems = _read(tmp_path, log[: _FIRST_CHUNK + int(2.5 * _CHUNK)])[1]
+    assert [place for place, _ in problems] == ["file header", "chunk 3 of 3"]
+    assert "the part that is there can hold records" in problems[1][1]
+
+
+def test_more_records_than_the_header_lists_are_noticed(tmp_path, log):
+    struct.pack_into("<I", log, 120, 0x4)
+    last = _FIRST_CHUNK + 32
+    struct.pack_into("<Q", log, last, struct.unpack_from("<Q", log, last)[0] - 1)
+    struct.pack_into("<I", log, _FIRST_CHUNK + 0x7C, 0)
+    [(place, reason)] = _read(tmp_path, log)[1]
+    assert place == "chunk 1 of 3" and "its header lists 8 record(s), but 9 were found" in reason
 
 
 def test_a_log_without_checksums_is_not_called_damaged(tmp_path, log):
@@ -270,6 +286,23 @@ def test_a_damaged_attribute_is_noticed(tmp_path, attr_type, offset, value):
     struct.pack_into("<I", record, _attribute(record, attr_type) + offset, value)
     count, [(number, reason)] = _read_mft(tmp_path, record)
     assert (count, number) == (1, 0) and "its name or times can be missing" in reason
+
+
+@pytest.mark.parametrize("attr_type", [0x10, 0x30])
+def test_content_that_starts_in_the_header_is_noticed(tmp_path, attr_type):
+    record = _record()
+    struct.pack_into("<H", record, _attribute(record, attr_type) + 20, 0)
+    assert len(_read_mft(tmp_path, record)[1]) == 1
+
+
+def test_a_size_is_not_read_from_outside_the_attribute(tmp_path):
+    record = _own_record(3)
+    data = _attribute(record, 0x80)
+    struct.pack_into("<I", record, data + 4, 48)
+    record[data + 48 : data + 56] = b"\xff" * 4 + bytes(4)
+    record[24:28] = (data + 52).to_bytes(4, "little")
+    [(number, reason)] = _read_mft(tmp_path, record)[1]
+    assert number == 0 and "is damaged" in reason
 
 
 def test_a_name_that_is_too_long_is_noticed(tmp_path):

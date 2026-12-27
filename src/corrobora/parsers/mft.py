@@ -112,6 +112,7 @@ _ATTR_TYPE_END_MARKER = 0xFFFFFFFF
 # The smallest header an attribute can have, where the name starts in a
 # $FILE_NAME, and how much of the two attributes with times is read.
 _ATTR_HEADER_SIZE = 24
+_NON_RESIDENT_HEADER_SIZE = 64
 _FN_NAME_OFFSET = 66
 _MIN_CONTENT_SIZE = {_ATTR_TYPE_STANDARD_INFORMATION: 32, _ATTR_TYPE_FILE_NAME: _FN_NAME_OFFSET}
 
@@ -779,11 +780,14 @@ def _find_damage(record: bytes, offset: int, used_size: int) -> str | None:
         length = int.from_bytes(record[offset + 4 : offset + 8], "little")
         if attr_type == 0 or length < _ATTR_HEADER_SIZE or offset + length > end:
             return f"the attribute at offset {offset} is damaged"
+        if record[offset + 8] != 0 and length < _NON_RESIDENT_HEADER_SIZE:
+            return f"the attribute at offset {offset} is damaged"
         minimum = _MIN_CONTENT_SIZE.get(attr_type)
         if minimum is not None:
             size = int.from_bytes(record[offset + 16 : offset + 20], "little")
             start = int.from_bytes(record[offset + 20 : offset + 22], "little")
-            if record[offset + 8] != 0 or size < minimum or start + size > length:
+            fits = _ATTR_HEADER_SIZE <= start and start + size <= length
+            if record[offset + 8] != 0 or size < minimum or not fits:
                 return f"the times or name at offset {offset} can't be read"
             if attr_type == _ATTR_TYPE_FILE_NAME:
                 if _FN_NAME_OFFSET + record[offset + start + 64] * 2 > size:
