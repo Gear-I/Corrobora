@@ -62,13 +62,17 @@ the values it compares. Anything left out stays described as not validated.
 
 ## 4. Test systems and data
 
-**Test machines** (virtual or physical, with invented accounts and files):
+**Test machines:** three virtual machines, with invented accounts and files.
 
 | System | Used for |
 |---|---|
 | Windows 10 22H2 | All tests |
 | Windows 11, a current release build | All tests |
 | Windows 11, a second release build | Timestomping and program execution, to see if results differ between builds |
+
+Each is reset to the same snapshot before a run. Timing in a virtual machine can
+differ from that on a physical computer, so the report says that the timing
+results are from virtual machines.
 
 Edition, build, time zone, file system, audit policy and antivirus are recorded
 for each. At least one machine has a time zone with daylight saving time, and
@@ -176,7 +180,9 @@ For each window the report gives two error rates:
   *Needs Review*.
 
 **Pass:** no wrong agreement except in the cases marked above as expected, and
-missed agreement in at most 5% of runs, for at least one window. If no window
+missed agreement in at most 5% of the runs on each test machine, for at least
+one window. The 5% applies to the measured rate, and its confidence interval is
+reported with it. If no window
 passes, none is recommended.
 
 ### D. Does it fail safely?
@@ -209,6 +215,8 @@ checksum can't be, and the report has to say so.
 Everything above can be run by the project itself, which is not independent.
 Before a validation report is called final:
 
+- Volunteers are found with an open call on GitHub, once the instructions and
+  scripts can be followed without help.
 - At least two examiners who did not work on Corrobora repeat tests B and C on
   their own machines, from the published instructions alone.
 - Their results are published as they are, also if they differ, with their names
@@ -261,8 +269,10 @@ If A finds an error, B and C wait until it is fixed.
 ## 11. Open decisions
 
 - [x] Is the intended use in section 1 right? Yes, agreed by the maintainer.
-- [ ] Is 5% missed agreement acceptable in C2? This is a proposal, not a figure
-      from a standard.
-- [ ] Are 20 files, 3 runs and 100 timed runs feasible, and enough?
-- [ ] Which Windows 11 builds, and which public images?
-- [ ] Who could repeat the tests independently?
+- [x] Is 5% missed agreement acceptable in C2? Yes. This is the maintainer's
+      choice, not a figure from a standard.
+- [x] Which test machines? Three virtual machines, as in section 4.
+- [x] How are independent examiners found? With an open call.
+- [ ] Are 20 files, 3 runs and 100 timed runs enough? To be settled when the
+      scripts show how long a run takes, before the first test that counts.
+- [ ] Which two Windows 11 builds, and which public images?
