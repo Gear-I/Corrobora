@@ -584,14 +584,17 @@ Known limitations of the evidence itself:
   Explorer gave a high one. A tool that sets a creation time with a
   fraction gets only a medium finding. See [issue
   81](https://github.com/Gear-I/Corrobora/issues/81) for the measurements.
-  In a later trial on the same Insider version, files backed up and restored
-  with robocopy gave medium findings too.
+  In a later trial with synthetic files on the same build number, all 6 files
+  that were backed up and restored with robocopy gave medium findings too.
 - **Timestomping can be missed.** In that trial, a file whose creation time
   was set back and which was then renamed, or moved on the same volume, gave
-  no finding: its `$FILE_NAME` creation time was the changed one too.
+  no finding (all 6 files): its `$FILE_NAME` creation time was the changed one
+  too.
 - **A file whose attributes are spread over several `$MFT` records can be
-  missed**, as Corrobora doesn't put them together. This can happen with many
-  hard links or many fragments. Such files are not listed in the output.
+  missed.** Corrobora reads each record on its own, so it can't compare the
+  times if they are in different records. Attributes can be spread like this
+  in files with many hard links or many fragments. The output does not say
+  which files are affected.
 - **A matching ZIP is a possible explanation, not proof that the file came
   from it.** Only file names and times are compared, using every time zone
   found in the case's `SYSTEM` hives. A ZIP made later from a backdated file

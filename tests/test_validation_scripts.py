@@ -268,6 +268,9 @@ def test_a_csv_without_the_file_name_times_is_refused(run, capsys):
         for column in _COLUMNS:
             if row[f"{column}0x30"] == row[f"{column}0x10"]:
                 row[f"{column}0x30"] = ""
+    # A record without any time must not look like one with equal times.
+    empty = {key: "" for key in run.rows[0] if "0x" in key}
+    run.rows.append(run.rows[0] | empty | {"EntryNumber": "77"})
     run.write_csv()
     run.extract()
     assert run.compare() == 1

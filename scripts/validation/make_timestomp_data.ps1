@@ -8,14 +8,16 @@
 #   test.dd       one NTFS volume, where every action ends. This is the evidence.
 #   sources.vhdx  NTFS, FAT32 and exFAT volumes that files are copied from.
 # and actions.json: what was done to which file, written without using Corrobora,
-# with the SHA-256 of test.dd. Every file is synthetic.
+# with the SHA-256 of test.dd. Every file that the actions use is synthetic. A
+# small SYSTEM hive in test.dd holds this computer's time zone.
 #
-# Apart from OutputFolder it changes nothing lasting: the disks are detached at
-# the end, and a registry hive that it makes is loaded for a moment as
-# HKLM\CorroboraValidation. It does not change the clock or the time zone. To
+# It writes its files to OutputFolder. It attaches the two disks, loads the hive
+# for a moment as HKLM\CorroboraValidation, and undoes both at the end. Windows
+# keeps its own traces of this. It does not change the clock or the time zone. To
 # test ZIPs in summer and in winter time, set the clock yourself and run it again.
 #
 # Exits with 1 if an action failed or was skipped. Those are in actions.json too.
+# If the script itself stops, there is no actions.json.
 #Requires -RunAsAdministrator
 #Requires -Version 5.1
 param(
@@ -27,7 +29,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$OutputFolder = [IO.Path]::GetFullPath($OutputFolder)
+# Not [IO.Path]::GetFullPath, which ignores cd in PowerShell.
+$OutputFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFolder)
 if (Test-Path -LiteralPath $OutputFolder) { throw "Already exists, choose a new folder: $OutputFolder" }
 $testDisk = Join-Path $OutputFolder 'test.vhd'
 $testImage = Join-Path $OutputFolder 'test.dd'
@@ -57,7 +60,10 @@ function Invoke-Native([scriptblock]$Command, [int]$MaxExitCode = 0) {
     if ($LASTEXITCODE -gt $MaxExitCode) { throw "Exit code $LASTEXITCODE" }
 }
 
-function Format-Utc([datetime]$Value) { $Value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffffffZ') }
+# The same on every computer, whatever its regional settings.
+function Format-Time([datetime]$Value, [string]$Format) { $Value.ToString($Format, [Globalization.CultureInfo]::InvariantCulture) }
+
+function Format-Utc([datetime]$Value) { Format-Time $Value.ToUniversalTime() 'yyyy-MM-ddTHH:mm:ss.fffffffZ' }
 
 function New-Folder([string]$Path) { New-Item -ItemType Directory -Force -Path $Path | Out-Null }
 
@@ -83,7 +89,7 @@ function New-TestZip([string]$Path, [string[]]$Names, [datetime]$FirstTime) {
     for ($i = 0; $i -lt $Names.Count; $i++) {
         $script:zipEntries += [ordered]@{
             zip = $Path.Substring($test.Length); name = $Names[$i]
-            stored_time = $FirstTime.AddSeconds(2 * $i).ToString('yyyy-MM-ddTHH:mm:ss')
+            stored_time = Format-Time $FirstTime.AddSeconds(2 * $i) 'yyyy-MM-ddTHH:mm:ss'
         }
     }
 }
@@ -122,8 +128,8 @@ function Get-FileFacts([string]$Path) {
     }
 }
 
-# A SYSTEM hive with nothing in it but this computer's time zone, which
-# Corrobora needs to compare ZIP times.
+# A small SYSTEM hive with this computer's time zone, which Corrobora needs to
+# compare ZIP times.
 function New-TimeZoneHive([string]$Path, [hashtable]$Zone) {
     New-Folder (Split-Path $Path)
     Invoke-Native { reg.exe load $hiveKey $Path }
@@ -213,8 +219,8 @@ foreach ($tool in $zipTools) {
 }
 
 # The originals are deleted in Prepare. The pause after it is longer than the
-# 15 seconds for which Windows can give a new file of the same name in the same
-# folder the old creation time.
+# time (15 seconds by default) in which Windows can give a new file of the same
+# name in the same folder the old creation time.
 $backUp = {
     New-SyntheticFile $dir $names
     Invoke-Native { robocopy.exe $dir $src /E /COPY:DAT /DCOPY:DAT /NJH /NJS /NP /NFL } 7
@@ -380,5 +386,5 @@ $json = $document | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText((Join-Path $OutputFolder 'actions.json'), $json, [Text.UTF8Encoding]::new($false))
 
 $problems = @($results | Where-Object { $_.status -ne 'ok' }).Count
-Write-Host "Done: $testImage and actions.json. $($results.Count - $problems) of $($results.Count) actions worked."
+Write-Host "Done: $testImage and actions.json. $($results.Count - $problems) of $($results.Count) actions finished without an error."
 if ($problems) { exit 1 }

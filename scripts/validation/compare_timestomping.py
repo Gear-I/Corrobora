@@ -10,12 +10,16 @@ Usage:
     python compare_timestomping.py compare RUN/actions.json --mft RESULTS/MFT
         --mftecmd RESULTS/mftecmd.csv --output RESULTS/result.json
 
-What should be reported is worked out here from MFTECmd's values, not from
-Corrobora's. The input is hashed before and after, and never written to.
+What should be reported is worked out here from MFTECmd's times and the ZIP
+times in ``actions.json``. Corrobora's own values are used only to pick the name
+to compare, and to count older times in records that are not compared.
+``compare`` hashes the evidence and the ``$MFT`` copy before and after. The
+script does not write to its input.
 
-Exits with 0 if everything agrees, 1 if the comparison could not be made, 2 for
-a wrong command line, and 3 if there are differences or something was not
-tested. The result file is written in the last case too.
+Exits with 0 if no differences or problems were found, 1 if the comparison could
+not be made, 2 for a wrong command line, and 3 if there are differences, or an
+action failed or was skipped. The result file is written in the last case too.
+Records that were not compared are counted, but don't change the exit code.
 """
 
 from __future__ import annotations
@@ -131,8 +135,11 @@ def read_mftecmd(path: Path) -> dict[int, list[_Row]]:
     if not rows:
         raise ComparisonError(f"{path} lists no records.")
     # Without --at, MFTECmd leaves a $FILE_NAME time out if it equals the other.
-    if not any(row.fn[name] == row.si[name] for row in _all(rows) for name in _TIMES):
-        raise ComparisonError(f"{path} was made without --at, so $FILE_NAME times are missing.")
+    pairs = [(row.si[name], row.fn[name]) for row in _all(rows) for name in _TIMES]
+    if not any(si is not None and si == fn for si, fn in pairs):
+        raise ComparisonError(
+            f"No $FILE_NAME time in {path} equals the other one. Was it made with --at?"
+        )
     return rows
 
 
@@ -143,7 +150,7 @@ def _all(rows: dict[int, list[_Row]]) -> list[_Row]:
 def find_spread_records(data: bytes) -> set[int]:
     """Records whose attributes are spread over several, and those they continue in.
 
-    Read from the raw bytes, as Corrobora does not compare their times.
+    Read from the raw bytes, as Corrobora reads each record on its own.
     """
     spread = set()
     for number in range(len(data) // _RECORD_SIZE):
@@ -337,7 +344,7 @@ def count_outcomes(
             stem = file["path"].replace("\\", "/").rpartition("/")[2].rpartition(".")[0]
             record = by_number.get(number)
             if record is None or not record.is_allocated:
-                problems.append(f"{file['path']}: record {number} is not in Corrobora's list")
+                problems.append(f"{file['path']}: record {number} is not listed as in use")
                 continue
             if number in spread:
                 outcome = reported.by_record.get(number, "not_compared")
@@ -464,9 +471,15 @@ def _print_result(result: dict[str, Any]) -> bool:
     """Show a summary. Returns whether there is nothing to look into."""
     values, findings = result["a1_values"], result["b1_findings"]
     print(f"Corrobora {result['corrobora_version']}, Windows build {result['system']['build']}")
-    print(f"A1: {values['records_compared']} records, {len(values['differences'])} difference(s)")
     print(
-        f"B1: {findings['records_checked']} records, {len(findings['differences'])} difference(s)"
+        f"A1: {values['records_compared']} records compared, "
+        f"{len(values['differences'])} difference(s); "
+        f"{values['records_spread_over_several_not_compared']} not compared (spread over "
+        f"several), {values['records_without_a_name_in_either']} without a name"
+    )
+    print(
+        f"B1: {findings['records_checked']} records compared, "
+        f"{len(findings['differences'])} difference(s)"
     )
     print(f"B2:\n{'action':28}{'group':10}{'files':>6}" + "".join(f"{x:>14}" for x in _OUTCOMES))
     for row in result["b2_actions"]:
