@@ -170,6 +170,12 @@ def unread_parts_reason(what: str, failures: Sequence[tuple[str, str]]) -> str:
         failures: ``(where, reason)`` for each part. Must not be empty.
     """
     where, why = failures[0]
+    if what == "record(s)" and any(not place.startswith("record") for place, _ in failures):
+        # Part of the file itself is missing or damaged, not single records.
+        return (
+            f"{len(failures)} part(s) are missing, damaged or could not be read, so evidence "
+            f"in them may be missing or wrong; first: {where}: {why}"
+        )
     return (
         f"{len(failures)} {what} could not be read, so evidence in them "
         f"may be missing; first: {where}: {why}"

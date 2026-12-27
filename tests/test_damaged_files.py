@@ -1,0 +1,262 @@
+"""Damaged and cut-off event logs and $MFT files must never pass as fully read.
+
+All data is synthetic: the reference case's event log and built MFT records.
+"""
+
+# pylint: disable=missing-function-docstring,protected-access
+
+from __future__ import annotations
+
+import binascii
+import importlib.util
+import json
+import struct
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from mft_fixtures import build_mft_record  # type: ignore[import-not-found]
+
+from corrobora.correlation import cli
+from corrobora.parsers import case_ingest, evtx, mft
+from corrobora.parsers.evtx import EvtxFileError, EvtxParser
+from corrobora.parsers.mft import MftParser
+
+_CHUNK = 0x10000
+_FIRST_CHUNK = 0x1000
+_OLD = datetime(2025, 1, 1, tzinfo=UTC)
+_NEW = datetime(2025, 7, 1, tzinfo=UTC)
+
+
+def _load_reference():
+    name = "build_reference_case"
+    if name not in sys.modules:
+        path = Path(__file__).parents[1] / "scripts" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules[name]
+
+
+reference = _load_reference()
+
+
+# --------------------------------------------------------------------------
+# Event logs
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture(name="one_chunk", scope="module")
+def _one_chunk() -> bytes:
+    [data] = [d for name, d in reference.case_files().items() if name.endswith("Security.evtx")]
+    return data
+
+
+@pytest.fixture(name="log")
+def _log(one_chunk) -> bytearray:
+    """A log with three chunks. Their records have the same numbers."""
+    data = bytearray(one_chunk + one_chunk[_FIRST_CHUNK:] * 2)
+    struct.pack_into("<H", data, 42, 3)
+    return _with_header_checksum(data)
+
+
+def _with_header_checksum(data: bytearray) -> bytearray:
+    struct.pack_into("<I", data, 0x7C, binascii.crc32(bytes(data[:0x78])))
+    return data
+
+
+def _read(tmp_path: Path, data: bytes) -> tuple[int, list[tuple[str, str]]]:
+    path = tmp_path / "Security.evtx"
+    path.write_bytes(data)
+    parser = EvtxParser(path)
+    records = parser.parse()
+    return len(records), [(f.label, f.reason) for f in parser.parse_failures]
+
+
+def test_an_intact_log_has_no_problems(tmp_path, one_chunk, log):
+    count, problems = _read(tmp_path, one_chunk)
+    assert count > 1 and not problems
+    assert _read(tmp_path, log) == (3 * count, [])
+
+
+def test_empty_space_after_the_last_chunk_is_normal(tmp_path, log):
+    assert _read(tmp_path, log + bytes(2 * _CHUNK))[1] == []
+
+
+@pytest.mark.parametrize(
+    ("kept", "missing"),
+    [(2.5, "chunks 3 to 3 of 3"), (1, "chunks 2 to 3 of 3"), (0.1, "chunks 1 to 3 of 3")],
+)
+def test_a_cut_off_log_is_incomplete(tmp_path, log, kept, missing):
+    count, problems = _read(tmp_path, log[: _FIRST_CHUNK + int(kept * _CHUNK)])
+    assert count == _read(tmp_path, log)[0] // 3 * int(kept)
+    [(place, reason)] = problems
+    assert place == missing and "the file ends before" in reason
+
+
+def test_an_overwritten_record_is_noticed(tmp_path, log):
+    count = _read(tmp_path, log)[0]
+    middle = _FIRST_CHUNK + _CHUNK + 0x200
+    size = struct.unpack_from("<I", log, middle + 4)[0]
+    log[middle + size : middle + size + 256] = bytes(256)
+    left, [(place, reason)] = _read(tmp_path, log)
+    assert left < count
+    assert place == "chunk 2 of 3" and "records that its header lists were found" in reason
+
+
+def test_a_changed_byte_is_noticed_by_the_checksum(tmp_path, log):
+    end = struct.unpack_from("<I", log, _FIRST_CHUNK + 0x30)[0]
+    log[_FIRST_CHUNK + end - 8] ^= 0xFF
+    [(place, reason), *_] = _read(tmp_path, log)[1][-1:]
+    assert place == "chunk 1 of 3" and "checksum of its records does not match" in reason
+
+
+def test_an_overwritten_chunk_does_not_stop_the_others(tmp_path, log):
+    count = _read(tmp_path, log)[0]
+    log[_FIRST_CHUNK + _CHUNK : _FIRST_CHUNK + 2 * _CHUNK] = b"\xa5" * _CHUNK
+    left, problems = _read(tmp_path, log)
+    assert left == count // 3 * 2
+    reasons = dict(problems)
+    assert reasons["chunk 2 of 3"].startswith("it has no valid chunk header")
+
+
+def test_a_damaged_chunk_header_is_noticed(tmp_path, log):
+    log[_FIRST_CHUNK + 0x80] ^= 0xFF
+    assert any(
+        place == "chunk 1 of 3" and "checksum of its header" in reason
+        for place, reason in _read(tmp_path, log)[1]
+    )
+
+
+def test_chunks_that_the_header_does_not_list_are_reported(tmp_path, log):
+    struct.pack_into("<H", log, 42, 1)
+    [(place, reason)] = _read(tmp_path, _with_header_checksum(log))[1]
+    assert place == "2 chunk(s) after the 1 that the file header lists"
+    assert "copied while Windows was using it" in reason
+
+
+def test_a_damaged_file_header_is_noticed(tmp_path, log):
+    struct.pack_into("<H", log, 42, 1)
+    places = [place for place, _ in _read(tmp_path, log)[1]]
+    assert places == ["file header", "2 chunk(s) after the 1 that the file header lists"]
+
+
+def test_a_log_without_checksums_is_not_called_damaged(tmp_path, log):
+    struct.pack_into("<I", log, 120, 0x4)
+    struct.pack_into("<I", log, 124, 0)
+    for number in range(3):
+        struct.pack_into("<I", log, _FIRST_CHUNK + number * _CHUNK + 0x34, 0)
+        struct.pack_into("<I", log, _FIRST_CHUNK + number * _CHUNK + 0x7C, 0)
+    assert _read(tmp_path, log)[1] == []
+
+
+def test_another_kind_of_file_is_not_an_event_log(tmp_path):
+    path = tmp_path / "Security.evtx"
+    path.write_bytes(b"not an event log " * 20_000)
+    with pytest.raises(EvtxFileError):
+        EvtxParser(path).parse()
+
+
+# --------------------------------------------------------------------------
+# $MFT
+# --------------------------------------------------------------------------
+
+
+def _record(name: str = "report.txt") -> bytearray:
+    times = {f"fn_{field}": _NEW for field in ("creation", "modification", "access")}
+    return bytearray(build_mft_record(filename=name, si_creation=_OLD, **times))
+
+
+def _own_record(records: int) -> bytearray:
+    """The $MFT's own record, with a $DATA attribute that holds its size."""
+    record = _record("$MFT")
+    end = int.from_bytes(record[24:28], "little") - 4
+    data = bytearray(72)
+    struct.pack_into("<IIBB", data, 0, 0x80, len(data), 1, 0)
+    struct.pack_into("<QQQ", data, 40, records * 1024, records * 1024, records * 1024)
+    record[end : end + len(data) + 4] = data + b"\xff" * 4
+    record[24:28] = (end + len(data) + 4).to_bytes(4, "little")
+    return record
+
+
+def _read_mft(tmp_path: Path, data: bytes) -> tuple[int, list[tuple[int, str]]]:
+    path = tmp_path / "$MFT"
+    path.write_bytes(data)
+    parser = MftParser(path)
+    return len(parser.parse()), [(f.record_number, f.reason) for f in parser.parse_failures]
+
+
+def _attribute(record: bytes, attr_type: int) -> int:
+    offset = int.from_bytes(record[20:22], "little")
+    while int.from_bytes(record[offset : offset + 4], "little") != attr_type:
+        offset += int.from_bytes(record[offset + 4 : offset + 8], "little")
+    return offset
+
+
+def test_an_intact_mft_has_no_problems(tmp_path):
+    assert _read_mft(tmp_path, _own_record(3) + _record() + bytes(1024)) == (2, [])
+
+
+@pytest.mark.parametrize("attr_type", [0x10, 0x30])
+@pytest.mark.parametrize(
+    ("offset", "value"),
+    [(0, 0), (4, 0), (4, 0xFFFF), (8, 1), (16, 4), (16, 0xFFFF)],
+    ids=["no type", "no length", "too long", "not resident", "too short", "past the end"],
+)
+def test_a_damaged_attribute_is_noticed(tmp_path, attr_type, offset, value):
+    record = _record()
+    struct.pack_into("<I", record, _attribute(record, attr_type) + offset, value)
+    count, [(number, reason)] = _read_mft(tmp_path, record)
+    assert (count, number) == (1, 0) and "its name or times can be missing" in reason
+
+
+def test_a_name_that_is_too_long_is_noticed(tmp_path):
+    record = _record()
+    record[_attribute(record, 0x30) + 24 + 64] = 200
+    assert len(_read_mft(tmp_path, record)[1]) == 1
+
+
+def test_a_missing_end_marker_is_noticed(tmp_path):
+    record = _record()
+    record[24:28] = (_attribute(record, 0xFFFFFFFF)).to_bytes(4, "little")
+    assert "has no end" in _read_mft(tmp_path, record)[1][0][1]
+
+
+def test_an_mft_cut_between_two_records_is_incomplete(tmp_path):
+    count, [(number, reason)] = _read_mft(tmp_path, _own_record(5) + _record())
+    assert (count, number) == (2, 2)
+    assert "gives its own size as 5120, so 3 record(s) are missing" in reason
+
+
+# --------------------------------------------------------------------------
+# Commands and reports
+# --------------------------------------------------------------------------
+
+
+def _exit_code(main, *argv: str) -> int:
+    try:
+        return main(list(argv)) or 0
+    except SystemExit as stop:
+        return int(stop.code or 0)
+
+
+@pytest.mark.parametrize("name", ["Security.evtx", "$MFT"])
+def test_every_command_says_that_a_cut_off_file_is_incomplete(tmp_path, one_chunk, name):
+    case = tmp_path / "case"
+    case.mkdir()
+    evidence = case / name
+    is_log = name.endswith(".evtx")
+    evidence.write_bytes(one_chunk[:-1024] if is_log else _own_record(5) + _record())
+    report = tmp_path / "report.json"
+
+    assert _exit_code(evtx._main if is_log else mft._main, str(evidence)) == 3
+    options = ("--format", "json", "--output", str(report))
+    assert _exit_code(case_ingest._main, str(case), "--analyze", *options) == 3
+    [source] = json.loads(report.read_text(encoding="utf-8"))["source_files"]
+    assert source["status"] == "incomplete" and "missing" in source["reason"]
+
+    if is_log:
+        assert _exit_code(cli._main, str(case), "--window", "30", *options) == 3
+        assert "chunks 1 to 1 of 1" in report.read_text(encoding="utf-8")

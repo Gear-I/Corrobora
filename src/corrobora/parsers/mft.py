@@ -106,7 +106,14 @@ _SECTOR_SIZE = 512
 
 _ATTR_TYPE_STANDARD_INFORMATION = 0x10
 _ATTR_TYPE_FILE_NAME = 0x30
+_ATTR_TYPE_DATA = 0x80
 _ATTR_TYPE_END_MARKER = 0xFFFFFFFF
+
+# The smallest header an attribute can have, where the name starts in a
+# $FILE_NAME, and how much of the two attributes with times is read.
+_ATTR_HEADER_SIZE = 24
+_FN_NAME_OFFSET = 66
+_MIN_CONTENT_SIZE = {_ATTR_TYPE_STANDARD_INFORMATION: 32, _ATTR_TYPE_FILE_NAME: _FN_NAME_OFFSET}
 
 # $FILE_NAME "namespace" byte: 0=POSIX, 1=Win32, 2=DOS (8.3), 3=Win32 & DOS.
 # Preference order for selecting a display name when multiple $FILE_NAME
@@ -249,6 +256,8 @@ class MftRecord:  # pylint: disable=too-many-instance-attributes
         likely_timestomped: ``True`` if ``timestamp_anomalies``
             contains the creation time. The other times alone can be
             older in a copied or extracted file and do not set this.
+        damage: What is wrong with the record's list of attributes, or
+            ``None``. The name or times can then be missing.
     """
 
     record_number: int
@@ -261,6 +270,7 @@ class MftRecord:  # pylint: disable=too-many-instance-attributes
     file_name_information: MftTimestamps | None
     timestamp_anomalies: tuple[str, ...]
     likely_timestomped: bool
+    damage: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,7 +286,7 @@ class ParseFailure:
 
     Attributes:
         record_number: The 0-indexed position of the record that
-            failed to parse.
+            failed to parse, or could be read only in part.
         reason: A human-readable description of why extraction failed.
     """
 
@@ -344,7 +354,7 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
                 f"Record {record_index}: unrecognized signature {signature!r}"
             )
 
-        fixed_record = self._apply_fixup(raw_record, record_index)
+        fixed_record = self.apply_fixup(raw_record, record_index)
 
         flags = int.from_bytes(fixed_record[22:24], "little")
         is_allocated = bool(flags & 0x0001)
@@ -372,10 +382,11 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
             file_name_information=file_name_information,
             timestamp_anomalies=anomalies,
             likely_timestomped=not _TIMESTOMPING_FIELDS.isdisjoint(anomalies),
+            damage=_find_damage(fixed_record, first_attribute_offset, used_size),
         )
 
     @staticmethod
-    def _apply_fixup(raw_record: bytes, record_index: int) -> bytes:
+    def apply_fixup(raw_record: bytes, record_index: int) -> bytes:
         """Verify and apply NTFS's per-sector fixup (update sequence array).
 
         NTFS replaces the last 2 bytes of every 512-byte sector in a
@@ -740,6 +751,65 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
         return tuple(anomalies)
 
 
+def _find_damage(record: bytes, offset: int, used_size: int) -> str | None:
+    """Check that a record's list of attributes is complete.
+
+    Args:
+        record: The fixup-applied record bytes.
+        offset: Where the first attribute starts.
+        used_size: The record's reported used size.
+
+    Returns:
+        What is wrong, or ``None`` if every attribute could be followed to
+        the end marker, and every name and set of times can be read.
+    """
+    end = min(used_size, len(record))
+    while offset + 4 <= end:
+        attr_type = int.from_bytes(record[offset : offset + 4], "little")
+        if attr_type == _ATTR_TYPE_END_MARKER:
+            return None
+        length = int.from_bytes(record[offset + 4 : offset + 8], "little")
+        if attr_type == 0 or length < _ATTR_HEADER_SIZE or offset + length > end:
+            return f"the attribute at offset {offset} is damaged"
+        minimum = _MIN_CONTENT_SIZE.get(attr_type)
+        if minimum is not None:
+            size = int.from_bytes(record[offset + 16 : offset + 20], "little")
+            start = int.from_bytes(record[offset + 20 : offset + 22], "little")
+            if record[offset + 8] != 0 or size < minimum or start + size > length:
+                return f"the times or name at offset {offset} can't be read"
+            if attr_type == _ATTR_TYPE_FILE_NAME:
+                if _FN_NAME_OFFSET + record[offset + start + 64] * 2 > size:
+                    return f"the name at offset {offset} can't be read"
+        offset += length
+    return "its list of attributes has no end"
+
+
+def _recorded_mft_size(first_record: MftRecord, record: bytes) -> int | None:
+    """The size that the ``$MFT`` gives for itself, in its first record.
+
+    Args:
+        first_record: The parsed first record.
+        record: Its bytes, with the fixup applied.
+
+    Returns:
+        The size in bytes, or ``None`` if this is not the ``$MFT``'s own
+        record, or it doesn't hold the size.
+    """
+    if first_record.filename != "$MFT" or first_record.damage is not None:
+        return None
+    offset = int.from_bytes(record[20:22], "little")
+    while int.from_bytes(record[offset : offset + 4], "little") != _ATTR_TYPE_END_MARKER:
+        is_unnamed_data = (
+            int.from_bytes(record[offset : offset + 4], "little") == _ATTR_TYPE_DATA
+            and record[offset + 9] == 0
+        )
+        starts_at_zero = not any(record[offset + 16 : offset + 24])
+        if is_unnamed_data and record[offset + 8] == 1 and starts_at_zero:
+            return int.from_bytes(record[offset + 48 : offset + 56], "little")
+        offset += int.from_bytes(record[offset + 4 : offset + 8], "little")
+    return None
+
+
 # --------------------------------------------------------------------------
 # File-level orchestration
 # --------------------------------------------------------------------------
@@ -810,7 +880,9 @@ class MftParser(BaseArtifactParser):
             objects, in the order they appear in the file. Records
             that fail to parse are omitted from this list but are
             recorded in :attr:`parse_failures`, as is a last record that
-            the file holds only part of. Never-allocated
+            the file holds only part of. Records with damaged attributes
+            are in both. If the ``$MFT`` records a larger size for itself
+            than the file has, that is recorded too. Never-allocated
             (all-zero) slots are silently omitted from both.
 
         Raises:
@@ -826,13 +898,19 @@ class MftParser(BaseArtifactParser):
         try:
             with self.file_path.open("rb") as mft_file:
                 record_index = 0
+                recorded_size = None
                 while True:
                     raw_record = mft_file.read(self.record_size)
                     if len(raw_record) < self.record_size:
                         self._note_incomplete_record(raw_record, record_index)
                         break
                     self._process_record(raw_record, record_index, records)
+                    if record_index == 0 and records:
+                        recorded_size = _recorded_mft_size(
+                            records[0], self._extractor.apply_fixup(raw_record, 0)
+                        )
                     record_index += 1
+            self._note_missing_records(recorded_size)
         except OSError as exc:
             raise MftFileError(f"Failed to read MFT file '{self.file_path}': {exc}") from exc
 
@@ -928,6 +1006,10 @@ class MftParser(BaseArtifactParser):
         try:
             record = self._extractor.extract(raw_record, record_index)
             records.append(record)
+            if record.damage is not None:
+                reason = f"{record.damage}, so its name or times can be missing"
+                logger.warning("Record %d is damaged: %s", record_index, reason)
+                self.parse_failures.append(ParseFailure(record_index, reason))
         except RecordExtractionError as exc:
             logger.warning("Skipping record %d: %s", record_index, exc)
             self.parse_failures.append(ParseFailure(record_number=record_index, reason=str(exc)))
@@ -951,6 +1033,19 @@ class MftParser(BaseArtifactParser):
             )
             logger.warning("Skipping record %d: %s", record_index, reason)
             self.parse_failures.append(ParseFailure(record_number=record_index, reason=reason))
+
+    def _note_missing_records(self, recorded_size: int | None) -> None:
+        """Record that the file is shorter than the ``$MFT`` says it is."""
+        size = self.file_path.stat().st_size
+        first_missing = -(-size // self.record_size)
+        missing = (recorded_size or 0) // self.record_size - first_missing
+        if missing > 0:
+            reason = (
+                f"the file ends before this record: it has {size} bytes, but the $MFT gives "
+                f"its own size as {recorded_size}, so {missing} record(s) are missing"
+            )
+            logger.warning("Record %d: %s", first_missing, reason)
+            self.parse_failures.append(ParseFailure(record_number=first_missing, reason=reason))
 
     def _validate_file_path(self) -> None:
         """Validate that the configured file path is a readable file.

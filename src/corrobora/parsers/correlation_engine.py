@@ -282,10 +282,6 @@ def _read_files(  # pylint: disable=too-many-arguments,too-many-positional-argum
     return entries
 
 
-def _record_label(number: int | None) -> str:
-    return "record number unknown" if number is None else f"record {number}"
-
-
 def load_evtx_entries(
     paths: list[str | Path], source_files: list[SourceFile] | None = None
 ) -> list[EvtxEntry]:
@@ -306,7 +302,7 @@ def load_evtx_entries(
     def read(path: str) -> tuple[list[EvtxEntry], list[tuple[str, str]]]:
         parser = EvtxParser(path)
         entries = [EvtxEntry(source_path=path, record=r) for r in parser.parse()]
-        return entries, [(_record_label(f.record_number), f.reason) for f in parser.parse_failures]
+        return entries, [(f.label, f.reason) for f in parser.parse_failures]
 
     return _read_files(paths, "evtx", "record(s)", read, source_files)
 
@@ -408,7 +404,7 @@ def load_mft_entries(
     def read(path: str) -> tuple[list[MftEntry], list[tuple[str, str]]]:
         parser = MftParser(path)
         entries = [MftEntry(source_path=path, record=r) for r in parser.parse()]
-        return entries, [(_record_label(f.record_number), f.reason) for f in parser.parse_failures]
+        return entries, [(f"record {f.record_number}", f.reason) for f in parser.parse_failures]
 
     return _read_files(paths, "mft", "record(s)", read, source_files)
 
