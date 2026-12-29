@@ -9,8 +9,8 @@ name: Claude Code Automation
 # - The workflow token is read-only. It is passed to the action explicitly,
 #   because without it the action asks for a token of the Claude GitHub App,
 #   and the permissions below do not limit that one.
-# - The checkout is the commit in this repository that the pull request is
-#   based on, not the pull request. The change is given to Claude as a text
+# - The checkout is the commit that the pull request branched off from, which
+#   is also what its diff is compared with, not the pull request. The change is given to Claude as a text
 #   file and never run.
 # - Claude can read and search files in the checkout. It has no shell, no
 #   editing and no web access.
@@ -35,16 +35,17 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Find the base of the pull request
+      - name: Find the commit the diff is compared with
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pull_request }}
         run: |
-          sha=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefOid --jq .baseRefOid)
+          range=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.base.sha + "..." + .head.sha')
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range" --jq .merge_base_commit.sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the base
+      - name: Check out that commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.base.outputs.sha }}
