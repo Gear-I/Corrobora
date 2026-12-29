@@ -9,8 +9,8 @@ name: Claude Code Automation
 # - The workflow token is read-only. It is passed to the action explicitly,
 #   because without it the action asks for a token of the Claude GitHub App,
 #   and the permissions below do not limit that one.
-# - The checkout is the branch the workflow is started from, not the pull
-#   request. The change is given to Claude as a text file and never run.
+# - The checkout is always the default branch, not the pull request. The
+#   change is given to Claude as a text file and never run.
 # - Claude can read and search files in the checkout. It has no shell, no
 #   editing and no web access.
 #
@@ -34,9 +34,10 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Check out the trusted branch
+      - name: Check out the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Save the change as a text file
