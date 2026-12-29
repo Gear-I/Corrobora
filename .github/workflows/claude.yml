@@ -43,6 +43,7 @@ jobs:
         run: |
           range=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.base.sha + "..." + .head.sha')
           sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range" --jq .merge_base_commit.sha)
+          echo "range=$range" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out that commit
@@ -54,9 +55,10 @@ jobs:
       - name: Save the change as a text file
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pull_request }}
+          RANGE: ${{ steps.base.outputs.range }}
         run: |
-          gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" > pull-request.diff
+          gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" \
+            -H "Accept: application/vnd.github.diff" > pull-request.diff
           test -s pull-request.diff
 
       - name: Review
