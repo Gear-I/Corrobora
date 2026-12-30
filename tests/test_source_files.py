@@ -425,6 +425,7 @@ def test_sample_mft_suggestion_when_home_is_the_evidence(case, monkeypatch):
 def _finished_window(case: Path, output: Path, artifacts=None, mft=()) -> mock.MagicMock:
     """A stand-in for the main window at the end of a run without findings."""
     window = mock.MagicMock(_case_path=str(case), _case_data={}, _run_skipped=("2 MFT file(s)",))
+    window._closing = False
     window._run_artifacts = artifacts or discover_artifacts(case)
     window._effective_output_dir.return_value = output
     window._refuse_evidence_target = lambda target: CorroboraMainWindow._refuse_evidence_target(

@@ -320,14 +320,16 @@ where it applies:
 
 From a ZIP or disk image, Corrobora first copies the files it reads into a new
 folder in the temporary folder of your user account, named `corrobora_case_…`
-or `corrobora_image_…`. **These are copies of evidence.** Paths in the output
-can point to them, unless you use `--relative-paths`.
+or `corrobora_image_…`. **These are copies of evidence**, and are deleted after
+use. Paths in the output can point to them and **then no longer open**. To look
+at a file, take it from the ZIP or image itself and compare its SHA-256 with
+the one in the output. `--relative-paths` leaves the temporary folder out.
 
 - The commands and `corrobora.correlation.api` delete the folder at the end,
   also after an error or Ctrl+C.
 - The GUI deletes it when you open another case or close the window. If an
-  analysis is still running, that happens at its end. Wait for it before you
-  close the window.
+  analysis is still running, both wait for its end. Close the window a second
+  time to stop at once; a file in use can then stay.
 - If something can't be deleted, a warning names the folder. The exit code
   doesn't change.
 - A folder stays if the program is ended from outside or the computer stops.

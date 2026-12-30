@@ -34,7 +34,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from PyQt5.QtCore import QModelIndex, QObject, QRect, Qt, QThread, QUrl, pyqtSignal
-from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PyQt5.QtGui import QCloseEvent, QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -133,6 +133,7 @@ _SEVERITY_COLORS: dict[Severity, str] = {
 }
 
 _WINDOW_TITLE = "Corrobora -- Cross-Artifact Validation Framework"
+_CLOSING_TITLE = "Corrobora -- closes after the analysis; close again to stop it now"
 _WINDOW_SIZE = (1150, 870)
 
 # Maps each DiscoveredArtifacts path-tuple field to the display label
@@ -1457,6 +1458,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._last_execution_evidence: tuple[EvidenceRecord, ...] = ()
         self._last_report_path: Path | None = None
         self._analysis_running = False
+        self._closing = False  # The window closes when the analysis has ended.
         self._artifact_items: dict[str, QListWidgetItem] = {}
         self._rule_items: dict[str, QListWidgetItem] = {}
         self._case_data: dict[str, str] = {}
@@ -2111,6 +2113,18 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             remove_folders(self._outdated)
             self._outdated = []
 
+    def closeEvent(self, event: QCloseEvent) -> None:  # pylint: disable=invalid-name
+        """Wait for an analysis that reads extracted files, so they can be deleted.
+
+        Closing the window a second time doesn't wait.
+        """
+        if self._analysis_running and (self._extracted or self._outdated) and not self._closing:
+            self._closing = True
+            self.setWindowTitle(_CLOSING_TITLE)
+            event.ignore()
+        else:
+            event.accept()
+
     def remove_extracted_files(self) -> None:
         """Delete everything extracted from ZIP files and images, on closing."""
         remove_folders(self._outdated + self._extracted)
@@ -2247,6 +2261,9 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._run_button.setEnabled(True)
         self._analysis_running = False
         self._remove_outdated()
+        if self._closing:
+            self.close()
+            return
 
         if outcome.error is not None or outcome.context is None:
             self._status_label.setText("Analysis failed.")

@@ -252,6 +252,31 @@ def test_the_window_waits_for_a_running_analysis(window, temp):
     assert _extracted(temp) == {"second.txt"}
 
 
+def test_closing_waits_for_a_running_analysis(window, temp):
+    window._scan_evidence(str(_zip(temp.parent / "1.zip", "first.txt")))
+    window.show()
+    window._analysis_running = True
+
+    window.close()
+    assert window.isVisible()
+    assert "close again" in window.windowTitle()
+
+    window._handle_analysis_result(_failed_outcome())
+    assert not window.isVisible()
+
+
+@pytest.mark.parametrize("extracted", [True, False])
+def test_closing_does_not_always_wait(window, temp, extracted):
+    window._scan_evidence(str(_zip(temp.parent / "1.zip") if extracted else temp.parent))
+    window.show()
+    window._analysis_running = True
+
+    if extracted:
+        window.close()  # The second time, it closes at once.
+    window.close()
+    assert not window.isVisible()
+
+
 def _failed_outcome():
     # pylint: disable-next=import-outside-toplevel
     from corrobora.parsers.corrobora_gui import run_analysis

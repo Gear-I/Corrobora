@@ -37,6 +37,9 @@ commands, output formats, and APIs may change between minor releases.
   stays as it was. It could be left empty or incomplete.
 - **Files extracted from a ZIP or disk image are now deleted after use.** They
   are copies of evidence, and stayed in the temporary folder without notice.
+  Paths in a report that point to them no longer open; the README says how to
+  find such a file in the ZIP or image. If you close the GUI during an
+  analysis of a ZIP or image, it now closes when that has ended.
   **Copies from earlier versions are still there:** look for folders named
   `corrobora_case_…` and `corrobora_image_…` and delete them yourself. Your own
   programs that call `load_case()` still have to delete them; the new
