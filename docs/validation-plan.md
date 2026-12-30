@@ -59,7 +59,8 @@ the values it compares. Anything left out stays described as not validated.
 6. **Changes to the plan are recorded.** A criterion changed after testing
    started is listed with the old value, the new value and the reason.
 7. **Private data stays private.** Data from real computers is kept outside the
-   repository, and only totals are published. Bugs get a synthetic fixture.
+   repository, and only totals are published. A bug gets a test on a public test image that
+   shows it. If there is none, the report says so.
 
 ## 4. Test systems and data
 
@@ -321,3 +322,7 @@ If A finds an error, B and C wait until it is fixed.
 - [ ] Are 20 files, 3 runs and 100 timed runs enough? To be settled when the
       scripts show how long a run takes, before the first test that counts.
 - [ ] Which two Windows 11 builds, and which public images?
+- [ ] New tests use public test images only (see [CONTRIBUTING.md](../CONTRIBUTING.md#test-data)).
+      Sections 4 and 5 still plan test machines with invented files, because public
+      images rarely document every action. Are the machines kept as an exception, or is
+      the plan cut to what public images can show?
