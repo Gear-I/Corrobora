@@ -7,6 +7,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+### Changed
+
+- The code for the HTML report and the sample `$MFT` file no longer needs
+  PyQt5. The GUI works as before, and its reports are the same.
+
 ## [0.7.1] - 2026-12-26
 
 **Use this version instead of 0.7.0**, which can report a damaged or cut-off

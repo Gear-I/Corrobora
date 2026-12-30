@@ -2,10 +2,9 @@
 
 These are the only parts of ``corrobora_gui.py`` covered by automated
 tests -- the PyQt5 widgets themselves are out of scope (fragile and
-low-value to test headlessly). ``run_analysis`` and ``findings_to_html``
-have no Qt dependency, so they're tested the same way as any other
-pure function in this project: hand-built or real synthetic inputs,
-no mocking.
+low-value to test headlessly). ``run_analysis`` has no Qt dependency,
+so it's tested the same way as any other pure function in this
+project: hand-built or real synthetic inputs, no mocking.
 """
 
 # pylint: disable=missing-function-docstring
@@ -16,13 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from corrobora.parsers.corrobora_gui import (
-    _share_cell,
-    findings_to_html,
-    generate_sample_mft_bytes,
-    run_analysis,
-)
-from corrobora.rules.base import CorrelationFinding, Severity
+from corrobora.parsers.corrobora_gui import _share_cell, run_analysis
+from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.rules.rule_registry import RENAMED_RULES, RULE_REGISTRY
 
 
@@ -104,57 +98,3 @@ def test_renamed_rules_lead_to_a_current_rule() -> None:
     assert RENAMED_RULES["mft_timestomping_detected"] == "mft_si_older_than_fn"
     assert set(RENAMED_RULES.values()) <= set(RULE_REGISTRY)
     assert not set(RENAMED_RULES) & set(RULE_REGISTRY)
-
-
-class TestFindingsToHtml:
-    """Tests for findings_to_html(), including the Rule weight column."""
-
-    def _make_finding(self, score: int, rule_name: str = "test_rule") -> CorrelationFinding:
-        return CorrelationFinding(
-            rule_name=rule_name,
-            severity=Severity.HIGH,
-            description="a test finding",
-            evidence=("evidence line",),
-            source_paths=("source.evtx",),
-            score=score,
-        )
-
-    def test_weight_is_not_presented_as_a_score_or_percentage(self) -> None:
-        html_doc = findings_to_html([self._make_finding(score=87)])
-
-        assert "<th>Rule weight</th>" in html_doc
-        assert "<th>Score</th>" not in html_doc
-        assert "87%" not in html_doc
-        assert "is not a probability" in html_doc
-
-    def test_renders_each_finding_score_value(self) -> None:
-        findings = [
-            self._make_finding(score=87, rule_name="rule_a"),
-            self._make_finding(score=12, rule_name="rule_b"),
-        ]
-
-        html_doc = findings_to_html(findings)
-
-        assert "<td>87</td>" in html_doc
-        assert "<td>12</td>" in html_doc
-
-    def test_empty_findings_renders_placeholder_row(self) -> None:
-        html_doc = findings_to_html([])
-
-        assert '<tr><td colspan="6">No findings from the rules that ran on' in html_doc
-        assert "could not be read" in html_doc
-
-    def test_html_escapes_adversarial_description(self) -> None:
-        finding = CorrelationFinding(
-            rule_name="test_rule",
-            severity=Severity.HIGH,
-            description="<script>alert('xss')</script>",
-            evidence=(),
-            source_paths=(),
-            score=50,
-        )
-
-        html_doc = findings_to_html([finding])
-
-        assert "<script>" not in html_doc
-        assert "&lt;script&gt;" in html_doc

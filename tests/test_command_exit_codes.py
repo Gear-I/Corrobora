@@ -24,7 +24,7 @@ import pytest
 
 from corrobora.correlation import cli
 from corrobora.parsers import case_ingest, evtx, mft, prefetch, registry
-from corrobora.parsers.corrobora_gui import generate_sample_mft_bytes
+from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.parsers.source_files import HASH_NOTES, ReadStatus, SourceFile
 
 _BAD = b"not an artifact"
