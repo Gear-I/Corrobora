@@ -26,13 +26,9 @@ from corrobora.correlation import cli
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers import case_ingest, correlation_engine, corrobora_gui, evtx
 from corrobora.parsers.case_ingest import discover_artifacts
-from corrobora.parsers.corrobora_gui import (
-    CorroboraMainWindow,
-    findings_to_html,
-    generate_sample_mft_bytes,
-    run_analysis,
-)
+from corrobora.parsers.corrobora_gui import CorroboraMainWindow, run_analysis
 from corrobora.parsers.evtx import EvtxFileError, RecordParseFailure
+from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.parsers.source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -42,6 +38,7 @@ from corrobora.parsers.source_files import (
     SourceFile,
     is_inside,
 )
+from corrobora.rules.html_report import findings_to_html
 
 _BAD = b"not an artifact"
 _BAD_HASH = hashlib.sha256(_BAD).hexdigest()
