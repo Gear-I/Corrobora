@@ -147,6 +147,7 @@ def open_output(
             os.replace(partial, path)
         else:
             _rename_to_new(partial, path)
+            _remove(partial)
     except BaseException as exc:  # Also when interrupted with Ctrl+C.
         _remove(partial)
         if not isinstance(exc, OSError):
@@ -163,8 +164,17 @@ def _rename_to_new(partial: Path, path: Path) -> None:
     if os.name == "nt":
         os.rename(partial, path)  # Fails if the name is taken.
         return
-    # Elsewhere, renaming replaces. So take the name first, which fails if
-    # it is taken, and then replace the empty file.
+    # Elsewhere, renaming replaces. A second name for the file doesn't, and
+    # the first one is removed afterwards.
+    try:
+        os.link(partial, path)
+        return
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        logger.debug("No hard link for '%s': %s", path, exc)
+    # Some file systems, such as exFAT, have no hard links. So take the name
+    # with an empty file, which fails if it is taken, and replace that.
     with open(path, "x", encoding="utf-8"):
         pass
     try:

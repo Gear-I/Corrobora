@@ -93,6 +93,8 @@ def evidence(tmp_path, monkeypatch) -> Path:
         "Disk.FAB",
         "New.Ex01",
         "New.Ex02",
+        "New.Ex99",
+        "New.ExAA",
         "case.zip",
         "case/Security.evtx",
     ):
@@ -149,6 +151,7 @@ def test_a_case_folder_is_never_written_to(evidence, capsys, main, options, targ
         ("Disk.E01", "Disk.E07"),  # Missing from the set: still a segment's name.
         ("Disk.E01", "New.Ex02"),  # Another image in the same folder.
         ("New.Ex01", "New.Ex02"),
+        ("New.Ex01", "New.ExAA"),
     ],
 )
 @pytest.mark.parametrize(("main", "options"), [_CASE, _CORROBORATE], ids=["case", "corroborate"])
@@ -174,6 +177,28 @@ def test_no_file_that_a_vmdk_names_is_written_to(evidence, capsys, name):
     main, options = _CASE
 
     assert _run(main, evidence / "Disk.vmdk", *options, evidence / name, "--force") == 2
+    assert "must not write into the evidence" in capsys.readouterr().err
+
+
+def test_a_vmdk_can_name_files_in_windows_folders(evidence, capsys):
+    text = '# Disk DescriptorFile\nRW 2048 FLAT "parts\\extent.bin" 0\n'
+    (evidence / "Disk.vmdk").write_text(text, encoding="utf-8")
+    (evidence / "parts").mkdir()
+    target = evidence / "parts" / "extent.bin"
+    target.write_bytes(b"")
+    main, options = _CASE
+
+    assert _run(main, evidence / "Disk.vmdk", *options, target, "--force") == 2
+    assert "must not write into the evidence" in capsys.readouterr().err
+
+
+def test_a_damaged_vmdk_does_not_stop_the_check(evidence, capsys):
+    text = '# Disk DescriptorFile\nRW 1 FLAT "ex\0tent.bin" 0\nRW 1 FLAT "extent.bin" 0\n'
+    (evidence / "Disk.vmdk").write_text(text, encoding="utf-8")
+    (evidence / "extent.bin").write_bytes(b"")
+    main, options = _CASE
+
+    assert _run(main, evidence / "Disk.vmdk", *options, evidence / "extent.bin") == 2
     assert "must not write into the evidence" in capsys.readouterr().err
 
 
@@ -289,12 +314,12 @@ def test_ordinary_names_next_to_an_image_are_allowed(evidence, monkeypatch):
     calls = []
     monkeypatch.setattr(case_ingest, "_write_json", lambda *args, **_kwargs: calls.append(args))
     main, options = _CASE
-    for name in ("Disk.json", "report.html", "Disk.E01.txt"):
+    for name in ("Disk.json", "report.html", "Disk.E01.txt", "New.json", "New.html"):
         assert _run(main, evidence / "Disk.E01", *options, evidence / name) == 0
     folder = evidence / "job.001"
     folder.mkdir()
     assert _run(main, evidence / "Disk.E01", *options, folder / "report.json") == 0
-    assert len(calls) == 4
+    assert len(calls) == 6
 
 
 # --------------------------------------------------------------------------
@@ -451,6 +476,37 @@ def test_a_file_that_appears_during_the_run_is_kept(tmp_path):
         handle.write("new")
         output.write_text("earlier", encoding="utf-8")
     assert _only_the_earlier_file(output)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows renames without replacing")
+def test_a_new_file_never_appears_empty(tmp_path, monkeypatch):
+    output = tmp_path / "report.json"
+    monkeypatch.setattr(output_file.os, "replace", lambda *_args: pytest.fail("replaced"))
+    with open_output(output, replace=False) as handle:
+        handle.write("new")
+    assert output.read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [output]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows renames without replacing")
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_file_system_without_hard_links(tmp_path, monkeypatch, taken):
+    def unsupported(*_args):
+        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+
+    monkeypatch.setattr(output_file.os, "link", unsupported)
+    output = tmp_path / "report.json"
+    if taken:
+        failure = pytest.raises(OutputFileError, match="already exists")
+        with failure, open_output(output, replace=False) as handle:
+            handle.write("new")
+            output.write_text("earlier", encoding="utf-8")
+        assert _only_the_earlier_file(output)
+        return
+    with open_output(output, replace=False) as handle:
+        handle.write("new")
+    assert output.read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [output]
 
 
 def test_a_rest_that_can_not_be_removed_is_named(output, monkeypatch, caplog):

@@ -269,7 +269,7 @@ _IMAGE_FILE = re.compile(
 
 _VMDK_DESCRIPTOR = b"# Disk DescriptorFile"
 _VMDK_FILE = re.compile(
-    rb'^\s*(?:(?:RW|RDONLY|NOACCESS)\s+\d+\s+\w+\s+|parentFileNameHint\s*=\s*)"([^"\r\n]+)"',
+    rb'^\s*(?:(?:RW|RDONLY|NOACCESS)\s+\d+\s+\w+\s+|parentFileNameHint\s*=\s*)"([^"\r\n\0]+)"',
     re.MULTILINE | re.IGNORECASE,
 )
 
@@ -277,15 +277,20 @@ _VMDK_FILE = re.compile(
 def _is_image_file(path: Path) -> bool:
     """Whether a file has the name of a disk image, or of a part of one.
 
-    The segments after ``.E99`` are ``.EAA`` to ``.ZZZ``. Those extensions
-    also belong to other files, so they only count if there is an ``.E99``.
+    The segments after ``.E99`` are ``.EAA`` to ``.ZZZ``, and those after
+    ``.Ex99`` begin with ``.ExAA``. Such extensions also belong to other
+    files, so they only count if there is an ``.E99`` or ``.Ex99``.
     """
     suffix = path.suffix.rstrip(" .")
     if _IMAGE_FILE.fullmatch(suffix):
         return True
-    if not re.fullmatch(r"\.[e-z][a-z]{2}", suffix, re.IGNORECASE):
+    if re.fullmatch(r"\.[e-z][a-z]{2}", suffix, re.IGNORECASE):
+        earlier = (".E99", ".e99")
+    elif re.fullmatch(r"\.e[x-z][a-z]{2}", suffix, re.IGNORECASE):
+        earlier = (".Ex99", ".ex99", ".EX99")
+    else:
         return False
-    return any(path.with_suffix(last).exists() for last in (".E99", ".e99"))
+    return any(path.with_suffix(last).exists() for last in earlier)
 
 
 def _files_named_by_vmdk(image: Path, folder: Path) -> Iterator[Path]:
@@ -296,9 +301,10 @@ def _files_named_by_vmdk(image: Path, folder: Path) -> Iterator[Path]:
         return
     for raw in _VMDK_FILE.findall(text):
         name = raw.decode("utf-8", errors="replace")
-        # The path may be from another computer; the file is then looked
-        # for next to the descriptor.
+        # The path may be from another computer, with folders written the
+        # Windows way. The file is also looked for next to the descriptor.
         yield folder / name
+        yield folder / PureWindowsPath(name).as_posix()
         yield folder / PureWindowsPath(name).name
 
 
