@@ -319,7 +319,7 @@ where it applies:
 |---|---|
 | 0 | Everything selected was read, and every rule ran |
 | 1 | The command could not run, e.g. the case, or the only file given, could not be opened, or the output could not be written |
-| 2 | Wrong command-line options or an unusable `--case-data` file, including an output inside the evidence, or an output file that exists without `--force` |
+| 2 | Wrong command-line options, including an output inside the evidence, an output file that exists without `--force`, or a `--case-data` file that can't be used |
 | 3 | The output was written, but something could not be (fully) read or a rule failed |
 
 ### Output files
@@ -332,10 +332,10 @@ These rules apply to `--output` of `Corrobora-case` and
   is not replaced even with `--force`.
 - **Evidence is never written to, with or without `--force`.** Refused are
   any place inside the folder being read, the file being read itself (a zip,
-  disk image, `.evtx`, `--hindsight` or `--case-data` file), and links to them. For a disk
-  image, all files in its folder that have the name of a disk image or of a
-  part of one are refused too, such as `Disk.E02` next to `Disk.E01`, and
-  the files that a VMDK names.
+  disk image, `.evtx`, `--hindsight` or `--case-data` file), and links to
+  them. For a disk image, all files in its folder that have the name of a disk
+  image or of a part of one are refused too, such as `Disk.E02` next to
+  `Disk.E01`, and the files that a VMDK names.
 - **A file gets its name only when it is complete.** If the run fails, the
   disk is full or you press Ctrl+C, an existing file stays as it was. If the
   program is ended from outside, or the computer stops, a file named
@@ -355,8 +355,8 @@ further parts of a split image. `corrobora-ez-run` does not check its
 ### HTML report
 
 `Corrobora-case --analyze --format html --output FILE` writes the report that
-the GUI saves for the same folder with every category and rule selected. Only the "Generated" time and, on Windows,
-the line endings differ. The report includes the rules' findings, not the
+the GUI saves for the same folder with every category and rule selected. Only
+the "Generated" time and, on Windows, the line endings differ. The report includes the rules' findings, not the
 results of program-execution corroboration, and always shows full paths:
 `--relative-paths` is for JSON only.
 
