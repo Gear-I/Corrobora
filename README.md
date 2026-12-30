@@ -346,6 +346,26 @@ save dialog, and protects the case folder or the file opened, but not the
 further parts of a split image. `corrobora-ez-run` does not check its
 `--output` folder.
 
+### Extracted files
+
+From a ZIP or disk image, Corrobora first copies the files it reads into a new
+folder in the temporary folder of your user account, named `corrobora_case_…`
+or `corrobora_image_…`. **These are copies of evidence.** Paths in the output
+can point to them, unless you use `--relative-paths`.
+
+- The commands and `corrobora.correlation.api` delete the folder at the end,
+  also after an error or Ctrl+C.
+- The GUI deletes it when you open another case or close the window. If an
+  analysis is still running, that happens at its end. Wait for it before you
+  close the window.
+- If something can't be deleted, a warning names the folder. The exit code
+  doesn't change.
+- A folder stays if the program is ended from outside or the computer stops.
+  **Versions up to 0.7.1 never delete these folders.** Look for them in your
+  temporary folder (`%TEMP%` on Windows) and delete them yourself.
+- `python -m corrobora.parsers.disk_image` only extracts, so its folder stays.
+  The same is true if your own program calls `load_case()`.
+
 ### Logs for reporting a problem
 
 Every command except `Corrobora-gui` has these options. They are off by

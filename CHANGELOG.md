@@ -35,6 +35,12 @@ commands, output formats, and APIs may change between minor releases.
   would have been stored as a part of `Disk.E01`.
 - If a run fails, is interrupted or the disk is full, an existing output file
   stays as it was. It could be left empty or incomplete.
+- **Files extracted from a ZIP or disk image are now deleted after use.** They
+  are copies of evidence, and stayed in the temporary folder without notice.
+  **Copies from earlier versions are still there:** look for folders named
+  `corrobora_case_…` and `corrobora_image_…` and delete them yourself. Your own
+  programs that call `load_case()` still have to delete them; the new
+  `corrobora.parsers.extracted_files` helps with that.
 
 ### Changed
 

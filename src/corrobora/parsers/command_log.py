@@ -14,7 +14,7 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import metadata
@@ -22,6 +22,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TextIO, TypeVar
 
+from .extracted_files import extracted_files_removed
 from .source_files import refuse_evidence_target
 
 CONSOLE_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -307,7 +308,7 @@ class CommandResult:
 
 
 @contextmanager
-def command_log(  # pylint: disable=too-many-arguments
+def command_log(  # pylint: disable=too-many-arguments,too-many-locals
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
     *,
@@ -315,8 +316,12 @@ def command_log(  # pylint: disable=too-many-arguments
     outputs: Sequence[str] = (),
     console_level: int = logging.INFO,
     console_format: str = CONSOLE_FORMAT,
+    keep_extracted: bool = False,
 ) -> Iterator[CommandResult]:
-    """Set up logging while a command runs.
+    """Set up logging while a command runs, and clean up after it.
+
+    What the command extracts from a ZIP or disk image into a temporary
+    folder is deleted at the end, also after an error.
 
     Args:
         parser: The command's parser, for reporting usage errors.
@@ -325,7 +330,9 @@ def command_log(  # pylint: disable=too-many-arguments
         outputs: Files or folders it will write.
         console_level: The lowest level normally shown on screen.
         console_format: The format normally used on screen.
+        keep_extracted: Don't delete the extracted files.
     """
+    cleanup = nullcontext if keep_extracted else extracted_files_removed
     stream: TextIO | None = None
     if args.log_file is not None:
         if args.log_file.strip():
@@ -348,14 +355,15 @@ def command_log(  # pylint: disable=too-many-arguments
             if handler not in earlier:
                 handler.setLevel(console_level)
         if stream is None:
-            yield result
+            with cleanup():
+                yield result
             return
 
     run_log = RunLog(stream or sys.stderr, args.debug)
     options = {name: value for name, value in vars(args).items() if name not in _LOG_OPTIONS}
     try:
         run_log.start(parser.prog, options)
-        with _outcome_logged(run_log, result):
+        with _outcome_logged(run_log, result), cleanup():
             yield result
     finally:
         run_log.stop()

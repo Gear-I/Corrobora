@@ -83,6 +83,10 @@ from .correlation_engine import (  # pylint: disable=wrong-import-position
     Severity,
     build_context,
 )
+from .extracted_files import (  # pylint: disable=wrong-import-position
+    folders_recorded,
+    remove_folders,
+)
 from .sample_mft import generate_sample_mft_bytes  # pylint: disable=wrong-import-position
 from .source_files import (  # pylint: disable=wrong-import-position
     HASH_NOTES,
@@ -1438,6 +1442,10 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._set_window_icon()
 
         self._discovered: DiscoveredArtifacts | None = None
+        # Folders with files extracted from the loaded ZIP or image, and from
+        # earlier ones that a running analysis may still read.
+        self._extracted: list[Path] = []
+        self._outdated: list[Path] = []
         self._last_findings: list[CorrelationFinding] = []
         # What the last run examined; None until a run has completed.
         self._last_coverage: RunCoverage | None = None
@@ -2059,13 +2067,17 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._status_label.setText("Scanning case...")
         QApplication.processEvents()
         try:
-            artifacts = load_case(path)
+            with folders_recorded() as folders:
+                artifacts = load_case(path)
         except InvalidCasePathError as exc:
             self._status_label.setText("Case scan failed.")
             QMessageBox.critical(self, "Case scan failed", str(exc))
             return
 
         self._discovered = artifacts
+        self._outdated += self._extracted
+        self._extracted = folders
+        self._remove_outdated()
         self._case_path = path
         self._path_display = CasePathDisplay(path, artifacts)
         self._refresh_path_display()
@@ -2092,6 +2104,17 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                 f"({artifacts.unclassified_count} other file(s) were present but "
                 f"not recognized.)",
             )
+
+    def _remove_outdated(self) -> None:
+        """Delete files extracted from earlier cases, unless an analysis runs."""
+        if not self._analysis_running:
+            remove_folders(self._outdated)
+            self._outdated = []
+
+    def remove_extracted_files(self) -> None:
+        """Delete everything extracted from ZIP files and images, on closing."""
+        remove_folders(self._outdated + self._extracted)
+        self._outdated, self._extracted = [], []
 
     def _update_category_labels(self) -> None:
         """Refresh each artifact-category list entry's label with its discovered count."""
@@ -2223,6 +2246,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         self._progress.setValue(0)
         self._run_button.setEnabled(True)
         self._analysis_running = False
+        self._remove_outdated()
 
         if outcome.error is not None or outcome.context is None:
             self._status_label.setText("Analysis failed.")
@@ -2644,7 +2668,11 @@ def main() -> None:
     app.setStyle("Fusion")
     window = CorroboraMainWindow()
     window.show()
-    sys.exit(app.exec_())
+    try:
+        exit_code = app.exec_()
+    finally:
+        window.remove_extracted_files()
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

@@ -240,7 +240,7 @@ def unread_folders(disk_image, monkeypatch, tmp_path):
         monkeypatch.setattr(disk_image, "_extract_file", fake_extract)
         monkeypatch.setattr(disk_image, "_open_image", lambda _path: None)
         monkeypatch.setattr(disk_image, "_find_ntfs_filesystems", lambda _image: [volume])
-        monkeypatch.setattr(disk_image.tempfile, "mkdtemp", lambda prefix: str(tmp_path / prefix))
+        monkeypatch.setattr("tempfile.mkdtemp", lambda prefix: str(tmp_path / prefix))
         image = tmp_path / "case.dd"
         image.write_bytes(b"")
         return list(disk_image.load_disk_image(image).unread)
@@ -452,7 +452,7 @@ def test_reports_say_where_a_stream_was_in_the_image(disk_image, monkeypatch, tm
     monkeypatch.setattr(disk_image, "_extract_file", lambda *_args: True)
     monkeypatch.setattr(disk_image, "_open_image", lambda _path: None)
     monkeypatch.setattr(disk_image, "_find_ntfs_filesystems", lambda _image: [volume])
-    monkeypatch.setattr(disk_image.tempfile, "mkdtemp", lambda prefix: str(tmp_path / prefix))
+    monkeypatch.setattr("tempfile.mkdtemp", lambda prefix: str(tmp_path / prefix))
     image = tmp_path / "case.dd"
     image.write_bytes(b"")
 
