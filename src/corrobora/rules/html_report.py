@@ -1,14 +1,16 @@
 """The HTML report of the rule findings, and the order findings are shown in.
 
-Used by the desktop GUI. Needs no GUI framework, so that other callers
-can write the same report without PyQt5.
+Used by the desktop GUI and by ``corrobora-case --format html``. Needs no
+GUI framework.
 """
 
 from __future__ import annotations
 
 import html
+import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from pathlib import Path
 
 from corrobora.parsers.correlation_engine import NO_FINDINGS_TEXT
 from corrobora.parsers.source_files import RunCoverage, not_fully_read
@@ -20,6 +22,17 @@ RULE_WEIGHT_NOTE = (
     "probability."
 )
 
+
+REPORT_TITLE = "Corrobora Findings Report"
+
+# The fields of a case data file, and what the report calls them. The GUI's
+# "Case Data" dialog has the same ones.
+CASE_DATA_FIELDS = {
+    "examiner": "Examiner",
+    "case_number": "Case Number",
+    "evidence_number": "Evidence Number",
+    "notes": "Notes",
+}
 
 NO_COVERAGE_NOTE = (
     "This report was made without a list of the files examined, so it does not say "
@@ -51,6 +64,48 @@ def _coverage_html(coverage: RunCoverage | None) -> str:
         f"</tr></thead><tbody>{rows}</tbody></table>"
         f'<p class="subtitle">{html.escape(coverage.hash_note)}</p>'
     )
+
+
+def _fields_once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object, but don't let a repeated field replace the first."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("a field is given twice")
+    return fields
+
+
+def read_case_data(path: str | Path) -> dict[str, str]:
+    """Read case data for the report's header from a JSON file.
+
+    Args:
+        path: A UTF-8 file with one JSON object. Each field of
+            :data:`CASE_DATA_FIELDS` is optional; its value is text.
+
+    Returns:
+        The values by the names the report shows, in its order.
+
+    Raises:
+        OSError: If the file can't be read.
+        ValueError: If it is not such a file, with the reason.
+    """
+    # Windows programs can put a byte order mark at the start.
+    text = Path(path).read_text(encoding="utf-8-sig")
+    try:
+        fields = json.loads(text, object_pairs_hook=_fields_once)
+    except RecursionError as exc:
+        raise ValueError("it is nested too deeply") from exc
+    allowed = ", ".join(CASE_DATA_FIELDS)
+    if not isinstance(fields, dict):
+        raise ValueError(f"it must be one JSON object with these fields: {allowed}")
+    for name, value in fields.items():
+        if name not in CASE_DATA_FIELDS:
+            raise ValueError(f"unknown field {name!r}; allowed are: {allowed}")
+        if not isinstance(value, str):
+            raise ValueError(f"the value of {name!r} must be text in quotation marks")
+        value.encode("utf-8")  # Half of a character pair can't be written.
+    return {
+        label: fields[name].strip() for name, label in CASE_DATA_FIELDS.items() if name in fields
+    }
 
 
 def findings_to_html(

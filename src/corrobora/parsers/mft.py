@@ -72,7 +72,7 @@ from __future__ import annotations
 import argparse
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -202,6 +202,8 @@ class MftTimestamps:
         whole_second_fields: Names of the times above whose fractional
             seconds are zero. Taken from the stored value, because a
             ``datetime`` can't hold its last digit (100 nanoseconds).
+        raw_times: The 32 bytes the times were read from, or empty if
+            unknown. See :attr:`filetimes`.
     """
 
     creation_time: datetime | None
@@ -209,6 +211,20 @@ class MftTimestamps:
     mft_modification_time: datetime | None
     access_time: datetime | None
     whole_second_fields: tuple[str, ...] = ()
+    raw_times: bytes = field(default=b"", repr=False, compare=False)
+
+    @property
+    def filetimes(self) -> dict[str, int]:
+        """Each time exactly as stored: steps of 100 ns since 1601-01-01 UTC.
+
+        Empty if the stored bytes are unknown.
+        """
+        if not self.raw_times:
+            return {}
+        return {
+            name: int.from_bytes(self.raw_times[index * 8 : index * 8 + 8], "little")
+            for index, name in enumerate(_TIME_FIELDS)
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -694,7 +710,9 @@ class MftRecordExtractor:  # pylint: disable=too-few-public-methods
             is_whole = int.from_bytes(raw, "little") % _FILETIME_TICKS_PER_SECOND == 0
             if times[name] is not None and is_whole:
                 whole_seconds.append(name)
-        return MftTimestamps(**times, whole_second_fields=tuple(whole_seconds))
+        return MftTimestamps(
+            **times, whole_second_fields=tuple(whole_seconds), raw_times=raw_times
+        )
 
     @staticmethod
     def _filetime_to_datetime(raw_bytes: bytes) -> datetime | None:

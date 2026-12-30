@@ -258,6 +258,12 @@ Corrobora-case "C:\triage\case001" --analyze --format json --relative-paths --ou
 # Repeat it: an existing output file is only replaced with --force
 Corrobora-case "C:\triage\case001" --analyze --format json --relative-paths --output rules.json --force
 
+# The same report as the GUI's HTML export, without the GUI
+Corrobora-case "C:\triage\case001" --analyze --format html --case-data case-data.json --output report.html
+
+# The JSON, with the $MFT times exactly as stored
+Corrobora-case "C:\triage\case001" --analyze --format json --record-times --output rules.json
+
 # Check whether independent sources corroborate PowerShell execution.
 # --window is required: there is no validated default.
 Corrobora-corroborate "C:\triage\case001" --window 300 --subject powershell.exe
@@ -313,7 +319,7 @@ where it applies:
 |---|---|
 | 0 | Everything selected was read, and every rule ran |
 | 1 | The command could not run, e.g. the case, or the only file given, could not be opened, or the output could not be written |
-| 2 | Wrong command-line options, including an output inside the evidence, or an output file that exists without `--force` |
+| 2 | Wrong command-line options or an unusable `--case-data` file, including an output inside the evidence, or an output file that exists without `--force` |
 | 3 | The output was written, but something could not be (fully) read or a rule failed |
 
 ### Output files
@@ -326,7 +332,7 @@ These rules apply to `--output` of `Corrobora-case` and
   is not replaced even with `--force`.
 - **Evidence is never written to, with or without `--force`.** Refused are
   any place inside the folder being read, the file being read itself (a zip,
-  disk image, `.evtx` or `--hindsight` file), and links to them. For a disk
+  disk image, `.evtx`, `--hindsight` or `--case-data` file), and links to them. For a disk
   image, all files in its folder that have the name of a disk image or of a
   part of one are refused too, such as `Disk.E02` next to `Disk.E01`, and
   the files that a VMDK names.
@@ -345,6 +351,55 @@ report, and the file in the case folder doesn't change. The GUI has its own
 save dialog, and protects the case folder or the file opened, but not the
 further parts of a split image. `corrobora-ez-run` does not check its
 `--output` folder.
+
+### HTML report
+
+`Corrobora-case --analyze --format html --output FILE` writes the report that
+the GUI saves for the same folder with every category and rule selected. Only the "Generated" time and, on Windows,
+the line endings differ. The report includes the rules' findings, not the
+results of program-execution corroboration, and always shows full paths:
+`--relative-paths` is for JSON only.
+
+`--case-data FILE` adds details to the report's header, like **Case Data** in
+the GUI. It is a UTF-8 JSON file. All four fields are optional, others are
+refused:
+
+```json
+{"examiner": "...", "case_number": "...", "evidence_number": "...", "notes": "..."}
+```
+
+### Exact `$MFT` times
+
+An `$MFT` stores times in steps of 100 nanoseconds. The reports show
+microseconds, so the last digit is cut off. `--record-times` adds the stored
+numbers to the JSON, as a last entry `mft_times`:
+
+```json
+{"path": "...", "record_number": 584, "filename": "...",
+ "standard_information": {"creation_time": {"utc": "...", "filetime": 129777155057843324}, "...": {}},
+ "file_name": {"...": {}}}
+```
+
+- **Which records:** those with at least one `$STANDARD_INFORMATION` time more
+  than 1 second older than the `$FILE_NAME` creation time, compared in
+  microseconds. These are the records behind the `mft_si_older_than_fn`
+  findings, including those that a finding only counts. It is not a list of
+  all records, and being listed is not a sign of tampering. Records without
+  both kinds of times, or without a readable `$FILE_NAME` creation time, can't
+  be compared and are not listed.
+- **`filetime`** is the stored number: steps of 100 nanoseconds since
+  1601-01-01 UTC. **`utc`** is the same time cut to microseconds, not rounded.
+  It is `null` if the number is 0 or later than the year 9999.
+- **`file_name`** has the times of the name that is shown. A file can have
+  others, whose times are not listed. `filename` is empty if the name can't be
+  read.
+- **Some programs change these numbers when they read them.** They have 18
+  digits, and JavaScript and other programs that read every number as a
+  floating-point number keep only about 16. Python and PowerShell 7 keep all
+  digits.
+- The file can be large: 37 MB for a 53 MB `$MFT` with 24,734 such records.
+  Corrobora writes the records one at a time, but many programs load a JSON
+  file completely.
 
 ### Logs for reporting a problem
 
@@ -514,6 +569,12 @@ ruff check src/
 mypy src/Corrobora/parsers/
 pylint src/Corrobora/parsers/*.py
 ```
+
+Some tests need public files, such as an `$MFT` from
+[DFIRArtifactMuseum](https://github.com/AndrewRathbun/DFIRArtifactMuseum).
+They are skipped unless the environment variable `CORROBORA_TEST_IMAGES`
+names a folder with these files. The start of `tests/test_output_files.py` and
+`tests/test_case_exports.py` lists them; the tests check their SHA-256.
 
 ## Design principles
 

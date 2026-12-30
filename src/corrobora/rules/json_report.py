@@ -46,25 +46,43 @@ run time or tool version is included. With relative paths, every path,
 including paths inside ``description`` and ``evidence`` text, is relative
 to the case with ``/`` separators, so the same case gives the same bytes
 on any machine.
+
+``--record-times`` adds one more entry at the end (see
+:func:`write_document_with_times`)::
+
+      "mft_times": [
+        {"path": "...", "record_number": 584, "filename": "...",
+         "standard_information": {"creation_time": {"utc": "...", "filetime": 0}, ...},
+         "file_name": {...}}
+      ]
+
+It has every ``$MFT`` record with a ``$STANDARD_INFORMATION`` time more than
+1 second older than its ``$FILE_NAME`` creation time. ``filetime`` is the
+number stored in the ``$MFT``: steps of 100 nanoseconds since 1601-01-01 UTC.
+``utc`` is the same time cut to microseconds, or ``null`` if the number is 0
+or later than the year 9999.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO
 
 from corrobora.parsers.source_files import (
     ReadStatus,
+    RunCoverage,
     SourceFile,
     mark_partial_copies,
 )
-from corrobora.rules.base import CorrelationFinding, CorrelationRule
+from corrobora.rules.base import CorrelationFinding, CorrelationRule, MftEntry
 
 if TYPE_CHECKING:
     from corrobora.correlation.paths import CasePathDisplay
     from corrobora.parsers.case_ingest import DiscoveredArtifacts
+    from corrobora.parsers.mft import MftTimestamps
 
 FORMAT_VERSION = 1
 REPORT = "rule_findings"
@@ -190,8 +208,44 @@ def build_rules_document(  # pylint: disable=too-many-arguments
     }
 
 
-def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[str, Any]:
-    """Discover a case's artifacts, run every default rule, and build the document.
+@dataclass(frozen=True, slots=True)
+class CaseRun:  # pylint: disable=too-many-instance-attributes
+    """The result of running every default rule on a case.
+
+    Attributes:
+        label: The case as shown in output.
+        artifacts: The files discovered in the case.
+        rules: The rules that were run, in order.
+        findings: Their findings, as the engine returned them.
+        coverage: What could and could not be examined.
+        older_times: The ``$MFT`` records with a time more than 1 second
+            older than their ``$FILE_NAME`` creation time.
+        display: With relative paths, maps paths to display paths.
+    """
+
+    label: str
+    artifacts: DiscoveredArtifacts
+    rules: tuple[CorrelationRule, ...]
+    findings: tuple[CorrelationFinding, ...]
+    coverage: RunCoverage
+    older_times: tuple[MftEntry, ...]
+    display: CasePathDisplay | None = None
+
+    def document(self) -> dict[str, Any]:
+        """Return the JSON document, as Python data."""
+        return build_rules_document(
+            self.label,
+            self.artifacts,
+            rules=self.rules,
+            findings=self.findings,
+            rule_errors=self.coverage.rule_errors,
+            source_files=self.coverage.source_files,
+            display=self.display,
+        )
+
+
+def run_case(case: str, *, relative_paths: bool = False) -> CaseRun:
+    """Discover a case's artifacts and run every default rule.
 
     Args:
         case: A case folder, a ``.zip`` of one, or a disk image.
@@ -199,7 +253,7 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
             separators, and process files in that order.
 
     Returns:
-        The JSON document, as Python data.
+        The findings, and what they are based on.
 
     Raises:
         InvalidCasePathError: If the case cannot be loaded.
@@ -226,15 +280,96 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
     )
     engine = CorrelationEngine()
     findings = engine.run(context)
-    return build_rules_document(
-        label,
-        artifacts,
-        rules=engine.rules,
-        findings=findings,
-        rule_errors=engine.rule_errors,
-        source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
+    return CaseRun(
+        label=label,
+        artifacts=artifacts,
+        rules=tuple(engine.rules),
+        findings=tuple(findings),
+        coverage=RunCoverage(
+            source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
+            unread=artifacts.unread,
+            rule_errors=tuple(engine.rule_errors),
+            hash_note=artifacts.hash_note,
+        ),
+        older_times=tuple(
+            entry for entry in context.mft_entries if entry.record.timestamp_anomalies
+        ),
         display=display,
     )
+
+
+def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[str, Any]:
+    """Run every default rule on a case, and build the document.
+
+    Args:
+        case: As for :func:`run_case`.
+        relative_paths: As for :func:`run_case`.
+
+    Returns:
+        The JSON document, as Python data.
+
+    Raises:
+        InvalidCasePathError: If the case cannot be loaded.
+    """
+    return run_case(case, relative_paths=relative_paths).document()
+
+
+def _exact_times(times: MftTimestamps | None) -> dict[str, dict[str, Any]] | None:
+    if times is None:
+        return None
+    exact = {}
+    for name, filetime in times.filetimes.items():
+        moment = getattr(times, name)
+        exact[name] = {"utc": moment and moment.isoformat(), "filetime": filetime}
+    return exact
+
+
+def _times_of(entry: MftEntry, display: CasePathDisplay | None) -> dict[str, Any]:
+    record = entry.record
+    return {
+        "path": entry.source_path if display is None else display(entry.source_path),
+        "record_number": record.record_number,
+        "filename": record.filename,
+        "standard_information": _exact_times(record.standard_information),
+        "file_name": _exact_times(record.file_name_information),
+    }
+
+
+def write_document_with_times(
+    handle: TextIO,
+    document: Mapping[str, Any],
+    entries: Iterable[MftEntry],
+    display: CasePathDisplay | None = None,
+) -> int:
+    """Write a document as JSON, with the exact times of ``$MFT`` records.
+
+    The records are written one at a time, each on its own line, since a
+    large ``$MFT`` can have hundreds of thousands. Everything else is
+    written as without them.
+
+    Args:
+        handle: Where to write.
+        document: From :func:`build_rules_document`.
+        entries: The records.
+        display: With relative paths, maps paths to display paths.
+
+    Returns:
+        The number of records written.
+    """
+    # All but the end of the document, where the new entry goes.
+    end = ""
+    for part in json.JSONEncoder(indent=2, ensure_ascii=False).iterencode(document):
+        end += part
+        handle.write(end[:-2])
+        end = end[-2:]
+    count = 0
+    handle.write(',\n  "mft_times": [')
+    for entry in entries:
+        line = json.dumps(_times_of(entry, display), ensure_ascii=False)
+        handle.write(f"{',' if count else ''}\n    {line}")
+        count += 1
+    handle.write(("\n  ]" if count else "]") + end + "\n")
+    return count
 
 
 def is_complete(document: Mapping[str, Any]) -> bool:

@@ -18,10 +18,18 @@ commands, output formats, and APIs may change between minor releases.
   its folder does not exist. They used to fail at the end, or write to the
   device.
 - `--fo` and shorter forms of `--format` no longer work, because `--force`
-  starts the same way.
+  starts the same way. `--re` and shorter forms of `--relative-paths` no longer
+  work either, because of `--record-times`.
 
 ### Added
 
+- `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
+  report without the GUI. `--case-data FILE` adds the examiner, case number,
+  evidence number and notes.
+- `corrobora-case --analyze --format json --record-times --output FILE` adds
+  the stored times of each `$MFT` record that has a time more than 1 second
+  older than its `$FILE_NAME` creation time, in full precision (100
+  nanoseconds). Without the option, the JSON is the same as before.
 - `--force` for these three commands: replaces an existing output file. It
   never allows writing into the evidence.
 
