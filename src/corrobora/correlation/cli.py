@@ -101,6 +101,12 @@ from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.case_ingest import DiscoveredArtifacts, InvalidCasePathError, load_case
 from corrobora.parsers.command_log import add_logging_options, command_log
 from corrobora.parsers.evtx import EvtxParser
+from corrobora.parsers.output_file import (
+    OutputFileError,
+    add_force_option,
+    check_output_file,
+    open_output,
+)
 from corrobora.parsers.prefetch import PrefetchParser
 from corrobora.parsers.registry import (
     ParseFailure,
@@ -112,7 +118,6 @@ from corrobora.parsers.source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
     PARTIAL_COPY_REASON,
-    refuse_evidence_target,
     try_hash_file,
     unread_parts_reason,
 )
@@ -677,9 +682,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Write the output to FILE (UTF-8, '\\n' line endings) instead of standard "
             "output, for byte-for-byte comparison. FILE can't be in the case folder, or "
-            "be a --hindsight file."
+            "be part of a disk image or a --hindsight file."
         ),
     )
+    add_force_option(parser, "--output")
     parser.add_argument("--verbose", action="store_true", help="Show parser progress logging.")
     add_logging_options(parser)
     return parser
@@ -862,17 +868,15 @@ def _main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         The process exit code: 0 on success, 1 if the case cannot be
-        loaded or a ``--hindsight`` file does not exist, and 3 if the
+        loaded, a ``--hindsight`` file does not exist or the output could
+        not be written, and 3 if the
         output was written but something could not be (fully) read.
     """
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.list_evidence and not args.subject:
         parser.error("--list-evidence requires --subject")
-    if args.output:
-        refuse_evidence_target(
-            parser, "--output", args.output, [args.case, *(args.hindsight or ())]
-        )
+    output = check_output_file(parser, "--output", args, [args.case, *(args.hindsight or ())])
     with command_log(
         parser,
         args,
@@ -881,12 +885,12 @@ def _main(argv: Sequence[str] | None = None) -> int:
         console_level=logging.INFO if args.verbose else logging.WARNING,
         console_format="%(levelname)s %(name)s: %(message)s",
     ) as result:
-        result.exit_code = _run_command(args)
+        result.exit_code = _run_command(args, output)
         return result.exit_code
 
 
-def _run_command(args: argparse.Namespace) -> int:
-    """Run the command with parsed arguments and return its exit code."""
+def _run_command(args: argparse.Namespace, output: Path | None) -> int:
+    """Run the command with a checked output file and return its exit code."""
     missing_files = [path for path in args.hindsight or () if not Path(path).is_file()]
     if missing_files:
         logger.error("Hindsight file not found: %s", ", ".join(missing_files))
@@ -906,9 +910,13 @@ def _run_command(args: argparse.Namespace) -> int:
         text = _json_output(args, case.label, case.collection, case.mft_count)
     else:
         text = _text_output(args, case.label, case.collection, case.mft_count)
-    if args.output:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+    if output:
+        try:
+            with open_output(output, replace=args.force) as handle:
+                handle.write(text)
+        except OutputFileError as exc:
+            logger.error("%s", exc)
+            return 1
     else:
         sys.stdout.write(text)
     if not case.collection.complete:

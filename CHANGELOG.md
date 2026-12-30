@@ -7,6 +7,35 @@ commands, output formats, and APIs may change between minor releases.
 
 ## [Unreleased]
 
+**Before you update**, if scripts or other programs use Corrobora:
+
+- `--output` of `corrobora-case` and `corrobora-corroborate`, and `--html` of
+  `corrobora-evtx`, no longer replace an existing file. The command exits with
+  2 before it reads anything. **Add `--force` where a file should be replaced,
+  or use a new name for each run.**
+- They exit with 2 at once if the output is a folder, a device such as `NUL`,
+  or a read-only file. `corrobora-case` and `corrobora-corroborate` also do if
+  its folder does not exist. They used to fail at the end, or write to the
+  device.
+- `--fo` and shorter forms of `--format` no longer work, because `--force`
+  starts the same way.
+
+### Added
+
+- `--force` for these three commands: replaces an existing output file. It
+  never allows writing into the evidence.
+
+### Fixed
+
+- **All files of a disk image that consists of several are now protected
+  from being chosen as the output or log file**, such as `Disk.E02` next to
+  `Disk.E01`, or the files that a VMDK names. Only the file given was
+  protected. The GUI doesn't protect them yet.
+- On Windows, an output or log file named like `Disk.E01:x` is refused. It
+  would have been stored as a part of `Disk.E01`.
+- If a run fails, is interrupted or the disk is full, an existing output file
+  stays as it was. It could be left empty or incomplete.
+
 ### Changed
 
 - The code for the HTML report and the sample `$MFT` file no longer needs

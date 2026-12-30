@@ -10,10 +10,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import logging
-from collections.abc import Iterable, Sequence
+import os
+import re
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _module_logger = logging.getLogger(__name__)
 
@@ -260,6 +262,78 @@ def is_inside(source: str | Path, target: str | Path) -> bool:
     return False
 
 
+_IMAGE_FILE = re.compile(
+    r"\.(?:[els]\d\d|[el]x\d\d|a?vhdx?|vmdk|raw|img|dd|\d{3})", re.IGNORECASE
+)
+"""The extensions of disk images, and of the further files of split ones."""
+
+_VMDK_DESCRIPTOR = b"# Disk DescriptorFile"
+_VMDK_FILE = re.compile(
+    rb'^\s*(?:(?:RW|RDONLY|NOACCESS)\s+\d+\s+\w+\s+|parentFileNameHint\s*=\s*)"([^"\r\n\0]+)"',
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def _is_image_file(path: Path) -> bool:
+    """Whether a file has the name of a disk image, or of a part of one.
+
+    The segments after ``.E99`` are ``.EAA`` to ``.ZZZ``, and those after
+    ``.Ex99`` begin with ``.ExAA``. Such extensions also belong to other
+    files, so they only count if there is an ``.E99`` or ``.Ex99``.
+    """
+    suffix = path.suffix.rstrip(" .")
+    if _IMAGE_FILE.fullmatch(suffix):
+        return True
+    if re.fullmatch(r"\.[e-z][a-z]{2}", suffix, re.IGNORECASE):
+        earlier = (".E99", ".e99")
+    elif re.fullmatch(r"\.e[x-z][a-z]{2}", suffix, re.IGNORECASE):
+        earlier = (".Ex99", ".ex99", ".EX99")
+    else:
+        return False
+    return any(path.with_suffix(last).exists() for last in earlier)
+
+
+def _files_named_by_vmdk(image: Path, folder: Path) -> Iterator[Path]:
+    """The extents and the parent that a VMDK descriptor file names."""
+    with open(image, "rb") as handle:
+        text = handle.read(1024 * 1024)
+    if not text.lstrip().startswith(_VMDK_DESCRIPTOR):
+        return
+    for raw in _VMDK_FILE.findall(text):
+        name = raw.decode("utf-8", errors="replace")
+        # The path may be from another computer, with folders written the
+        # Windows way. The file is also looked for next to the descriptor.
+        yield folder / name
+        yield folder / PureWindowsPath(name).as_posix()
+        yield folder / PureWindowsPath(name).name
+
+
+def _image_folders(source: Path) -> list[Path]:
+    """The folders with the parts of an image: its own, and behind a link."""
+    if not _IMAGE_FILE.fullmatch(source.suffix) or not source.is_file():
+        return []
+    return list(dict.fromkeys((source.absolute().parent, source.resolve().parent)))
+
+
+def _refusal(source: Path, target: Path) -> str | None:
+    """Why a target can't be written while a source is read, or ``None``."""
+    if is_inside(source, target):
+        return f"is, or is inside, '{source}'"
+    resolved = target.resolve()
+    for folder in _image_folders(source):
+        same_folder = resolved.parent.is_dir() and resolved.parent.samefile(folder)
+        if same_folder and _is_image_file(resolved):
+            return f"has the name of a disk image file, in the folder of '{source}'"
+        for part in folder.iterdir():
+            if _is_image_file(part) and part.is_file() and is_inside(part, target):
+                return f"is '{part}', next to '{source}'"
+        if source.suffix.lower() == ".vmdk":
+            for part in _files_named_by_vmdk(source, folder):
+                if is_inside(part, target):
+                    return f"is '{part}', which '{source}' names"
+    return None
+
+
 def refuse_evidence_target(
     parser: argparse.ArgumentParser,
     option: str,
@@ -273,14 +347,20 @@ def refuse_evidence_target(
         option: The option that names the output (e.g. ``--output``).
         target: The output file. It does not have to exist.
         evidence: The files and folders being read. A folder covers
-            everything below it, a file only itself.
+            everything below it. A disk image covers the image files in its
+            folder too, since it can consist of several. Any other file
+            covers only itself.
     """
+    if os.name == "nt" and ":" in Path(target).name:
+        # "Disk.E01:x" is a stream: it is stored as a part of Disk.E01.
+        parser.error(f"{option}: a file name can't contain ':': '{target}'")
     for source in evidence:
-        if is_inside(source, target):
-            parser.error(
-                f"{option} must not write into the evidence: '{target}' is, or is inside, "
-                f"'{source}'"
-            )
+        try:
+            refusal = _refusal(Path(source), Path(target))
+        except OSError as exc:
+            parser.error(f"{option}: can't check that '{target}' is not evidence: {exc}")
+        if refusal:
+            parser.error(f"{option} must not write into the evidence: '{target}' {refusal}")
 
 
 def not_fully_read(source_files: Iterable[SourceFile]) -> list[SourceFile]:

@@ -255,6 +255,9 @@ Corrobora-case "C:\evidence\case001.E01" --analyze
 # The rules' findings as JSON, for other tools to read
 Corrobora-case "C:\triage\case001" --analyze --format json --relative-paths --output rules.json
 
+# Repeat it: an existing output file is only replaced with --force
+Corrobora-case "C:\triage\case001" --analyze --format json --relative-paths --output rules.json --force
+
 # Check whether independent sources corroborate PowerShell execution.
 # --window is required: there is no validated default.
 Corrobora-corroborate "C:\triage\case001" --window 300 --subject powershell.exe
@@ -309,17 +312,39 @@ where it applies:
 | Exit code | Meaning |
 |---|---|
 | 0 | Everything selected was read, and every rule ran |
-| 1 | The command could not run, e.g. the case, or the only file given, could not be opened |
-| 2 | Wrong command-line options, including an output inside the evidence |
+| 1 | The command could not run, e.g. the case, or the only file given, could not be opened, or the output could not be written |
+| 2 | Wrong command-line options, including an output inside the evidence, or an output file that exists without `--force` |
 | 3 | The output was written, but something could not be (fully) read or a rule failed |
 
-`--output` of `Corrobora-case` and `Corrobora-corroborate`, and `--html`
-of `Corrobora-evtx`, can't write into the evidence: they refuse a file
-inside the folder being read, or the file being read itself (a zip, disk
-image, `.evtx` or `--hindsight` file). Other files next to a single
-evidence file, such as the further segments of an E01 image, are not
-protected, so write output to a separate folder. `corrobora-ez-run` does
-not check its `--output` folder.
+### Output files
+
+These rules apply to `--output` of `Corrobora-case` and
+`Corrobora-corroborate`, and to `--html` of `Corrobora-evtx`:
+
+- **An existing file is only replaced with `--force`.** Without it, the
+  command stops with exit code 2 before it reads anything. A read-only file
+  is not replaced even with `--force`.
+- **Evidence is never written to, with or without `--force`.** Refused are
+  any place inside the folder being read, the file being read itself (a zip,
+  disk image, `.evtx` or `--hindsight` file), and links to them. For a disk
+  image, all files in its folder that have the name of a disk image or of a
+  part of one are refused too, such as `Disk.E02` next to `Disk.E01`, and
+  the files that a VMDK names.
+- **A file gets its name only when it is complete.** If the run fails, the
+  disk is full or you press Ctrl+C, an existing file stays as it was. If the
+  program is ended from outside, or the computer stops, a file named
+  `.corrobora-….partial` can be left in the output folder. You can delete it.
+- **`--force` also replaces the file if the run exits with 3**, so a complete
+  earlier report can be replaced by one that lists unread files. Check the
+  exit code, or use a new name.
+
+Write output to a separate folder all the same. Not recognized are other
+files next to a single evidence file, and a hard link outside a case folder
+to a file inside it. With `--force`, such a link is replaced by the new
+report, and the file in the case folder doesn't change. The GUI has its own
+save dialog, and protects the case folder or the file opened, but not the
+further parts of a split image. `corrobora-ez-run` does not check its
+`--output` folder.
 
 ### Logs for reporting a problem
 
@@ -467,8 +492,10 @@ fill in, for each tool:
 
 - **Program**: the `corrobora-case` or `corrobora-corroborate` in your
   environment's `Scripts` (Windows) or `bin` folder.
-- The `--output` file, in a folder that already exists. It is
-  overwritten on each run, so use a new name per case.
+- The `--output` file, in a folder that already exists. Use a new name for
+  each run: Corrobora versions after 0.7.1 stop with exit code 2 if the file
+  exists, unless you add `--force` to the arguments. Earlier versions
+  overwrite it.
 - For program execution, replace `SECONDS` with the correlation window.
   Corrobora has no default; until it is replaced, the command stops with
   an error.

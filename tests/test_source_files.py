@@ -285,7 +285,7 @@ def test_corroborate_shows_hashes_and_exits_3(case, tmp_path):
     assert text.count(f"SHA-256: {_BAD_HASH}") == 3
     assert HASH_NOTES["folder"] in text
 
-    assert cli._main([*args, "--format", "json"]) == INCOMPLETE_EXIT_CODE
+    assert cli._main([*args, "--format", "json", "--force"]) == INCOMPLETE_EXIT_CODE
     document = json.loads(output.read_text(encoding="utf-8"))
     hashes = {}
     for source in document["sources"]:

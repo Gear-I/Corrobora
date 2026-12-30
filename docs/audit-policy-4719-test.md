@@ -117,8 +117,8 @@ Copy-Item C:\Windows\Prefetch\HOSTNAME.EXE-*.pf, C:\Windows\Prefetch\WHOAMI.EXE-
 **6. Analyze, and show this rule's findings.**
 
 ```powershell
-corrobora-case $case --analyze --format json --relative-paths --output "$case\findings.json"
-(Get-Content "$case\findings.json" | ConvertFrom-Json).findings |
+corrobora-case $case --analyze --format json --relative-paths --output "$case-findings.json" --force
+(Get-Content "$case-findings.json" | ConvertFrom-Json).findings |
     Where-Object rule -eq prefetch_execution_without_evtx |
     Format-List severity, description, evidence
 ```
