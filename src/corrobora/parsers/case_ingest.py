@@ -61,12 +61,12 @@ from pathlib import Path
 
 from .command_log import add_logging_options, command_log
 from .data_streams import prefetch_streams
+from .output_file import OutputFileError, add_force_option, check_output_file, open_output
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
     RunCoverage,
     mark_partial_copies,
-    refuse_evidence_target,
 )
 from .zip_times import ZIP_SUFFIX
 
@@ -452,11 +452,12 @@ def _main(argv: list[str] | None = None) -> None:
 
     Usage:
         python case_ingest.py <path-to-folder-or-zip> [--analyze]
-            [--format {text,json}] [--relative-paths] [--output FILE]
+            [--format {text,json}] [--relative-paths] [--output FILE] [--force]
 
     Exits with 0 if everything was read, 1 if the case could not be
-    loaded, 2 for a wrong command line (including an ``--output`` that
-    would write into the case), and 3 if it finished but a file
+    loaded or the output not written, 2 for a wrong command line (including
+    an ``--output`` that would write into the case, or that exists without
+    ``--force``), and 3 if it finished but a file
     could not be (fully) read or a rule failed. The output is written
     either way.
 
@@ -496,17 +497,17 @@ def _main(argv: list[str] | None = None) -> None:
         metavar="FILE",
         help=(
             "With --format json: write to FILE (UTF-8, '\\n' line endings) instead of "
-            "stdout. FILE can't be in the case folder."
+            "stdout. FILE can't be in the case folder, or be part of a disk image."
         ),
     )
+    add_force_option(parser, "--output")
     add_logging_options(parser)
     args = parser.parse_args(argv)
     if args.format == "json" and not args.analyze:
         parser.error("--format json requires --analyze")
     if (args.relative_paths or args.output) and args.format != "json":
         parser.error("--relative-paths and --output require --format json")
-    if args.output:
-        refuse_evidence_target(parser, "--output", args.output, [args.target])
+    output = check_output_file(parser, "--output", args, [args.target])
 
     with command_log(
         parser,
@@ -514,13 +515,15 @@ def _main(argv: list[str] | None = None) -> None:
         evidence=[args.target],
         outputs=[args.output] if args.output else [],
     ):
-        _run_command(args)
+        _run_command(args, output)
 
 
-def _run_command(args: argparse.Namespace) -> None:
-    """Run the command with parsed arguments."""
+def _run_command(args: argparse.Namespace, output: Path | None) -> None:
+    """Run the command with parsed arguments and a checked output file."""
     if args.format == "json":
-        _write_json(args.target, relative_paths=args.relative_paths, output=args.output)
+        _write_json(
+            args.target, relative_paths=args.relative_paths, output=output, force=args.force
+        )
         return
 
     try:
@@ -574,7 +577,9 @@ def _run_command(args: argparse.Namespace) -> None:
         raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
-def _write_json(target: str, *, relative_paths: bool, output: str | None) -> None:
+def _write_json(
+    target: str, *, relative_paths: bool, output: Path | None, force: bool
+) -> None:
     """Run the rules on a case and write the JSON document."""
     # pylint: disable=import-outside-toplevel
     from ..correlation.json_report import dump_json_document
@@ -587,8 +592,12 @@ def _write_json(target: str, *, relative_paths: bool, output: str | None) -> Non
         raise SystemExit(1) from exc
     text = dump_json_document(document)
     if output:
-        with open(output, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        try:
+            with open_output(output, replace=force) as handle:
+                handle.write(text)
+        except OutputFileError as exc:
+            logger.error("%s", exc)
+            raise SystemExit(1) from exc
     else:
         sys.stdout.write(text)
     if not is_complete(document):

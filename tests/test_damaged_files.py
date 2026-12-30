@@ -373,5 +373,5 @@ def test_every_command_says_that_a_cut_off_file_is_incomplete(tmp_path, one_chun
     assert source["status"] == "incomplete" and "missing" in source["reason"]
 
     if is_log:
-        assert _exit_code(cli._main, str(case), "--window", "30", *options) == 3
+        assert _exit_code(cli._main, str(case), "--window", "30", *options, "--force") == 3
         assert "chunk 1 of 1" in report.read_text(encoding="utf-8")

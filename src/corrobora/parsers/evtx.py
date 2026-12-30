@@ -71,6 +71,7 @@ from .command_log import (
     logs_to_file,
     run_in_worker,
 )
+from .output_file import OutputFileError, add_force_option, check_output_file, open_output
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -79,7 +80,6 @@ from .source_files import (
     log_skipped_names,
     not_fully_read,
     read_result,
-    refuse_evidence_target,
     try_hash_file,
 )
 
@@ -1228,12 +1228,14 @@ def _render_source_files(source_files: Sequence[SourceFile]) -> str:
     )
 
 
-def export_to_html(
+def export_to_html(  # pylint: disable=too-many-arguments
     records: list[EventRecord],
     output_path: str | Path,
     source_label: str | None = None,
     parse_failures: list[RecordParseFailure] | None = None,
     source_file: SourceFile | None = None,
+    *,
+    replace: bool = True,
 ) -> Path:
     """Export a list of event records to a self-contained HTML report.
 
@@ -1255,12 +1257,16 @@ def export_to_html(
             into records that are missing from the table.
         source_file: The log's hash and read status, shown above the
             table if given.
+        replace: Whether an existing file is replaced.
 
     Returns:
         The :class:`~pathlib.Path` the report was written to.
+
+    Raises:
+        OutputFileError: If the report can't be written. An existing file
+            is then unchanged.
     """
     output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     title = source_label or "EVTX Report"
     subtitle = f"{len(records)} record(s) extracted"
@@ -1272,7 +1278,8 @@ def export_to_html(
     document = _HTML_DOCUMENT_TEMPLATE.format(
         title=html.escape(title), subtitle=html.escape(subtitle), body=body
     )
-    output_path.write_text(document, encoding="utf-8")
+    with open_output(output_path, replace=replace, newline=None, make_folder=True) as handle:
+        handle.write(document)
     logger.info("Wrote HTML report: %s", output_path)
     return output_path
 
@@ -1281,6 +1288,8 @@ def export_folder_to_html(
     results: dict[Path, list[EventRecord]],
     output_path: str | Path,
     source_files: Sequence[SourceFile] | None = None,
+    *,
+    replace: bool = True,
 ) -> Path:
     """Export folder-level batch parse results to one combined HTML report.
 
@@ -1296,12 +1305,16 @@ def export_folder_to_html(
         source_files: What happened to each file, from
             :func:`parse_folder`, so files that could not be read are
             listed too.
+        replace: Whether an existing file is replaced.
 
     Returns:
         The :class:`~pathlib.Path` the report was written to.
+
+    Raises:
+        OutputFileError: If the report can't be written. An existing file
+            is then unchanged.
     """
     output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     total_records = sum(len(records) for records in results.values())
     sections = []
@@ -1326,7 +1339,8 @@ def export_folder_to_html(
         ),
         body=body,
     )
-    output_path.write_text(document, encoding="utf-8")
+    with open_output(output_path, replace=replace, newline=None, make_folder=True) as handle:
+        handle.write(document)
     logger.info("Wrote HTML batch report: %s", output_path)
     return output_path
 
@@ -1336,7 +1350,9 @@ def export_folder_to_html(
 # --------------------------------------------------------------------------
 
 
-def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | None) -> None:
+def _run_single_file(
+    file_path: Path, show_progress: bool, html_output: Path | None, force: bool = False
+) -> None:
     """Parse and log the results of a single ``.evtx`` file.
 
     Args:
@@ -1344,6 +1360,7 @@ def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | N
         show_progress: Whether to display a per-record progress bar.
         html_output: If provided, export results to this HTML file
             path instead of (in addition to) logging each record.
+        force: Whether an existing HTML file is replaced.
     """
     hashed = try_hash_file(file_path)
     parser = EvtxParser(file_path)
@@ -1362,6 +1379,7 @@ def _run_single_file(file_path: Path, show_progress: bool, html_output: Path | N
             source_label=file_path.name,
             parse_failures=parser.parse_failures,
             source_file=source_file,
+            replace=force,
         )
     else:
         for record in records:
@@ -1386,6 +1404,7 @@ def _run_folder(
     show_progress: bool,
     max_workers: int | None,
     html_output: Path | None,
+    force: bool = False,
 ) -> None:
     """Parse and log a summary of every ``.evtx`` file in a folder.
 
@@ -1397,6 +1416,7 @@ def _run_folder(
         html_output: If provided, export combined results to this
             HTML file path instead of (in addition to) logging a
             per-file summary.
+        force: Whether an existing HTML file is replaced.
     """
     source_files: list[SourceFile] = []
     try:
@@ -1415,7 +1435,7 @@ def _run_folder(
         return
 
     if html_output is not None:
-        export_folder_to_html(results, html_output, source_files)
+        export_folder_to_html(results, html_output, source_files, replace=force)
     else:
         _log_folder(results, source_files)
     if unread := not_fully_read(source_files):
@@ -1469,6 +1489,7 @@ def _main(argv: Sequence[str] | None = None) -> None:
                              PATH instead of logging each record. PATH
                              can't be in the folder being parsed, or be
                              the file itself.
+        --force              Replace the --html file if it exists.
         --workers N          Max parallel worker processes to use
                              when parsing a folder (default: all
                              available CPU cores).
@@ -1493,6 +1514,7 @@ def _main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="Export results to an HTML report at PATH, outside the folder being parsed.",
     )
+    add_force_option(parser, "--html")
     parser.add_argument(
         "--workers",
         type=int,
@@ -1502,8 +1524,7 @@ def _main(argv: Sequence[str] | None = None) -> None:
     )
     add_logging_options(parser)
     args = parser.parse_args(argv)
-    if args.html:
-        refuse_evidence_target(parser, "--html", args.html, [args.target])
+    html_output = check_output_file(parser, "--html", args, [args.target], make_folder=True)
 
     with command_log(
         parser,
@@ -1511,22 +1532,25 @@ def _main(argv: Sequence[str] | None = None) -> None:
         evidence=[args.target],
         outputs=[args.html] if args.html else [],
     ):
-        _run_command(args)
+        _run_command(args, html_output)
 
 
-def _run_command(args: argparse.Namespace) -> None:
-    """Run the command with parsed arguments."""
+def _run_command(args: argparse.Namespace, html_output: Path | None) -> None:
+    """Run the command with parsed arguments and a checked output file."""
     if args.progress and not _HAS_TQDM:
         logger.warning("tqdm is not installed; --progress will have no visible effect. "
                         "Install it with: pip install tqdm")
 
     target = Path(args.target)
-    html_output = Path(args.html) if args.html else None
 
-    if target.is_dir():
-        _run_folder(target, args.progress, args.workers, html_output)
-    else:
-        _run_single_file(target, args.progress, html_output)
+    try:
+        if target.is_dir():
+            _run_folder(target, args.progress, args.workers, html_output, args.force)
+        else:
+            _run_single_file(target, args.progress, html_output, args.force)
+    except OutputFileError as exc:
+        logger.error("%s", exc)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

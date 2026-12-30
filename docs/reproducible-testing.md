@@ -153,6 +153,9 @@ corrobora-corroborate build/corrobora-reference-case-1.zip --window 30 --relativ
 corrobora-case build/corrobora-reference-case-1.zip --analyze --format json --relative-paths --output rules.json
 ```
 
+To repeat them, use new names, add `--force`, or delete the files first: an
+existing file is not replaced otherwise.
+
 Each file's SHA-256 should equal the matching `expected_output_sha256` in
 the manifest:
 
