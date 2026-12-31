@@ -202,6 +202,28 @@ def test_ctrl_c_during_the_deletion(public_zip, temp, monkeypatch, caplog, times
     assert ("still holds copies of evidence" in caplog.text) == bool(left)
 
 
+@pytest.mark.usefixtures("temp")
+def test_a_second_ctrl_c_during_the_first_message(monkeypatch):
+    """What stays is still named."""
+    def interrupted(*_args, **_options):
+        raise KeyboardInterrupt
+
+    messages = []
+
+    def warning(message, *args):
+        messages.append(message % args)
+        if len(messages) == 1:
+            raise KeyboardInterrupt
+
+    with extraction_folder("corrobora_case_") as folder:
+        pass
+    monkeypatch.setattr(extracted_files.shutil, "rmtree", interrupted)
+    monkeypatch.setattr(extracted_files.logger, "warning", warning)
+    with pytest.raises(KeyboardInterrupt):
+        remove_folders([folder])
+    assert len(messages) == 2 and str(folder) in messages[1]
+
+
 def test_a_command_that_is_interrupted_deletes_them_too(public_zip, temp, monkeypatch):
     def interrupt(*_args, **_kwargs):
         assert list(temp.rglob(_NAME))

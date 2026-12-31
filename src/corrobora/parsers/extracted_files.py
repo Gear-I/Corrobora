@@ -86,6 +86,11 @@ def remove_folders(folders: Iterable[Path]) -> None:
     interrupted: KeyboardInterrupt | None = None
     while True:
         try:
+            if interrupted:
+                logger.warning(
+                    "Interrupted. Deleting the extracted files first; press Ctrl+C "
+                    "again to stop at once"
+                )
             for folder in folders:
                 _remove(folder)
             break
@@ -96,10 +101,6 @@ def remove_folders(folders: Iterable[Path]) -> None:
                         _warn(folder)
                 raise
             interrupted = error
-            logger.warning(
-                "Interrupted. Deleting the extracted files first; press Ctrl+C "
-                "again to stop at once"
-            )
     if interrupted:
         raise interrupted
 
