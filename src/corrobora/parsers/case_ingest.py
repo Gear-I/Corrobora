@@ -526,7 +526,7 @@ def _main(argv: list[str] | None = None) -> None:
             [--format {text,json,html}] [--relative-paths] [--record-times]
             [--case-data FILE] [--output FILE] [--force]
             [--rule NAME]... [--artifact {evtx,registry,prefetch,mft}]...
-            [--profile FILE] [--save-profile FILE]
+            [--profile FILE] [--save-profile FILE] [--applications]
         python case_ingest.py --list-rules
 
     Exits with 0 if everything was read, 1 if the case could not be
@@ -594,6 +594,15 @@ def _main(argv: list[str] | None = None) -> None:
             "be part of a disk image."
         ),
     )
+    parser.add_argument(
+        "--applications",
+        action="store_true",
+        help=(
+            "With --analyze and --format text or json: also show, for each program name "
+            "in Prefetch and the $MFT, which artifact types have it. This does not show "
+            "that a program ran."
+        ),
+    )
     _add_choice_options(parser)
     add_force_option(parser, "--output or --save-profile")
     add_logging_options(parser)
@@ -622,12 +631,14 @@ def _check_options(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     """Exit with a usage error if the options don't fit together."""
     if args.format != "text" and not args.analyze:
         parser.error(f"--format {args.format} requires --analyze")
-    for option in ("--rule", "--artifact", "--profile", "--save-profile"):
+    for option in ("--rule", "--artifact", "--profile", "--save-profile", "--applications"):
         value = getattr(args, option[2:].replace("-", "_"))
-        if value is not None and not args.analyze:
+        if value not in (None, False) and not args.analyze:
             parser.error(f"{option} requires --analyze")
         if value == "":
             parser.error(f"{option} requires the name of a file")
+    if args.applications and args.format == "html":
+        parser.error("--applications requires --format text or json")
     if args.profile and (args.rule or args.artifact):
         parser.error("--profile can't be combined with --rule or --artifact")
     if args.output and args.format == "text":
@@ -763,7 +774,9 @@ def _run_command(
         rule_errors=tuple(engine.rule_errors),
         hash_note=artifacts.hash_note,
     )
-    log_results(findings, selection.note_in(coverage, found))
+    log_results(
+        findings, selection.note_in(coverage, found), context if args.applications else None
+    )
     if not coverage.complete:
         raise SystemExit(INCOMPLETE_EXIT_CODE)
 
@@ -778,7 +791,10 @@ def _write_json(
 
     try:
         document = analyze_case_document(
-            args.target, relative_paths=args.relative_paths, selection=selection
+            args.target,
+            relative_paths=args.relative_paths,
+            selection=selection,
+            applications=args.applications,
         )
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
@@ -810,7 +826,10 @@ def _write_report(
 
     try:
         run = run_case(
-            args.target, relative_paths=args.relative_paths, selection=selection
+            args.target,
+            relative_paths=args.relative_paths,
+            selection=selection,
+            applications=args.applications,
         )
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)

@@ -17,7 +17,7 @@ messages, not a dedicated field.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .base import CorrelationContext
@@ -35,6 +35,14 @@ DISCLAIMER = (
     "activity -- it may reflect normal artifact retention limits, log "
     "rotation, or an incomplete evidence collection. Corrobora surfaces "
     "the inconsistency; examiner interpretation is required."
+)
+
+# How the names are found and compared, for the command line's output.
+MATCHING_NOTE = (
+    "The names come from Prefetch and from .exe files in the $MFT. Upper and lower case "
+    "are treated as the same. In registry data and event logs, the name can also be part "
+    "of a longer one, such as a.exe in java.exe. For each artifact type, only the first "
+    "match is shown."
 )
 
 
@@ -225,6 +233,15 @@ def build_app_corroboration(context: CorrelationContext) -> list[AppCorroboratio
             )
         )
     return results
+
+
+def lowest_share_first(applications: Iterable[AppCorroboration]) -> list[AppCorroboration]:
+    """Return the applications in the GUI's order: lowest share first, then by name.
+
+    Args:
+        applications: From :func:`build_app_corroboration`.
+    """
+    return sorted(applications, key=lambda app: (app.score, app.application))
 
 
 def _not_examined(label: str) -> ArtifactPresence:

@@ -411,6 +411,35 @@ choose, as in the GUI's module list:
   message. A type or rule that a profile doesn't name is included. Rule names
   from earlier versions still work.
 
+### Where a program's name was found
+
+`Corrobora-case --analyze --applications` shows for each program name which
+artifact types have it, as the GUI does under **Application Corroboration**.
+It works with text and JSON, not with `--format html`:
+
+```
+Application: cmd.exe | Name found in 2 of 3 examined artifact types. This does not show execution. | Prefetch source: ...\CMD.EXE-3C4D5E6F.pf | Registry key: ... | Not found: Event Log | Not examined: MFT
+```
+
+- **It gives counts, not a score**, and is not a measure of certainty. The GUI
+  shows the same counts as a percentage. A name in several places does not show
+  that the program ran, and a missing one does not show that something was deleted.
+- The order is that of the GUI: names found in the smallest share of artifact
+  types first, then by name.
+- The names come from Prefetch and from `.exe` files in the `$MFT`. A program
+  that is only in the registry or an event log is not listed.
+- **In the registry and event logs, a name can match inside a longer one**, such
+  as `a.exe` in `java.exe`. Only the first match of each type is shown, so check
+  it in the source. Registry value *names*, which hold BAM/DAM and UserAssist
+  entries, are not searched. `Corrobora-corroborate` is more precise about
+  execution.
+- "Not examined" means that no record of that type was loaded: the case has none,
+  it was left out with `--artifact`, or the file could not be read.
+- In a large case, the search can take minutes: about 3 for 1,114 names in the public
+  Lone Wolf disk image.
+- In the JSON, this is the entry `applications`. The rest of the output is the
+  same as without the option, and so is the exit code. `--rule` has no effect on it.
+
 ### HTML report
 
 `Corrobora-case --analyze --format html --output FILE` writes the report that

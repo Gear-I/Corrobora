@@ -20,8 +20,8 @@ commands, output formats, and APIs may change between minor releases.
 - `--fo` and shorter forms of `--format` no longer work, because `--force`
   starts the same way. `--re` and shorter forms of `--relative-paths` no longer
   work either, because of `--record-times`. For `corrobora-case`, `--a` for
-  `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`
-  and `--list-rules`.
+  `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`,
+  `--applications` and `--list-rules`.
 
 ### Added
 
@@ -36,6 +36,9 @@ commands, output formats, and APIs may change between minor releases.
   types of artifacts (`--artifact`). `--profile` takes both from a profile saved in
   the GUI, `--save-profile` writes one, and `--list-rules` lists the rules. The
   output lists what was left out. Without these options, it is the same as before.
+- `corrobora-case --analyze --applications` shows for each program name which
+  artifact types have it, as the GUI's **Application Corroboration** does. It gives
+  counts, not a score. Without the option, the output is the same as before.
 - `--force` for these three commands: replaces an existing output file. It
   never allows writing into the evidence.
 
