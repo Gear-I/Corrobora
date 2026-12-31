@@ -182,6 +182,48 @@ def test_a_command_deletes_what_it_extracted(public_zip, temp, main, options, lo
         assert "Deleted the extracted files in" in log.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("times", [1, 2])
+def test_ctrl_c_during_the_deletion(public_zip, temp, monkeypatch, caplog, times):
+    """The deletion is finished first. Only a second Ctrl+C stops it."""
+    delete, calls = extracted_files.shutil.rmtree, []
+
+    def interrupted(folder, **options):
+        calls.append(folder)
+        if len(calls) <= times:
+            raise KeyboardInterrupt
+        delete(folder, **options)
+
+    monkeypatch.setattr(extracted_files.shutil, "rmtree", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _run(case_ingest._main, public_zip, "--analyze", "--format", "json",
+             "--output", temp.parent / "result.json")
+    left = list(temp.iterdir())
+    assert len(left) == times - 1
+    assert ("still holds copies of evidence" in caplog.text) == bool(left)
+
+
+@pytest.mark.usefixtures("temp")
+def test_a_second_ctrl_c_during_the_first_message(monkeypatch):
+    """What stays is still named."""
+    def interrupted(*_args, **_options):
+        raise KeyboardInterrupt
+
+    messages = []
+
+    def warning(message, *args):
+        messages.append(message % args)
+        if len(messages) == 1:
+            raise KeyboardInterrupt
+
+    with extraction_folder("corrobora_case_") as folder:
+        pass
+    monkeypatch.setattr(extracted_files.shutil, "rmtree", interrupted)
+    monkeypatch.setattr(extracted_files.logger, "warning", warning)
+    with pytest.raises(KeyboardInterrupt):
+        remove_folders([folder])
+    assert len(messages) == 2 and str(folder) in messages[1]
+
+
 def test_a_command_that_is_interrupted_deletes_them_too(public_zip, temp, monkeypatch):
     def interrupt(*_args, **_kwargs):
         assert list(temp.rglob(_NAME))

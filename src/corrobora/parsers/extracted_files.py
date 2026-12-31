@@ -79,22 +79,49 @@ def extracted_files_removed() -> Iterator[None]:
 def remove_folders(folders: Iterable[Path]) -> None:
     """Delete folders that :func:`extraction_folder` created.
 
-    What can't be deleted is reported as a warning.
+    What can't be deleted is reported as a warning. Ctrl+C during the deletion
+    takes effect after it, and a second Ctrl+C stops at once, with the warning.
     """
-    for folder in folders:
+    folders = list(folders)
+    interrupted: KeyboardInterrupt | None = None
+    while True:
+        try:
+            if interrupted:
+                logger.warning(
+                    "Interrupted. Deleting the extracted files first; press Ctrl+C "
+                    "again to stop at once"
+                )
+            for folder in folders:
+                _remove(folder)
+            break
+        except KeyboardInterrupt as error:
+            if interrupted:
+                for folder in folders:
+                    if folder.exists():
+                        _warn(folder)
+                raise
+            interrupted = error
+    if interrupted:
+        raise interrupted
+
+
+def _remove(folder: Path) -> None:
+    if not folder.exists():
+        return
+    for attempt in range(_ATTEMPTS):
+        if attempt:
+            time.sleep(_PAUSE_SECONDS)
+        # Goes on after an error, so that as little as possible stays.
+        shutil.rmtree(folder, ignore_errors=True)
         if not folder.exists():
-            continue
-        for attempt in range(_ATTEMPTS):
-            if attempt:
-                time.sleep(_PAUSE_SECONDS)
-            # Goes on after an error, so that as little as possible stays.
-            shutil.rmtree(folder, ignore_errors=True)
-            if not folder.exists():
-                logger.info("Deleted the extracted files in '%s'", folder)
-                break
-        else:
-            logger.warning(
-                "Extracted files could not be deleted. '%s' still holds copies of "
-                "evidence; delete it yourself",
-                folder,
-            )
+            logger.info("Deleted the extracted files in '%s'", folder)
+            return
+    _warn(folder)
+
+
+def _warn(folder: Path) -> None:
+    logger.warning(
+        "Extracted files could not be deleted. '%s' still holds copies of "
+        "evidence; delete it yourself",
+        folder,
+    )
