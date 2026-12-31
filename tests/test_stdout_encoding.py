@@ -73,10 +73,12 @@ def test_json_is_utf_8_whatever_the_encoding_of_stdout(monkeypatch):
 def test_json_for_a_console_window_is_text(monkeypatch):
     raw = _cp1252_stdout(monkeypatch)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    write_json_to_stdout('{"name": "ä"}\n')
+    write_json_to_stdout('{"name": "ä 中 😀 \x81"}\n')
     sys.stdout.flush()
 
-    assert raw.getvalue() == '{"name": "ä"}\r\n'.encode("cp1252")
+    written = raw.getvalue().decode("cp1252")
+    assert written == '{"name": "ä \\u4e2d \\ud83d\\ude00 \\u0081"}\r\n'
+    assert json.loads(written) == {"name": "ä 中 😀 \x81"}
 
 
 def test_json_goes_to_a_stdout_without_bytes(monkeypatch):
@@ -123,6 +125,8 @@ def test_piped_corroboration_has_every_character(tmp_path, form):
     expected = output.read_bytes()
     assert "Fall ä 中".encode() in expected
     if form == "text":
-        text = expected.decode().replace("中", "\\u4e2d").replace("\n", os.linesep)
-        expected = text.encode("cp1252")
+        # The temporary folder can have such characters in its name, too.
+        text = expected.decode().replace("\n", os.linesep)
+        expected = text.encode("cp1252", "backslashreplace")
+        assert b"Fall \xe4 \\u4e2d" in expected
     assert piped.stdout == expected
