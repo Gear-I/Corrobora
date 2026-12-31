@@ -17,15 +17,15 @@ commands, output formats, and APIs may change between minor releases.
   or a read-only file. `corrobora-case` and `corrobora-corroborate` also do if
   its folder does not exist. They used to fail at the end, or write to the
   device.
+- On Windows, JSON without `--output` that goes to another program or into a file
+  is now UTF-8 with `\n` line endings. It had the encoding of the system, such as
+  cp1252, and `\r\n`. **A program that reads it must expect UTF-8.** The README
+  says how to set this in PowerShell.
 - `--fo` and shorter forms of `--format` no longer work, because `--force`
   starts the same way. `--re` and shorter forms of `--relative-paths` no longer
   work either, because of `--record-times`. For `corrobora-case`, `--a` for
   `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`
   and `--list-rules`.
-- On Windows, JSON without `--output` that goes to another program or into a file
-  is now UTF-8 with `\n` line endings. It had the encoding of the system, such as
-  cp1252, and `\r\n`. **A program that reads it must expect UTF-8.** The README
-  says how to set this in PowerShell.
 
 ### Added
 
