@@ -19,7 +19,9 @@ commands, output formats, and APIs may change between minor releases.
   device.
 - `--fo` and shorter forms of `--format` no longer work, because `--force`
   starts the same way. `--re` and shorter forms of `--relative-paths` no longer
-  work either, because of `--record-times`.
+  work either, because of `--record-times`. For `corrobora-case`, `--a` for
+  `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`
+  and `--list-rules`.
 
 ### Added
 
@@ -30,6 +32,10 @@ commands, output formats, and APIs may change between minor releases.
   the stored times of each `$MFT` record that has a time more than 1 second
   older than its `$FILE_NAME` creation time, in full precision (100
   nanoseconds). Without the option, the JSON is the same as before.
+- `corrobora-case --analyze` can run only some rules (`--rule`) and read only some
+  types of artifacts (`--artifact`). `--profile` takes both from a profile saved in
+  the GUI, `--save-profile` writes one, and `--list-rules` lists the rules. The
+  output lists what was left out. Without these options, it is the same as before.
 - `--force` for these three commands: replaces an existing output file. It
   never allows writing into the evidence.
 

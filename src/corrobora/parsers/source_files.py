@@ -82,6 +82,8 @@ class RunCoverage:
         rule_errors: ``(rule, error)`` for each rule that failed.
         hash_note: What the hashes are of (see :data:`HASH_NOTES`).
         skipped: What was found but left out by the examiner's choice.
+        rules_not_run: The rules left out by the examiner's choice.
+        choice_note: What leaving something out means for the findings.
     """
 
     source_files: tuple[SourceFile, ...]
@@ -89,6 +91,8 @@ class RunCoverage:
     rule_errors: tuple[tuple[str, str], ...]
     hash_note: str
     skipped: tuple[str, ...] = ()
+    rules_not_run: tuple[str, ...] = ()
+    choice_note: str = ""
 
     @property
     def complete(self) -> bool:
