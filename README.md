@@ -398,8 +398,11 @@ choose, as in the GUI's module list:
   `persistence_without_execution` reports nothing.
 - The output lists what was left out: each artifact type with the number of
   files found, and each rule. The JSON has it in `skipped`, with the paths of
-  the files. The exit code stays 0. If nothing is left out, the output is the
-  same as without these options.
+  the files. Leaving something out doesn't change the exit code. If nothing is
+  left out, the output is the same as without these options.
+- Files and folders that can't be opened, or can't be copied out of a disk image,
+  are still listed and give exit code 3, even if they belong to a type that was
+  left out.
 - The GUI's report lists the files left out too, but not the rules that were
   not run.
 - `--rule` alone still reads every type, and `--artifact` alone runs every rule.

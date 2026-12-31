@@ -91,13 +91,16 @@ class Selection:
         """Return the artifacts without the files of the types left out.
 
         ZIP files only serve to explain times in an ``$MFT``, so they are
-        left out with it.
+        left out with it. Files and folders that could not be opened stay in
+        ``unread``: what they would have held is not known.
         """
-        nothing: dict[str, tuple[str, ...]] = {
+        nothing: dict[str, tuple[()]] = {
             ARTIFACT_TYPES[kind][0]: () for kind in self._types_left_out()
         }
         if "mft" not in self.artifact_types:
-            nothing["zip_paths"] = ()
+            nothing |= {"zip_paths": (), "zip_sources": ()}
+        if "prefetch" not in self.artifact_types:
+            nothing["stream_sources"] = ()  # Only Prefetch files come from streams.
         chosen = replace(artifacts, **nothing)
         if artifacts.total_count and not chosen.total_count:
             logger.warning(

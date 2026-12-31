@@ -212,6 +212,31 @@ def test_choosing_everything_is_no_choice():
     assert select(RULE_REGISTRY, case_ingest.ARTIFACT_TYPES).everything
 
 
+def test_the_hash_note_names_no_file_that_was_left_out():
+    unread = (("vol_0:/Windows/System32/config/SYSTEM", "could not be read from the image"),)
+    found = case_ingest.DiscoveredArtifacts(
+        evtx_paths=(),
+        registry_paths=(),
+        prefetch_paths=("vol_0/A.TXT_B.EXE-1.pf",),
+        mft_paths=("vol_0/$MFT",),
+        unclassified_count=1,
+        unread=unread,
+        origin="disk_image",
+        stream_sources=(("vol_0/A.TXT_B.EXE-1.pf", "vol_0:/Windows/Prefetch/A.TXT:B.EXE-1.pf"),),
+        zip_paths=("vol_0/a.zip",),
+        zip_sources=(("vol_0/a.zip", "vol_0:/a.zip"),),
+    )
+
+    mft = select(artifact_types=["mft"]).chosen(found)
+    prefetch = select(artifact_types=["prefetch"]).chosen(found)
+
+    assert "B.EXE" not in mft.hash_note and "a.zip" in mft.hash_note
+    assert "B.EXE" in prefetch.hash_note and "a.zip" not in prefetch.hash_note
+    assert Selection().chosen(found) == found
+    # What could not be opened is always reported.
+    assert mft.unread == prefetch.unread == unread
+
+
 # --------------------------------------------------------------------------
 # Profiles and the GUI
 # --------------------------------------------------------------------------
