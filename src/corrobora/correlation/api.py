@@ -44,11 +44,13 @@ from typing import Any
 from corrobora.correlation.cli import correlate_downloads, correlate_subjects, load_case_evidence
 from corrobora.correlation.json_report import FORMAT_VERSION, build_json_document
 from corrobora.parsers.case_ingest import InvalidCasePathError
+from corrobora.parsers.extracted_files import extracted_files_removed
 from corrobora.rules.json_report import analyze_case_document
 
 __all__ = ["FORMAT_VERSION", "InvalidCasePathError", "analyze_case", "corroborate_case"]
 
 
+@extracted_files_removed()
 def corroborate_case(  # pylint: disable=too-many-arguments  # keyword-only options
     case: str | PathLike[str],
     window: timedelta,
@@ -114,6 +116,7 @@ def corroborate_case(  # pylint: disable=too-many-arguments  # keyword-only opti
     )
 
 
+@extracted_files_removed()
 def analyze_case(case: str | PathLike[str], *, relative_paths: bool = True) -> dict[str, Any]:
     """Run the correlation rules on a case.
 

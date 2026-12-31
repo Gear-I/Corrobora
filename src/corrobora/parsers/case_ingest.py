@@ -53,7 +53,6 @@ import logging
 import os
 import stat
 import sys
-import tempfile
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -62,6 +61,7 @@ from typing import TYPE_CHECKING
 
 from .command_log import add_logging_options, command_log
 from .data_streams import prefetch_streams
+from .extracted_files import extraction_folder
 from .output_file import OutputFileError, add_force_option, check_output_file, open_output
 from .source_files import (
     HASH_NOTES,
@@ -383,10 +383,12 @@ def load_case(path: str | Path, *, with_zips: bool = True) -> DiscoveredArtifact
     """Discover artifacts from a case folder, a ``.zip``, or a disk image.
 
     If ``path`` points to a ``.zip`` file, it is safely extracted to
-    a fresh temporary directory first (which is left on disk for the
-    duration of the process so extracted files remain readable by
-    downstream parsers -- it is not automatically cleaned up, since
-    the caller may still need the paths afterward).
+    a fresh temporary directory first, as are the artifacts of a disk
+    image. That directory holds copies of evidence. It is deleted if
+    this function fails. Otherwise the caller has to delete it when it
+    no longer needs the files: see
+    :func:`~corrobora.parsers.extracted_files.extracted_files_removed`.
+    The commands and :mod:`corrobora.correlation.api` do so.
 
     If ``path`` looks like a disk image (E01/EWF, VHD/VHDX, VMDK, or
     raw/dd, by extension), artifact extraction is delegated to
@@ -419,10 +421,10 @@ def load_case(path: str | Path, *, with_zips: bool = True) -> DiscoveredArtifact
         return discover_artifacts(case_path)
 
     if case_path.is_file() and case_path.suffix.lower() == ".zip":
-        temp_dir = Path(tempfile.mkdtemp(prefix="corrobora_case_"))
-        logger.info("Extracting '%s' to temporary directory '%s'", case_path, temp_dir)
-        _safe_extract_zip(case_path, temp_dir)
-        return replace(discover_artifacts(temp_dir), origin="zip")
+        with extraction_folder("corrobora_case_") as temp_dir:
+            logger.info("Extracting '%s' to temporary directory '%s'", case_path, temp_dir)
+            _safe_extract_zip(case_path, temp_dir)
+            return replace(discover_artifacts(temp_dir), origin="zip")
 
     if case_path.is_file() and case_path.suffix.lower() in _IMAGE_SUFFIXES:
         try:

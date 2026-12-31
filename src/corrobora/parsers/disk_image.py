@@ -58,7 +58,6 @@ import io
 import logging
 import re
 import shutil
-import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -76,6 +75,7 @@ from .case_ingest import (
     discover_artifacts,
 )
 from .command_log import add_logging_options, command_log
+from .extracted_files import extraction_folder
 from .zip_times import may_explain, read_zip_members, scan_mft
 
 logger = logging.getLogger(__name__)
@@ -715,7 +715,7 @@ def _extract_zips(  # pylint: disable=too-many-locals
     return copies
 
 
-def load_disk_image(  # pylint: disable=too-many-locals
+def load_disk_image(
     path: str | Path, *, with_zips: bool = True
 ) -> DiscoveredArtifacts:
     """Extract known Windows artifacts from a disk image and classify them.
@@ -732,6 +732,9 @@ def load_disk_image(  # pylint: disable=too-many-locals
     Raises:
         InvalidCasePathError: If the image can't be opened, or if it
             has no recognizable partition table or NTFS filesystem.
+
+    The folder with the copies is deleted as described for
+    :func:`~corrobora.parsers.case_ingest.load_case`.
     """
     image_path = Path(path)
     if not image_path.exists():
@@ -742,13 +745,20 @@ def load_disk_image(  # pylint: disable=too-many-locals
     if not filesystems:
         raise InvalidCasePathError(f"No NTFS filesystem found in disk image: {image_path}")
 
-    staging_root = Path(tempfile.mkdtemp(prefix="corrobora_image_"))
-    logger.info(
-        "Extracting artifacts from '%s' (%d NTFS volume(s)) to '%s'",
-        image_path,
-        len(filesystems),
-        staging_root,
-    )
+    with extraction_folder("corrobora_image_") as staging_root:
+        logger.info(
+            "Extracting artifacts from '%s' (%d NTFS volume(s)) to '%s'",
+            image_path,
+            len(filesystems),
+            staging_root,
+        )
+        return _extract_volumes(filesystems, staging_root, with_zips)
+
+
+def _extract_volumes(  # pylint: disable=too-many-locals
+    filesystems: list[pytsk3.FS_Info], staging_root: Path, with_zips: bool
+) -> DiscoveredArtifacts:
+    """Extract the known artifacts of each volume into a folder and classify them."""
     unread: list[tuple[str, str]] = []
     partial_copies: list[str] = []
     stream_sources: list[tuple[str, str]] = []
@@ -808,7 +818,8 @@ def _main() -> None:
     add_logging_options(parser)
     args = parser.parse_args()
 
-    with command_log(parser, args, evidence=[args.image]):
+    # The copies are what this script is for, so they stay.
+    with command_log(parser, args, evidence=[args.image], keep_extracted=True):
         _run_command(args)
 
 
