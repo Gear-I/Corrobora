@@ -58,6 +58,7 @@ import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .command_log import add_logging_options, command_log
 from .data_streams import prefetch_streams
@@ -69,6 +70,9 @@ from .source_files import (
     mark_partial_copies,
 )
 from .zip_times import ZIP_SUFFIX
+
+if TYPE_CHECKING:
+    from ..rules.json_report import CaseRun
 
 logger = logging.getLogger(__name__)
 
@@ -452,7 +456,8 @@ def _main(argv: list[str] | None = None) -> None:
 
     Usage:
         python case_ingest.py <path-to-folder-or-zip> [--analyze]
-            [--format {text,json}] [--relative-paths] [--output FILE] [--force]
+            [--format {text,json,html}] [--relative-paths] [--record-times]
+            [--case-data FILE] [--output FILE] [--force]
 
     Exits with 0 if everything was read, 1 if the case could not be
     loaded or the output not written, 2 for a wrong command line (including
@@ -477,11 +482,12 @@ def _main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--format",
-        choices=["text", "json"],
+        choices=["text", "json", "html"],
         default="text",
         help=(
             "With --analyze: 'text' logs the findings (the default); 'json' writes "
-            "them as a JSON document for other programs to read."
+            "them as a JSON document for other programs to read; 'html' writes the "
+            "same report as the GUI, and requires --output."
         ),
     )
     parser.add_argument(
@@ -493,33 +499,87 @@ def _main(argv: list[str] | None = None) -> None:
         ),
     )
     parser.add_argument(
+        "--record-times",
+        action="store_true",
+        help=(
+            "With --format json and --output: add the times of each $MFT record that has "
+            "a time more than 1 second older than its $FILE_NAME creation time, exactly "
+            "as stored (in steps of 100 nanoseconds)."
+        ),
+    )
+    parser.add_argument(
+        "--case-data",
+        metavar="FILE",
+        help=(
+            "With --format html: a JSON file with details for the report's header: "
+            "examiner, case_number, evidence_number, notes. All are optional."
+        ),
+    )
+    parser.add_argument(
         "--output",
         metavar="FILE",
         help=(
-            "With --format json: write to FILE (UTF-8, '\\n' line endings) instead of "
-            "stdout. FILE can't be in the case folder, or be part of a disk image."
+            "With --format json or html: write to FILE (UTF-8, '\\n' line endings). JSON "
+            "goes to stdout without it. FILE can't be in the case folder, or "
+            "be part of a disk image."
         ),
     )
     add_force_option(parser, "--output")
     add_logging_options(parser)
     args = parser.parse_args(argv)
-    if args.format == "json" and not args.analyze:
-        parser.error("--format json requires --analyze")
-    if (args.relative_paths or args.output) and args.format != "json":
-        parser.error("--relative-paths and --output require --format json")
-    output = check_output_file(parser, "--output", args, [args.target])
+    _check_options(parser, args)
+    inputs = [args.target] + ([args.case_data] if args.case_data else [])
+    output = check_output_file(parser, "--output", args, inputs)
+    case_data = _read_case_data(parser, args.case_data)
 
     with command_log(
-        parser,
-        args,
-        evidence=[args.target],
-        outputs=[args.output] if args.output else [],
+        parser, args, evidence=inputs, outputs=[args.output] if args.output else []
     ):
-        _run_command(args, output)
+        _run_command(args, output, case_data)
 
 
-def _run_command(args: argparse.Namespace, output: Path | None) -> None:
+def _check_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Exit with a usage error if the options don't fit together."""
+    if args.format != "text" and not args.analyze:
+        parser.error(f"--format {args.format} requires --analyze")
+    if args.output and args.format == "text":
+        parser.error("--output requires --format json or html")
+    if args.relative_paths and args.format != "json":
+        parser.error("--relative-paths requires --format json")
+    if args.record_times and args.format != "json":
+        parser.error("--record-times requires --format json")
+    if args.case_data is not None and args.format != "html":
+        parser.error("--case-data requires --format html")
+    for option, used in (("--format html", args.format == "html"),
+                         ("--record-times", args.record_times)):
+        if used and not args.output:
+            parser.error(f"{option} requires --output")
+
+
+def _read_case_data(
+    parser: argparse.ArgumentParser, path: str | None
+) -> dict[str, str] | None:
+    """Read the ``--case-data`` file, or exit with a usage error."""
+    if path is None:
+        return None
+    # Imported here so that only this option needs the report's code.
+    from ..rules.html_report import read_case_data  # pylint: disable=import-outside-toplevel
+
+    case_data = None
+    try:
+        case_data = read_case_data(path)
+    except (OSError, ValueError) as exc:
+        parser.error(f"--case-data: '{path}' can't be used: {exc}")
+    return case_data
+
+
+def _run_command(
+    args: argparse.Namespace, output: Path | None, case_data: dict[str, str] | None
+) -> None:
     """Run the command with parsed arguments and a checked output file."""
+    if output and (args.format == "html" or args.record_times):
+        _write_report(args, output, case_data)
+        return
     if args.format == "json":
         _write_json(
             args.target, relative_paths=args.relative_paths, output=output, force=args.force
@@ -603,6 +663,56 @@ def _write_json(
     if not is_complete(document):
         logger.warning("Not everything could be read, or a rule failed; see the output.")
         raise SystemExit(INCOMPLETE_EXIT_CODE)
+
+
+def _write_report(
+    args: argparse.Namespace, output: Path, case_data: dict[str, str] | None
+) -> None:
+    """Run the rules on a case, and write the HTML report or exact times."""
+    # pylint: disable-next=import-outside-toplevel
+    from ..rules.json_report import run_case
+
+    try:
+        run = run_case(args.target, relative_paths=args.relative_paths)
+    except InvalidCasePathError as exc:
+        logger.error("Case ingest failed: %s", exc)
+        raise SystemExit(1) from exc
+    try:
+        if args.format == "html":
+            _save_html(run, output, case_data, args.force)
+        else:
+            _save_json_with_times(run, output, args.force)
+    except OutputFileError as exc:
+        logger.error("%s", exc)
+        raise SystemExit(1) from exc
+    if not run.coverage.complete:
+        logger.warning("Not everything could be read, or a rule failed; see the output.")
+        raise SystemExit(INCOMPLETE_EXIT_CODE)
+
+
+def _save_html(
+    run: CaseRun, output: Path, case_data: dict[str, str] | None, force: bool
+) -> None:
+    # pylint: disable-next=import-outside-toplevel
+    from ..rules.html_report import REPORT_TITLE, findings_to_html, sort_for_review
+
+    report = findings_to_html(
+        sort_for_review(run.findings), REPORT_TITLE, case_data, run.coverage
+    )
+    with open_output(output, replace=force) as handle:
+        handle.write(report)
+    logger.info("Wrote an HTML report with %d finding(s): %s", len(run.findings), output)
+
+
+def _save_json_with_times(run: CaseRun, output: Path, force: bool) -> None:
+    # pylint: disable-next=import-outside-toplevel
+    from ..rules.json_report import write_document_with_times
+
+    with open_output(output, replace=force) as handle:
+        count = write_document_with_times(
+            handle, run.document(), run.older_times, run.display
+        )
+    logger.info("Wrote the exact times of %d $MFT record(s): %s", count, output)
 
 
 if __name__ == "__main__":
