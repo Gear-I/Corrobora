@@ -182,6 +182,26 @@ def test_a_command_deletes_what_it_extracted(public_zip, temp, main, options, lo
         assert "Deleted the extracted files in" in log.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("times", [1, 2])
+def test_ctrl_c_during_the_deletion(public_zip, temp, monkeypatch, caplog, times):
+    """The deletion is finished first. Only a second Ctrl+C stops it."""
+    delete, calls = extracted_files.shutil.rmtree, []
+
+    def interrupted(folder, **options):
+        calls.append(folder)
+        if len(calls) <= times:
+            raise KeyboardInterrupt
+        delete(folder, **options)
+
+    monkeypatch.setattr(extracted_files.shutil, "rmtree", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _run(case_ingest._main, public_zip, "--analyze", "--format", "json",
+             "--output", temp.parent / "result.json")
+    left = list(temp.iterdir())
+    assert len(left) == times - 1
+    assert ("still holds copies of evidence" in caplog.text) == bool(left)
+
+
 def test_a_command_that_is_interrupted_deletes_them_too(public_zip, temp, monkeypatch):
     def interrupt(*_args, **_kwargs):
         assert list(temp.rglob(_NAME))

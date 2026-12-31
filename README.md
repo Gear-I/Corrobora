@@ -332,7 +332,8 @@ at a file, take it from the ZIP or image itself and compare its SHA-256 with
 the one in the output. `--relative-paths` leaves the temporary folder out.
 
 - The commands and `corrobora.correlation.api` delete the folder at the end,
-  also after an error or Ctrl+C.
+  also after an error or Ctrl+C. Ctrl+C during the deletion waits for its
+  end. A second Ctrl+C stops at once, and a warning names the folder.
 - The GUI deletes it when you open another case or close the window. If an
   analysis is still running, both wait for its end. Close the window a second
   time to stop at once; a file in use can then stay.
