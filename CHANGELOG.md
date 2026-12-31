@@ -22,6 +22,10 @@ commands, output formats, and APIs may change between minor releases.
   work either, because of `--record-times`. For `corrobora-case`, `--a` for
   `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`
   and `--list-rules`.
+- On Windows, JSON without `--output` that goes to another program or into a file
+  is now UTF-8 with `\n` line endings. It had the encoding of the system, such as
+  cp1252, and `\r\n`. **A program that reads it must expect UTF-8.** The README
+  says how to set this in PowerShell.
 
 ### Added
 
@@ -41,6 +45,11 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Fixed
 
+- **`--format json` without `--output` no longer stops with an error on Windows** if
+  a name has characters that the system's encoding lacks, such as Chinese ones. The
+  output that another program gets is now the same as the `--output` file. The text
+  report of `corrobora-corroborate` had the same fault, and now shows such a
+  character as a code, such as `\u4e2d`.
 - **All files of a disk image that consists of several are now protected
   from being chosen as the output or log file**, such as `Disk.E02` next to
   `Disk.E01`, or the files that a VMDK names. Only the file given was

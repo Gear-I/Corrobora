@@ -63,7 +63,13 @@ from typing import TYPE_CHECKING
 from .command_log import add_logging_options, command_log
 from .data_streams import prefetch_streams
 from .extracted_files import extraction_folder
-from .output_file import OutputFileError, add_force_option, check_output_file, open_output
+from .output_file import (
+    OutputFileError,
+    add_force_option,
+    check_output_file,
+    open_output,
+    write_json_to_stdout,
+)
 from .source_files import (
     HASH_NOTES,
     INCOMPLETE_EXIT_CODE,
@@ -792,7 +798,7 @@ def _write_json(
             logger.error("%s", exc)
             raise SystemExit(1) from exc
     else:
-        sys.stdout.write(text)
+        write_json_to_stdout(text)
     if not is_complete(document):
         logger.warning("Not everything could be read, or a rule failed; see the output.")
         raise SystemExit(INCOMPLETE_EXIT_CODE)
