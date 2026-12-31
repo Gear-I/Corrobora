@@ -60,6 +60,22 @@ If the examiner left something out (``--rule``, ``--artifact`` or
 ``skipped`` the files that were found but not read, for each artifact type
 left out. ``skipped`` also lists the rules that were not run.
 
+``--applications`` adds one more entry after ``findings``::
+
+      "applications": {
+        "programs": [
+          {"application": "...", "found_in": 2, "examined": 3, "assessment": "...",
+           "artifact_types": {"prefetch": {"status": "found", "detail": "..."}, ...}}
+        ],
+        "notes": ["...", "..."]
+      }
+
+It says for each program name in which artifact types it was found.
+``found_in`` and ``examined`` count artifact types. ``status`` is ``found``,
+``not_found`` or ``not_examined`` (no data of that type was loaded, which says
+nothing about the program). ``detail`` names the first match. Programs with
+the lowest share of artifact types come first, then they are sorted by name.
+
 ``--record-times`` adds one more entry at the end (see
 :func:`write_document_with_times`)::
 
@@ -69,7 +85,7 @@ left out. ``skipped`` also lists the rules that were not run.
          "file_name": {...}}
       ]
 
-It has every ``$MFT`` record with a ``$STANDARD_INFORMATION`` time more than
+``mft_times`` has every ``$MFT`` record with a ``$STANDARD_INFORMATION`` time more than
 1 second older than its ``$FILE_NAME`` creation time. ``filetime`` is the
 number stored in the ``$MFT``: steps of 100 nanoseconds since 1601-01-01 UTC.
 ``utc`` is the same time cut to microseconds, or ``null`` if the number is 0
@@ -90,6 +106,13 @@ from corrobora.parsers.source_files import (
     SourceFile,
     mark_partial_copies,
 )
+from corrobora.rules.app_corroboration import (
+    DISCLAIMER,
+    MATCHING_NOTE,
+    AppCorroboration,
+    build_app_corroboration,
+    lowest_share_first,
+)
 from corrobora.rules.base import CorrelationFinding, CorrelationRule, MftEntry
 
 if TYPE_CHECKING:
@@ -100,6 +123,9 @@ if TYPE_CHECKING:
 
 FORMAT_VERSION = 1
 REPORT = "rule_findings"
+
+# The names of the artifact types in the document, by their display label.
+_KINDS = {"Prefetch": "prefetch", "Registry": "registry", "Event Log": "evtx", "MFT": "mft"}
 
 
 def sorted_for_display(
@@ -140,7 +166,36 @@ class _PathText:
         return self._display.scrub(value)
 
 
-def build_rules_document(  # pylint: disable=too-many-arguments
+def _applications_entry(
+    applications: Sequence[AppCorroboration], paths: _PathText
+) -> dict[str, Any]:
+    """Build the ``applications`` entry. It has the counts, but no percentage."""
+    return {
+        "programs": [
+            {
+                "application": app.application,
+                "found_in": app.found_count,
+                "examined": app.examined_count,
+                "assessment": app.assessment,
+                "artifact_types": {
+                    _KINDS[presence.artifact_type]: {
+                        "status": (
+                            "not_examined"
+                            if not presence.examined
+                            else "found" if presence.found else "not_found"
+                        ),
+                        "detail": paths.text(presence.detail),
+                    }
+                    for presence in app.presence
+                },
+            }
+            for app in applications
+        ],
+        "notes": [DISCLAIMER, MATCHING_NOTE],
+    }
+
+
+def build_rules_document(  # pylint: disable=too-many-arguments,too-many-locals
     case_label: str,
     artifacts: DiscoveredArtifacts,
     *,
@@ -150,6 +205,7 @@ def build_rules_document(  # pylint: disable=too-many-arguments
     source_files: Sequence[SourceFile] = (),
     display: CasePathDisplay | None = None,
     files_left_out: Mapping[str, Sequence[str]] | None = None,
+    applications: Sequence[AppCorroboration] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON document for a rules-engine run.
 
@@ -166,6 +222,8 @@ def build_rules_document(  # pylint: disable=too-many-arguments
         files_left_out: If the examiner left something out: the files that
             were not read, by artifact type (it can be empty, if only rules
             were left out). ``None`` if nothing was left out.
+        applications: In which artifact types each program name was found, in
+            output order. ``None`` leaves the entry out.
 
     Returns:
         The document, as Python data made only of JSON types.
@@ -242,6 +300,8 @@ def build_rules_document(  # pylint: disable=too-many-arguments
             for finding in findings
         ],
     }
+    if applications is not None:
+        document["applications"] = _applications_entry(applications, paths)
     return document
 
 
@@ -259,6 +319,7 @@ class CaseRun:  # pylint: disable=too-many-instance-attributes
             older than their ``$FILE_NAME`` creation time.
         display: With relative paths, maps paths to display paths.
         files_left_out: As for :func:`build_rules_document`.
+        applications: As for :func:`build_rules_document`.
     """
 
     label: str
@@ -269,6 +330,7 @@ class CaseRun:  # pylint: disable=too-many-instance-attributes
     older_times: tuple[MftEntry, ...]
     display: CasePathDisplay | None = None
     files_left_out: Mapping[str, Sequence[str]] | None = None
+    applications: tuple[AppCorroboration, ...] | None = None
 
     def document(self) -> dict[str, Any]:
         """Return the JSON document, as Python data."""
@@ -281,11 +343,16 @@ class CaseRun:  # pylint: disable=too-many-instance-attributes
             source_files=self.coverage.source_files,
             display=self.display,
             files_left_out=self.files_left_out,
+            applications=self.applications,
         )
 
 
-def run_case(
-    case: str, *, relative_paths: bool = False, selection: Selection | None = None
+def run_case(  # pylint: disable=too-many-locals
+    case: str,
+    *,
+    relative_paths: bool = False,
+    selection: Selection | None = None,
+    applications: bool = False,
 ) -> CaseRun:
     """Discover a case's artifacts and run the rules.
 
@@ -295,6 +362,8 @@ def run_case(
             separators, and process files in that order.
         selection: The artifact types to read and the rules to run. All of
             them without it.
+        applications: Also look up in which artifact types each program
+            name was found.
 
     Returns:
         The findings, and what they are based on.
@@ -347,11 +416,18 @@ def run_case(
         ),
         display=display,
         files_left_out=None if selection.everything else selection.files_left_out(found),
+        applications=(
+            tuple(lowest_share_first(build_app_corroboration(context))) if applications else None
+        ),
     )
 
 
 def analyze_case_document(
-    case: str, *, relative_paths: bool = False, selection: Selection | None = None
+    case: str,
+    *,
+    relative_paths: bool = False,
+    selection: Selection | None = None,
+    applications: bool = False,
 ) -> dict[str, Any]:
     """Run the rules on a case, and build the document.
 
@@ -359,6 +435,7 @@ def analyze_case_document(
         case: As for :func:`run_case`.
         relative_paths: As for :func:`run_case`.
         selection: As for :func:`run_case`.
+        applications: As for :func:`run_case`.
 
     Returns:
         The JSON document, as Python data.
@@ -366,7 +443,9 @@ def analyze_case_document(
     Raises:
         InvalidCasePathError: If the case cannot be loaded.
     """
-    return run_case(case, relative_paths=relative_paths, selection=selection).document()
+    return run_case(
+        case, relative_paths=relative_paths, selection=selection, applications=applications
+    ).document()
 
 
 def _exact_times(times: MftTimestamps | None) -> dict[str, dict[str, Any]] | None:

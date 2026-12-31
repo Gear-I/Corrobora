@@ -54,6 +54,12 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import TypeVar
 
+from ..rules.app_corroboration import (
+    DISCLAIMER,
+    MATCHING_NOTE,
+    build_app_corroboration,
+    lowest_share_first,
+)
 from ..rules.base import (
     CorrelationContext,
     CorrelationFinding,
@@ -476,12 +482,18 @@ def build_context(
     )
 
 
-def log_results(findings: Sequence[CorrelationFinding], coverage: RunCoverage) -> None:
+def log_results(
+    findings: Sequence[CorrelationFinding],
+    coverage: RunCoverage,
+    applications_in: CorrelationContext | None = None,
+) -> None:
     """Log findings, then each source file with its hash and any failure.
 
     Args:
         findings: The findings, in display order.
         coverage: What the run could and could not examine.
+        applications_in: If given, also log in which of these artifacts
+            each program name was found.
     """
     for finding in findings:
         logger.info(
@@ -505,6 +517,37 @@ def log_results(findings: Sequence[CorrelationFinding], coverage: RunCoverage) -
         logger.info("Rule not run, by choice: %s", rule)
     if coverage.choice_note:
         logger.info("%s", coverage.choice_note)
+    if applications_in is not None:
+        _log_applications(applications_in)
+
+
+def _log_applications(context: CorrelationContext) -> None:
+    """Log in which artifact types each program name was found, one line each.
+
+    Args:
+        context: The parsed artifacts.
+    """
+    applications = lowest_share_first(build_app_corroboration(context))
+    not_found: dict[str, str] = {}
+    for app in applications:
+        parts = [app.application, app.assessment]
+        parts += [place.detail for place in app.presence if place.found]
+        missing = [place for place in app.presence if place.examined and not place.found]
+        if missing:
+            parts.append(f"Not found: {', '.join(place.artifact_type for place in missing)}")
+            not_found |= {place.artifact_type: place.detail for place in missing}
+        unread = [place.artifact_type for place in app.presence if not place.examined]
+        if unread:
+            parts.append(f"Not examined: {', '.join(unread)}")
+        logger.info("Application: %s", " | ".join(parts))
+    if applications:
+        logger.info("Applications: %d program name(s).", len(applications))
+    else:
+        logger.info("Applications: no program names in the Prefetch and $MFT data read.")
+    for artifact_type, detail in not_found.items():
+        logger.info("'Not found' for %s means: %s", artifact_type, detail)
+    logger.info("%s", MATCHING_NOTE)
+    logger.info("%s", DISCLAIMER)
 
 
 # --------------------------------------------------------------------------
