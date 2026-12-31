@@ -33,9 +33,9 @@ commands, output formats, and APIs may change between minor releases.
 - `--force` for these three commands: replaces an existing output file. It
   never allows writing into the evidence.
 - Prefetch-vs-EVTX coverage `INFO` findings now list Security log clearing
-  events (Event ID 1102 from `Microsoft-Windows-Eventlog`, with clearing time
-  and subject user from `UserData/LogFileCleared`) when present in the loaded
-  logs.
+  events (Event ID 1102 from `Microsoft-Windows-Eventlog`, with clearing time,
+  subject user from `UserData/LogFileCleared`, record number and log file) when
+  present in the loaded logs. Clearings without a readable time are listed too.
 
 ### Fixed
 

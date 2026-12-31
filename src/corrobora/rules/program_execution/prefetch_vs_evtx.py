@@ -326,7 +326,7 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
         clearings = _security_log_clearings(evtx_entries)
         sources = sorted(
             {entry.source_path for entry in candidate_events}
-            | {source for _, _, source in clearings}
+            | {clearing.source_path for clearing in clearings}
         )
         periods = [f"{start.isoformat()} to {end.isoformat()}" for start, end in coverage.periods]
         if coverage.from_audit_policy:
@@ -485,30 +485,52 @@ def _process_creation_policy_changes(
     return changes
 
 
-def _security_log_clearings(
-    evtx_entries: Iterable[EvtxEntry],
-) -> list[tuple[datetime, str, str]]:
+@dataclass(frozen=True)
+class _LogClearing:
+    """One Security Event ID 1102 record.
+
+    Attributes:
+        timestamp: When the log was cleared, or ``None`` if the record's
+            time is missing or could not be read.
+        subject: The account named in the record.
+        record_number: The record's number in its log.
+        source_path: The log file that holds the record.
+    """
+
+    timestamp: datetime | None
+    subject: str
+    record_number: int
+    source_path: str
+
+
+def _security_log_clearings(evtx_entries: Iterable[EvtxEntry]) -> list[_LogClearing]:
     """Find Security Event ID 1102 ("The audit log was cleared") entries.
 
     Args:
         evtx_entries: The loaded EVTX entries.
 
     Returns:
-        ``(timestamp, subject, source_path)`` for each Event ID 1102 from
-        ``Microsoft-Windows-Eventlog`` with a timestamp, in time order.
+        Each Event ID 1102 from ``Microsoft-Windows-Eventlog``, in time
+        order. Records without a readable time come last.
     """
-    clearings: list[tuple[datetime, str, str]] = []
+    dated: list[tuple[datetime, _LogClearing]] = []
+    undated: list[_LogClearing] = []
     for entry in evtx_entries:
         record = entry.record
         if (record.provider_name, record.event_id) != _AUDIT_LOG_CLEARED_EVENT:
             continue
+        clearing = _LogClearing(
+            timestamp=record.timestamp,
+            subject=_format_subject(parse_user_data(record)),
+            record_number=record.record_number,
+            source_path=entry.source_path,
+        )
         if record.timestamp is None:
-            continue
-        user_data = parse_user_data(record)
-        subject = _format_subject(user_data)
-        clearings.append((record.timestamp, subject, entry.source_path))
-    clearings.sort(key=lambda item: item[0])
-    return clearings
+            undated.append(clearing)
+        else:
+            dated.append((record.timestamp, clearing))
+    dated.sort(key=lambda item: item[0])
+    return [clearing for _, clearing in dated] + undated
 
 
 def _format_subject(user_data: dict[str, str]) -> str:
@@ -523,7 +545,7 @@ def _format_subject(user_data: dict[str, str]) -> str:
     return sid or "unknown"
 
 
-def _clearing_note(clearings: Sequence[tuple[datetime, str, str]]) -> str:
+def _clearing_note(clearings: Sequence[_LogClearing]) -> str:
     """Build a neutral description sentence when Event ID 1102 is present."""
     if not clearings:
         return ""
@@ -534,14 +556,16 @@ def _clearing_note(clearings: Sequence[tuple[datetime, str, str]]) -> str:
     )
 
 
-def _clearing_evidence(clearings: Sequence[tuple[datetime, str, str]]) -> tuple[str, ...]:
-    """Build capped evidence lines listing Event ID 1102 clearing times and subjects."""
+def _clearing_evidence(clearings: Sequence[_LogClearing]) -> tuple[str, ...]:
+    """Build capped evidence lines with each clearing's time, account and record."""
     if not clearings:
         return ()
     listed = clearings[:_MAX_LISTED_CLEARINGS]
     lines = tuple(
-        f"Security log cleared (Event ID 1102): {timestamp.isoformat()} by {subject}"
-        for timestamp, subject, _ in listed
+        f"Security log cleared (Event ID 1102): "
+        f"{clearing.timestamp.isoformat() if clearing.timestamp else 'time not readable,'} "
+        f"by {clearing.subject}, record #{clearing.record_number} ({clearing.source_path})"
+        for clearing in listed
     )
     if len(clearings) > len(listed):
         lines += (f"... and {len(clearings) - len(listed)} more Event ID 1102 clearing(s)",)

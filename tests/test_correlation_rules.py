@@ -768,8 +768,9 @@ class TestPrefetchVsEvtxLogClearing:
         info = findings[0]
         assert "Event ID 1102" in info.description
         assert "does not by itself show tampering" in info.description
-        assert f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by CORP\\alice" in (
-            info.evidence
+        assert (
+            f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by CORP\\alice, "
+            "record #200 (Security.evtx)" in info.evidence
         )
 
     def test_no_coverage_finding_lists_1102_when_only_clear_event_present(self) -> None:
@@ -783,8 +784,9 @@ class TestPrefetchVsEvtxLogClearing:
         info = findings[0]
         assert "Event ID 1102" in info.description
         assert "does not by itself show tampering" in info.description
-        assert f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by examiner" in (
-            info.evidence
+        assert (
+            f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by examiner, "
+            "record #200 (Security.evtx)" in info.evidence
         )
 
     def test_1102_from_other_provider_is_ignored(self) -> None:
@@ -827,12 +829,13 @@ class TestPrefetchVsEvtxLogClearing:
         assert [f.severity for f in findings] == [Severity.INFO]
         evidence = findings[0].evidence
         assert (
-            f"Security log cleared (Event ID 1102): {self.START.isoformat()} by S-1-5-18"
-            in evidence
+            f"Security log cleared (Event ID 1102): {self.START.isoformat()} by S-1-5-18, "
+            "record #200 (Security.evtx)" in evidence
         )
         assert (
             f"Security log cleared (Event ID 1102): "
-            f"{(self.START + timedelta(minutes=1)).isoformat()} by unknown" in evidence
+            f"{(self.START + timedelta(minutes=1)).isoformat()} by unknown, "
+            "record #200 (Security.evtx)" in evidence
         )
         assert "... and 2 more Event ID 1102 clearing(s)" in evidence
 
