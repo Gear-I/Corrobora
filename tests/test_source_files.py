@@ -221,7 +221,9 @@ def test_a_partial_copy_that_parses_is_incomplete_everywhere(tmp_path, monkeypat
     artifacts = replace(
         discover_artifacts(folder), origin="disk_image", partial_copies=(str(mft),)
     )
-    monkeypatch.setattr("corrobora.parsers.case_ingest.load_case", lambda _path: artifacts)
+    monkeypatch.setattr(
+        "corrobora.parsers.case_ingest.load_case", lambda _path, **_options: artifacts
+    )
 
     code, document = _analyze(folder, tmp_path / "out.json")
 

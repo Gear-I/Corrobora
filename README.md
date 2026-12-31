@@ -264,6 +264,10 @@ Corrobora-case "C:\triage\case001" --analyze --format html --case-data case-data
 # The JSON, with the $MFT times exactly as stored
 Corrobora-case "C:\triage\case001" --analyze --format json --record-times --output rules.json
 
+# Only some rules or types of artifacts. --list-rules shows the names
+Corrobora-case --list-rules
+Corrobora-case "C:\triage\case001" --analyze --artifact evtx --rule evtx_record_number_gap
+
 # Check whether independent sources corroborate PowerShell execution.
 # --window is required: there is no validated default.
 Corrobora-corroborate "C:\triage\case001" --window 300 --subject powershell.exe
@@ -319,7 +323,7 @@ where it applies:
 |---|---|
 | 0 | Everything selected was read, and every rule ran |
 | 1 | The command could not run, e.g. the case, or the only file given, could not be opened, or the output could not be written |
-| 2 | Wrong command-line options, including an output inside the evidence, an output file that exists without `--force`, or a `--case-data` file that can't be used |
+| 2 | Wrong command-line options, including an output inside the evidence, an output file that exists without `--force`, an unknown rule or artifact type, or a `--case-data` or `--profile` file that can't be used |
 | 3 | The output was written, but something could not be (fully) read or a rule failed |
 
 ### Extracted files
@@ -348,14 +352,15 @@ the one in the output. `--relative-paths` leaves the temporary folder out.
 ### Output files
 
 These rules apply to `--output` of `Corrobora-case` and
-`Corrobora-corroborate`, and to `--html` of `Corrobora-evtx`:
+`Corrobora-corroborate`, to `--save-profile` of `Corrobora-case`, and to
+`--html` of `Corrobora-evtx`:
 
 - **An existing file is only replaced with `--force`.** Without it, the
   command stops with exit code 2 before it reads anything. A read-only file
   is not replaced even with `--force`.
 - **Evidence is never written to, with or without `--force`.** Refused are
   any place inside the folder being read, the file being read itself (a zip,
-  disk image, `.evtx`, `--hindsight` or `--case-data` file), and links to
+  disk image, `.evtx`, `--hindsight`, `--case-data` or `--profile` file), and links to
   them. For a disk image, all files in its folder that have the name of a disk
   image or of a part of one are refused too, such as `Disk.E02` next to
   `Disk.E01`, and the files that a VMDK names.
@@ -374,6 +379,34 @@ report, and the file in the case folder doesn't change. The GUI has its own
 save dialog, and protects the case folder or the file opened, but not the
 further parts of a split image. `corrobora-ez-run` does not check its
 `--output` folder.
+
+### Choosing rules and artifact types
+
+`Corrobora-case --analyze` reads every artifact type and runs every rule. To
+choose, as in the GUI's module list:
+
+| Option | Effect |
+|---|---|
+| `--list-rules` | Lists the name, group and purpose of every rule. Needs no case |
+| `--rule NAME` | Runs only this rule. Can be repeated |
+| `--artifact evtx`, `registry`, `prefetch` or `mft` | Reads only this type. Can be repeated |
+| `--profile FILE` | Takes both from a profile saved in the GUI or with `--save-profile`. Not with `--rule` or `--artifact` |
+| `--save-profile FILE` | Saves the choice before the analysis starts. The GUI can load it |
+
+- **Leaving something out can change the findings.** A rule can only compare
+  what was read. Without Prefetch files, for example, the rule
+  `persistence_without_execution` reports nothing.
+- The output lists what was left out: each artifact type with the number of
+  files found, and each rule. The JSON has it in `skipped`, with the paths of
+  the files. The exit code stays 0. If nothing is left out, the output is the
+  same as without these options.
+- The GUI's report lists the files left out too, but not the rules that were
+  not run.
+- `--rule` alone still reads every type, and `--artifact` alone runs every rule.
+- ZIP files that could explain a time in an `$MFT` are left out with `mft`.
+- An unknown name in a profile is an error. The GUI ignores it without a
+  message. A type or rule that a profile doesn't name is included. Rule names
+  from earlier versions still work.
 
 ### HTML report
 

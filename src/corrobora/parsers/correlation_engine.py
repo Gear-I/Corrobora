@@ -499,6 +499,12 @@ def log_results(findings: Sequence[CorrelationFinding], coverage: RunCoverage) -
         logger.warning("Not read: %s: %s", path, reason)
     for rule, error in coverage.rule_errors:
         logger.warning("Rule failed: %s: %s", rule, error)
+    for text in coverage.skipped:
+        logger.info("Not examined, by choice: %s", text)
+    for rule in coverage.rules_not_run:
+        logger.info("Rule not run, by choice: %s", rule)
+    if coverage.choice_note:
+        logger.info("%s", coverage.choice_note)
 
 
 # --------------------------------------------------------------------------

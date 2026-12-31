@@ -49,6 +49,7 @@ Command-line usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import stat
@@ -73,8 +74,18 @@ from .zip_times import ZIP_SUFFIX
 
 if TYPE_CHECKING:
     from ..rules.json_report import CaseRun
+    from ..rules.selection import Selection
 
 logger = logging.getLogger(__name__)
+
+# The artifact types an examiner can choose: name on the command line and in the
+# JSON -> field of DiscoveredArtifacts (also used in GUI profiles), name in the GUI.
+ARTIFACT_TYPES: dict[str, tuple[str, str]] = {
+    "evtx": ("evtx_paths", "Event Logs (EVTX)"),
+    "registry": ("registry_paths", "Registry"),
+    "prefetch": ("prefetch_paths", "Prefetch"),
+    "mft": ("mft_paths", "MFT"),
+}
 
 _EVTX_SUFFIX = ".evtx"
 _PREFETCH_SUFFIX = ".pf"
@@ -453,6 +464,60 @@ def load_case(path: str | Path, *, with_zips: bool = True) -> DiscoveredArtifact
 # --------------------------------------------------------------------------
 
 
+class _ListRules(argparse.Action):  # pylint: disable=too-few-public-methods
+    """``--list-rules``: like ``--help``, prints and exits without a case."""
+
+    def __call__(self, parser, namespace, values, option_string=None):  # type: ignore[no-untyped-def]
+        from ..rules.selection import list_rules  # pylint: disable=import-outside-toplevel
+
+        sys.stdout.write(list_rules())
+        parser.exit()
+
+
+def _add_choice_options(parser: argparse.ArgumentParser) -> None:
+    """Add the options that choose rules and artifact types."""
+    parser.add_argument(
+        "--list-rules",
+        action=_ListRules,
+        nargs=0,
+        help="List every rule with its group and what it reports, and exit.",
+    )
+    parser.add_argument(
+        "--rule",
+        action="append",
+        metavar="NAME",
+        help=(
+            "With --analyze: run only this rule (see --list-rules). Can be repeated. "
+            "Every rule runs without it."
+        ),
+    )
+    parser.add_argument(
+        "--artifact",
+        action="append",
+        choices=list(ARTIFACT_TYPES),
+        help=(
+            "With --analyze: read only this type of artifact. Can be repeated. All are "
+            "read without it. The output lists what was left out."
+        ),
+    )
+    parser.add_argument(
+        "--profile",
+        metavar="FILE",
+        help=(
+            "With --analyze: take the rules and artifact types from a module selection "
+            "profile saved in the GUI or with --save-profile. Not with --rule or --artifact."
+        ),
+    )
+    parser.add_argument(
+        "--save-profile",
+        metavar="FILE",
+        help=(
+            "With --analyze: save the chosen rules and artifact types to FILE, before the "
+            "analysis starts. The GUI can load it. FILE can't be in the case folder."
+        ),
+    )
+
+
 def _main(argv: list[str] | None = None) -> None:
     """Run case ingest as a script.
 
@@ -460,6 +525,9 @@ def _main(argv: list[str] | None = None) -> None:
         python case_ingest.py <path-to-folder-or-zip> [--analyze]
             [--format {text,json,html}] [--relative-paths] [--record-times]
             [--case-data FILE] [--output FILE] [--force]
+            [--rule NAME]... [--artifact {evtx,registry,prefetch,mft}]...
+            [--profile FILE] [--save-profile FILE]
+        python case_ingest.py --list-rules
 
     Exits with 0 if everything was read, 1 if the case could not be
     loaded or the output not written, 2 for a wrong command line (including
@@ -526,24 +594,42 @@ def _main(argv: list[str] | None = None) -> None:
             "be part of a disk image."
         ),
     )
-    add_force_option(parser, "--output")
+    _add_choice_options(parser)
+    add_force_option(parser, "--output or --save-profile")
     add_logging_options(parser)
     args = parser.parse_args(argv)
     _check_options(parser, args)
-    inputs = [args.target] + ([args.case_data] if args.case_data else [])
-    output = check_output_file(parser, "--output", args, inputs)
+    inputs = [args.target, *filter(None, (args.case_data, args.profile))]
+    saved_profile = None
+    if args.save_profile is not None:
+        saved_profile = check_output_file(parser, "--save-profile", args, inputs)
+    output = None
+    if args.output or not saved_profile:  # Otherwise --force is for the profile.
+        output = check_output_file(parser, "--output", args, inputs)
+    if output and output == saved_profile:
+        parser.error("--output and --save-profile must be different files")
     case_data = _read_case_data(parser, args.case_data)
+    selection = _read_selection(parser, args)
 
-    with command_log(
-        parser, args, evidence=inputs, outputs=[args.output] if args.output else []
-    ):
-        _run_command(args, output, case_data)
+    outputs = [path for path in (args.output, args.save_profile) if path]
+    with command_log(parser, args, evidence=inputs, outputs=outputs):
+        if saved_profile:
+            _save_profile(selection, saved_profile, args.force)
+        _run_command(args, output, case_data, selection)
 
 
 def _check_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Exit with a usage error if the options don't fit together."""
     if args.format != "text" and not args.analyze:
         parser.error(f"--format {args.format} requires --analyze")
+    for option in ("--rule", "--artifact", "--profile", "--save-profile"):
+        value = getattr(args, option[2:].replace("-", "_"))
+        if value is not None and not args.analyze:
+            parser.error(f"{option} requires --analyze")
+        if value == "":
+            parser.error(f"{option} requires the name of a file")
+    if args.profile and (args.rule or args.artifact):
+        parser.error("--profile can't be combined with --rule or --artifact")
     if args.output and args.format == "text":
         parser.error("--output requires --format json or html")
     if args.relative_paths and args.format != "json":
@@ -575,21 +661,63 @@ def _read_case_data(
     return case_data
 
 
+def _read_selection(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> Selection | None:
+    """Return the chosen rules and artifact types, or exit with a usage error.
+
+    ``None`` if no analysis was asked for.
+    """
+    if not args.analyze:
+        return None
+    # Imported here so that discovery alone doesn't load the rules.
+    from ..rules.selection import (  # pylint: disable=import-outside-toplevel
+        Selection,
+        read_profile,
+        select,
+    )
+
+    selection = Selection()
+    try:
+        if args.profile:
+            selection = read_profile(args.profile)
+        else:
+            selection = select(args.rule or (), args.artifact or ())
+    except (OSError, ValueError) as exc:
+        where = f"--profile: '{args.profile}' can't be used" if args.profile else "--rule"
+        parser.error(f"{where}: {exc}")
+    return selection
+
+
+def _save_profile(selection: Selection, path: Path, force: bool) -> None:
+    """Write the selection as a profile that the GUI can load."""
+    try:
+        with open_output(path, replace=force) as handle:
+            json.dump(selection.profile(), handle, indent=2)
+    except OutputFileError as exc:
+        logger.error("%s", exc)
+        raise SystemExit(1) from exc
+    logger.info("Saved the chosen rules and artifact types: %s", path)
+
+
 def _run_command(
-    args: argparse.Namespace, output: Path | None, case_data: dict[str, str] | None
+    args: argparse.Namespace,
+    output: Path | None,
+    case_data: dict[str, str] | None,
+    selection: Selection | None,
 ) -> None:
     """Run the command with parsed arguments and a checked output file."""
     if output and (args.format == "html" or args.record_times):
-        _write_report(args, output, case_data)
+        _write_report(args, output, case_data, selection)
         return
     if args.format == "json":
-        _write_json(
-            args.target, relative_paths=args.relative_paths, output=output, force=args.force
-        )
+        _write_json(args, output, selection)
         return
 
     try:
-        artifacts = load_case(args.target, with_zips=args.analyze)
+        # ZIP files in a disk image are only looked for to explain $MFT times.
+        with_zips = selection is not None and "mft" in selection.artifact_types
+        artifacts = load_case(args.target, with_zips=with_zips)
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
         raise SystemExit(1) from exc
@@ -604,7 +732,7 @@ def _run_command(
         len(artifacts.mft_paths),
         artifacts.unclassified_count,
     )
-    if not args.analyze:
+    if selection is None:
         if artifacts.unread:
             logger.warning("%d path(s) could not be read; see above.", len(artifacts.unread))
             raise SystemExit(INCOMPLETE_EXIT_CODE)
@@ -619,6 +747,7 @@ def _run_command(
         log_results,
     )
 
+    found, artifacts = artifacts, selection.chosen(artifacts)
     context = build_context(
         evtx_paths=list(artifacts.evtx_paths),
         registry_paths=list(artifacts.registry_paths),
@@ -626,7 +755,7 @@ def _run_command(
         mft_paths=list(artifacts.mft_paths),
         zip_paths=artifacts.zip_paths,
     )
-    engine = CorrelationEngine()
+    engine = CorrelationEngine(rules=selection.rules())
     findings = engine.run(context)
     coverage = RunCoverage(
         source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
@@ -634,13 +763,13 @@ def _run_command(
         rule_errors=tuple(engine.rule_errors),
         hash_note=artifacts.hash_note,
     )
-    log_results(findings, coverage)
+    log_results(findings, selection.note_in(coverage, found))
     if not coverage.complete:
         raise SystemExit(INCOMPLETE_EXIT_CODE)
 
 
 def _write_json(
-    target: str, *, relative_paths: bool, output: Path | None, force: bool
+    args: argparse.Namespace, output: Path | None, selection: Selection | None
 ) -> None:
     """Run the rules on a case and write the JSON document."""
     # pylint: disable=import-outside-toplevel
@@ -648,14 +777,16 @@ def _write_json(
     from ..rules.json_report import analyze_case_document, is_complete
 
     try:
-        document = analyze_case_document(target, relative_paths=relative_paths)
+        document = analyze_case_document(
+            args.target, relative_paths=args.relative_paths, selection=selection
+        )
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
         raise SystemExit(1) from exc
     text = dump_json_document(document)
     if output:
         try:
-            with open_output(output, replace=force) as handle:
+            with open_output(output, replace=args.force) as handle:
                 handle.write(text)
         except OutputFileError as exc:
             logger.error("%s", exc)
@@ -668,14 +799,19 @@ def _write_json(
 
 
 def _write_report(
-    args: argparse.Namespace, output: Path, case_data: dict[str, str] | None
+    args: argparse.Namespace,
+    output: Path,
+    case_data: dict[str, str] | None,
+    selection: Selection | None,
 ) -> None:
     """Run the rules on a case, and write the HTML report or exact times."""
     # pylint: disable-next=import-outside-toplevel
     from ..rules.json_report import run_case
 
     try:
-        run = run_case(args.target, relative_paths=args.relative_paths)
+        run = run_case(
+            args.target, relative_paths=args.relative_paths, selection=selection
+        )
     except InvalidCasePathError as exc:
         logger.error("Case ingest failed: %s", exc)
         raise SystemExit(1) from exc

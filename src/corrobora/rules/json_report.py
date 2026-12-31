@@ -47,6 +47,19 @@ including paths inside ``description`` and ``evidence`` text, is relative
 to the case with ``/`` separators, so the same case gives the same bytes
 on any machine.
 
+If the examiner left something out (``--rule``, ``--artifact`` or
+``--profile``), there is one more entry after ``hash_note``::
+
+      "skipped": {
+        "artifacts": {"evtx": [...]},
+        "rules": [ {rule, category} ],
+        "note": "..."
+      }
+
+``artifacts`` then has only the files that were passed to the parsers, and
+``skipped`` the files that were found but not read, for each artifact type
+left out. ``skipped`` also lists the rules that were not run.
+
 ``--record-times`` adds one more entry at the end (see
 :func:`write_document_with_times`)::
 
@@ -83,6 +96,7 @@ if TYPE_CHECKING:
     from corrobora.correlation.paths import CasePathDisplay
     from corrobora.parsers.case_ingest import DiscoveredArtifacts
     from corrobora.parsers.mft import MftTimestamps
+    from corrobora.rules.selection import Selection
 
 FORMAT_VERSION = 1
 REPORT = "rule_findings"
@@ -135,12 +149,13 @@ def build_rules_document(  # pylint: disable=too-many-arguments
     rule_errors: Sequence[tuple[str, str]] = (),
     source_files: Sequence[SourceFile] = (),
     display: CasePathDisplay | None = None,
+    files_left_out: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON document for a rules-engine run.
 
     Args:
         case_label: The case as shown in output.
-        artifacts: The files discovered in the case.
+        artifacts: The files discovered in the case and passed to the parsers.
         rules: The rules that were run, in order.
         findings: Their findings, as the engine returned them.
         rule_errors: ``(rule name, error message)`` for each rule that
@@ -148,6 +163,9 @@ def build_rules_document(  # pylint: disable=too-many-arguments
         source_files: What happened to each file that was parsed.
         display: With relative paths, maps paths to case-relative
             display paths; ``None`` keeps them as they are.
+        files_left_out: If the examiner left something out: the files that
+            were not read, by artifact type (it can be empty, if only rules
+            were left out). ``None`` if nothing was left out.
 
     Returns:
         The document, as Python data made only of JSON types.
@@ -159,11 +177,12 @@ def build_rules_document(  # pylint: disable=too-many-arguments
         "mft": list(artifacts.mft_paths),
     }
     known = [path for paths in discovered.values() for path in paths]
+    known.extend(path for paths in (files_left_out or {}).values() for path in paths)
     known.extend(path for finding in findings for path in finding.source_paths)
     paths = _PathText(display, known)
     categories = {rule.rule_name: rule.category for rule in rules}
 
-    return {
+    document: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
         "report": REPORT,
         "case": case_label,
@@ -189,6 +208,23 @@ def build_rules_document(  # pylint: disable=too-many-arguments
             for path, reason in artifacts.unread
         ],
         "hash_note": artifacts.hash_note,
+    }
+    if files_left_out is not None:
+        # pylint: disable-next=import-outside-toplevel
+        from corrobora.rules.selection import CHOICE_NOTE, RULE_REGISTRY
+
+        document["skipped"] = {
+            "artifacts": {
+                kind: [paths.path(path) for path in left] for kind, left in files_left_out.items()
+            },
+            "rules": [
+                {"rule": name, "category": rule.category}
+                for name, rule in RULE_REGISTRY.items()
+                if name not in categories
+            ],
+            "note": CHOICE_NOTE,
+        }
+    document |= {
         "rules": [{"rule": rule.rule_name, "category": rule.category} for rule in rules],
         "rule_errors": [
             {"rule": name, "error": paths.text(error)} for name, error in rule_errors
@@ -206,21 +242,23 @@ def build_rules_document(  # pylint: disable=too-many-arguments
             for finding in findings
         ],
     }
+    return document
 
 
 @dataclass(frozen=True, slots=True)
 class CaseRun:  # pylint: disable=too-many-instance-attributes
-    """The result of running every default rule on a case.
+    """The result of running the rules on a case.
 
     Attributes:
         label: The case as shown in output.
-        artifacts: The files discovered in the case.
+        artifacts: The files discovered in the case and passed to the parsers.
         rules: The rules that were run, in order.
         findings: Their findings, as the engine returned them.
         coverage: What could and could not be examined.
         older_times: The ``$MFT`` records with a time more than 1 second
             older than their ``$FILE_NAME`` creation time.
         display: With relative paths, maps paths to display paths.
+        files_left_out: As for :func:`build_rules_document`.
     """
 
     label: str
@@ -230,6 +268,7 @@ class CaseRun:  # pylint: disable=too-many-instance-attributes
     coverage: RunCoverage
     older_times: tuple[MftEntry, ...]
     display: CasePathDisplay | None = None
+    files_left_out: Mapping[str, Sequence[str]] | None = None
 
     def document(self) -> dict[str, Any]:
         """Return the JSON document, as Python data."""
@@ -241,16 +280,21 @@ class CaseRun:  # pylint: disable=too-many-instance-attributes
             rule_errors=self.coverage.rule_errors,
             source_files=self.coverage.source_files,
             display=self.display,
+            files_left_out=self.files_left_out,
         )
 
 
-def run_case(case: str, *, relative_paths: bool = False) -> CaseRun:
-    """Discover a case's artifacts and run every default rule.
+def run_case(
+    case: str, *, relative_paths: bool = False, selection: Selection | None = None
+) -> CaseRun:
+    """Discover a case's artifacts and run the rules.
 
     Args:
         case: A case folder, a ``.zip`` of one, or a disk image.
         relative_paths: Give every path relative to the case with ``/``
             separators, and process files in that order.
+        selection: The artifact types to read and the rules to run. All of
+            them without it.
 
     Returns:
         The findings, and what they are based on.
@@ -263,14 +307,18 @@ def run_case(case: str, *, relative_paths: bool = False) -> CaseRun:
     from corrobora.correlation.paths import CasePathDisplay
     from corrobora.parsers.case_ingest import load_case
     from corrobora.parsers.correlation_engine import CorrelationEngine, build_context
+    from corrobora.rules.selection import Selection
 
-    artifacts = load_case(case)
+    selection = selection or Selection()
+    # ZIP files in a disk image are only looked for to explain $MFT times.
+    artifacts = load_case(case, with_zips="mft" in selection.artifact_types)
     label = case
     display: CasePathDisplay | None = None
     if relative_paths:
         display = CasePathDisplay(case, artifacts)
         artifacts = sorted_for_display(artifacts, display)
         label = Path(case).name
+    found, artifacts = artifacts, selection.chosen(artifacts)
     context = build_context(
         evtx_paths=list(artifacts.evtx_paths),
         registry_paths=list(artifacts.registry_paths),
@@ -278,32 +326,39 @@ def run_case(case: str, *, relative_paths: bool = False) -> CaseRun:
         mft_paths=list(artifacts.mft_paths),
         zip_paths=artifacts.zip_paths,
     )
-    engine = CorrelationEngine()
+    engine = CorrelationEngine(rules=selection.rules())
     findings = engine.run(context)
     return CaseRun(
         label=label,
         artifacts=artifacts,
         rules=tuple(engine.rules),
         findings=tuple(findings),
-        coverage=RunCoverage(
-            source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
-            unread=artifacts.unread,
-            rule_errors=tuple(engine.rule_errors),
-            hash_note=artifacts.hash_note,
+        coverage=selection.note_in(
+            RunCoverage(
+                source_files=mark_partial_copies(context.source_files, artifacts.partial_copies),
+                unread=artifacts.unread,
+                rule_errors=tuple(engine.rule_errors),
+                hash_note=artifacts.hash_note,
+            ),
+            found,
         ),
         older_times=tuple(
             entry for entry in context.mft_entries if entry.record.timestamp_anomalies
         ),
         display=display,
+        files_left_out=None if selection.everything else selection.files_left_out(found),
     )
 
 
-def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[str, Any]:
-    """Run every default rule on a case, and build the document.
+def analyze_case_document(
+    case: str, *, relative_paths: bool = False, selection: Selection | None = None
+) -> dict[str, Any]:
+    """Run the rules on a case, and build the document.
 
     Args:
         case: As for :func:`run_case`.
         relative_paths: As for :func:`run_case`.
+        selection: As for :func:`run_case`.
 
     Returns:
         The JSON document, as Python data.
@@ -311,7 +366,7 @@ def analyze_case_document(case: str, *, relative_paths: bool = False) -> dict[st
     Raises:
         InvalidCasePathError: If the case cannot be loaded.
     """
-    return run_case(case, relative_paths=relative_paths).document()
+    return run_case(case, relative_paths=relative_paths, selection=selection).document()
 
 
 def _exact_times(times: MftTimestamps | None) -> dict[str, dict[str, Any]] | None:

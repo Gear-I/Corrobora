@@ -51,6 +51,7 @@ def _coverage_html(coverage: RunCoverage | None) -> str:
     problems += [f"Not read: {path}: {reason}" for path, reason in coverage.unread]
     problems += [f"Rule failed: {rule}: {error}" for rule, error in coverage.rule_errors]
     problems += [f"Not examined, by choice: {text}" for text in coverage.skipped]
+    problems += [f"Rule not run, by choice: {rule}" for rule in coverage.rules_not_run]
     items = "".join(f"<li>{html.escape(problem)}</li>" for problem in problems)
     rows = "".join(
         f"<tr><td>{html.escape(file.path)}</td><td>{file.status.value}</td>"
@@ -58,6 +59,8 @@ def _coverage_html(coverage: RunCoverage | None) -> str:
         for file in coverage.source_files
     )
     listed = f"<ul>{items}</ul>" if items else "<p>Nothing to report.</p>"
+    if coverage.choice_note:
+        listed += f"<p>{html.escape(coverage.choice_note)}</p>"
     return (
         f"<h2>Not examined, or only in part</h2>{listed}"
         "<h2>Source files</h2><table><thead><tr><th>File</th><th>Read</th><th>SHA-256</th>"
