@@ -695,6 +695,148 @@ class TestPrefetchVsEvtxAuditPolicyCoverage:
         assert [f.severity for f in findings] == [Severity.MEDIUM, Severity.INFO]
 
 
+def _make_log_cleared(
+    timestamp: datetime,
+    *,
+    user: str = "Administrator",
+    domain: str = "HOST01",
+    sid: str = "S-1-5-21-100-500",
+    provider: str = "Microsoft-Windows-Eventlog",
+) -> EvtxEntry:
+    """Build a Security Event ID 1102 entry with ``UserData/LogFileCleared``."""
+    children = []
+    if sid:
+        children.append(f"<SubjectUserSid>{sid}</SubjectUserSid>")
+    if user:
+        children.append(f"<SubjectUserName>{user}</SubjectUserName>")
+    if domain:
+        children.append(f"<SubjectDomainName>{domain}</SubjectDomainName>")
+    raw_xml = (
+        '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+        "<UserData>"
+        '<LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog">'
+        + "".join(children)
+        + "</LogFileCleared></UserData></Event>"
+    )
+    record = EventRecord(
+        record_number=200,
+        event_id=1102,
+        timestamp=timestamp,
+        provider_name=provider,
+        computer_name="HOST01",
+        channel="Security",
+        level=0,
+        message="The audit log was cleared.",
+        raw_xml=raw_xml,
+    )
+    return EvtxEntry("Security.evtx", record)
+
+
+class TestPrefetchVsEvtxLogClearing:
+    """Tests for mentioning Security Event ID 1102 in coverage findings."""
+
+    START = datetime(2024, 3, 15, 10, 0, 0, tzinfo=UTC)
+
+    def _context(
+        self, evtx: tuple[EvtxEntry, ...], runs: tuple[datetime, ...]
+    ) -> CorrelationContext:
+        prefetch = _make_prefetch(executable_name="MALWARE.EXE", last_run_times=runs)
+        return CorrelationContext(
+            evtx_entries=evtx,
+            registry_value_entries=(),
+            prefetch_entries=(PrefetchEntry("MALWARE.EXE-3EA9C6F2.pf", prefetch),),
+        )
+
+    def test_outside_coverage_finding_lists_1102_time_and_subject(self) -> None:
+        cleared_at = self.START + timedelta(hours=1)
+        evtx = (
+            _make_log_cleared(cleared_at, user="alice", domain="CORP"),
+            EvtxEntry(
+                "Security.evtx",
+                _make_event(
+                    event_id=4688,
+                    timestamp=self.START + timedelta(hours=2),
+                    message="notepad.exe",
+                ),
+            ),
+        )
+        runs = (self.START,)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.INFO]
+        info = findings[0]
+        assert "Event ID 1102" in info.description
+        assert "does not by itself show tampering" in info.description
+        assert f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by CORP\\alice" in (
+            info.evidence
+        )
+
+    def test_no_coverage_finding_lists_1102_when_only_clear_event_present(self) -> None:
+        cleared_at = self.START + timedelta(hours=1)
+        evtx = (_make_log_cleared(cleared_at, user="examiner", domain=""),)
+        runs = (self.START,)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.INFO]
+        info = findings[0]
+        assert "Event ID 1102" in info.description
+        assert "does not by itself show tampering" in info.description
+        assert f"Security log cleared (Event ID 1102): {cleared_at.isoformat()} by examiner" in (
+            info.evidence
+        )
+
+    def test_1102_from_other_provider_is_ignored(self) -> None:
+        evtx = (
+            _make_log_cleared(
+                self.START + timedelta(hours=1),
+                provider="Other-Provider",
+            ),
+            EvtxEntry(
+                "Security.evtx",
+                _make_event(
+                    event_id=4688,
+                    timestamp=self.START + timedelta(hours=2),
+                    message="notepad.exe",
+                ),
+            ),
+        )
+        runs = (self.START,)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(evtx, runs))
+
+        assert [f.severity for f in findings] == [Severity.INFO]
+        assert "1102" not in findings[0].description
+        assert not any("1102" in line for line in findings[0].evidence)
+
+    def test_1102_subject_falls_back_to_sid_or_unknown_and_caps_listing(self) -> None:
+        clearings = tuple(
+            _make_log_cleared(
+                self.START + timedelta(minutes=i),
+                user="" if i == 0 else ("bob" if i > 1 else ""),
+                domain="",
+                sid="S-1-5-18" if i == 0 else "",
+            )
+            for i in range(12)
+        )
+        runs = (self.START - timedelta(hours=1),)
+
+        findings = PrefetchExecutionWithoutEvtxRule().evaluate(self._context(clearings, runs))
+
+        assert [f.severity for f in findings] == [Severity.INFO]
+        evidence = findings[0].evidence
+        assert (
+            f"Security log cleared (Event ID 1102): {self.START.isoformat()} by S-1-5-18"
+            in evidence
+        )
+        assert (
+            f"Security log cleared (Event ID 1102): "
+            f"{(self.START + timedelta(minutes=1)).isoformat()} by unknown" in evidence
+        )
+        assert "... and 2 more Event ID 1102 clearing(s)" in evidence
+
+
 class TestRegistryPersistenceWithoutExecutionRule:
     """Tests for cross-referencing registry persistence against Prefetch."""
 

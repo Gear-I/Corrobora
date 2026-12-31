@@ -46,6 +46,7 @@ _EVENT_NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
 SECURITY_AUDITING_PROVIDER = "Microsoft-Windows-Security-Auditing"
 SYSMON_PROVIDER = "Microsoft-Windows-Sysmon"
+EVENTLOG_PROVIDER = "Microsoft-Windows-Eventlog"
 
 # (provider, event ID) -> name of the EventData field holding the new
 # process's image path.
@@ -162,4 +163,36 @@ def parse_event_data(record: EventRecord) -> dict[str, str]:
         name = data.get("Name")
         if name:
             fields[name] = (data.text or "").strip()
+    return fields
+
+
+def parse_user_data(record: EventRecord) -> dict[str, str]:
+    """Read the leaf fields under ``UserData`` from a record's raw XML.
+
+    Events such as Security Event ID 1102 ("The audit log was cleared")
+    store their fields under ``UserData/LogFileCleared`` (often with a
+    provider-specific XML namespace) rather than ``EventData``.
+
+    Args:
+        record: The event record whose ``raw_xml`` to read.
+
+    Returns:
+        A mapping of each leaf element's local tag name to its stripped
+        text (an empty string when the element has no text). An empty
+        mapping if the XML cannot be parsed or has no ``UserData``.
+    """
+    try:
+        root = ElementTree.fromstring(record.raw_xml)
+    except ElementTree.ParseError as exc:
+        logger.debug("Could not parse raw XML of record %d: %s", record.record_number, exc)
+        return {}
+    user_data = root.find(f"{_EVENT_NS}UserData")
+    if user_data is None:
+        return {}
+    fields: dict[str, str] = {}
+    for container in user_data:
+        for child in container:
+            if len(child) == 0:
+                local_name = child.tag.rsplit("}", 1)[-1]
+                fields[local_name] = (child.text or "").strip()
     return fields

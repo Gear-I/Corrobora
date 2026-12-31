@@ -7,9 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from corrobora.extractors.evtx import (
+    EVENTLOG_PROVIDER,
     SECURITY_AUDITING_PROVIDER,
     SYSMON_PROVIDER,
     parse_event_data,
+    parse_user_data,
 )
 
 from ..base import (
@@ -46,8 +48,15 @@ _MAX_LISTED_SOURCES = 10
 # How many covered periods to list as evidence on the coverage finding.
 _MAX_LISTED_PERIODS = 10
 
+# How many Event ID 1102 log-clearing entries to list as evidence on
+# the coverage finding.
+_MAX_LISTED_CLEARINGS = 10
+
 # Security Event ID 4719, "System audit policy was changed".
 _AUDIT_POLICY_CHANGE_EVENT = (SECURITY_AUDITING_PROVIDER, 4719)
+
+# Security Event ID 1102, "The audit log was cleared".
+_AUDIT_LOG_CLEARED_EVENT = (EVENTLOG_PROVIDER, 1102)
 
 # The Process Creation audit subcategory, which controls Event ID 4688.
 _PROCESS_CREATION_SUBCATEGORY_GUID = "{0cce922b-69ae-11d9-bed3-505054503030}"
@@ -199,7 +208,9 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
 
         if uncovered_runs:
             findings.append(
-                self._outside_coverage_finding(uncovered_runs, coverage, candidate_events)
+                self._outside_coverage_finding(
+                    uncovered_runs, coverage, candidate_events, context.evtx_entries
+                )
             )
         return findings
 
@@ -298,6 +309,7 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
         run_count: int,
         coverage: _Coverage,
         candidate_events: list[EvtxEntry],
+        evtx_entries: Iterable[EvtxEntry] = (),
     ) -> CorrelationFinding:
         """Build the single finding for runs outside the covered periods.
 
@@ -305,11 +317,17 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
             run_count: How many Prefetch runs fell outside the periods.
             coverage: The covered periods and how they were set.
             candidate_events: The process-creation events.
+            evtx_entries: All loaded EVTX entries, checked for Security
+                Event ID 1102 log-clearing records.
 
         Returns:
             One ``INFO`` finding.
         """
-        sources = sorted({entry.source_path for entry in candidate_events})
+        clearings = _security_log_clearings(evtx_entries)
+        sources = sorted(
+            {entry.source_path for entry in candidate_events}
+            | {source for _, _, source in clearings}
+        )
         periods = [f"{start.isoformat()} to {end.isoformat()}" for start, end in coverage.periods]
         if coverage.from_audit_policy:
             when = (
@@ -340,16 +358,18 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
         evidence = (method_evidence,) + tuple(f"Covered period: {period}" for period in listed)
         if len(periods) > len(listed):
             evidence += (f"... and {len(periods) - len(listed)} more covered period(s)",)
+        clearing_note = _clearing_note(clearings)
         return CorrelationFinding(
             rule_name=self.rule_name,
             severity=Severity.INFO,
             description=(
                 f"{run_count} Prefetch-recorded execution(s) have no matching EVTX "
                 f"event but {when}, so the logs cannot confirm or contradict them. "
-                f"{method} This is a limit of the available evidence and does not by "
-                f"itself show tampering."
+                f"{method}{clearing_note} This is a limit of the available evidence and "
+                f"does not by itself show tampering."
             ),
             evidence=evidence
+            + _clearing_evidence(clearings)
             + (f"Process-creation events: {len(candidate_events)}",)
             + tuple(f"EVTX source: {path}" for path in sources[:_MAX_LISTED_SOURCES]),
             source_paths=tuple(sources),
@@ -405,10 +425,14 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
         if not run_count:
             return []
         evtx_sources = sorted({entry.source_path for entry in context.evtx_entries})
+        clearings = _security_log_clearings(context.evtx_entries)
         listed = evtx_sources[:_MAX_LISTED_SOURCES]
-        evidence = tuple(f"EVTX source checked: {path}" for path in listed)
+        evidence = _clearing_evidence(clearings) + tuple(
+            f"EVTX source checked: {path}" for path in listed
+        )
         if len(evtx_sources) > len(listed):
             evidence += (f"... and {len(evtx_sources) - len(listed)} more EVTX source(s)",)
+        clearing_note = _clearing_note(clearings)
         return [
             CorrelationFinding(
                 rule_name=self.rule_name,
@@ -417,9 +441,9 @@ class PrefetchExecutionWithoutEvtxRule(CorrelationRule):  # pylint: disable=too-
                     f"{run_count} Prefetch-recorded execution(s) could not be checked "
                     f"against EVTX: the loaded event logs contain no process-creation "
                     f"events (Security 4688 or Sysmon 1). Process-creation auditing is "
-                    f"off by default on Windows and Sysmon is not installed by default. "
-                    f"This is a limit of the available evidence and does not by itself "
-                    f"show tampering."
+                    f"off by default on Windows and Sysmon is not installed by default."
+                    f"{clearing_note} This is a limit of the available evidence and does "
+                    f"not by itself show tampering."
                 ),
                 evidence=evidence,
                 source_paths=tuple(evtx_sources),
@@ -459,3 +483,66 @@ def _process_creation_policy_changes(
             changes.append((record.timestamp, False))
     changes.sort(key=lambda change: change[0])
     return changes
+
+
+def _security_log_clearings(
+    evtx_entries: Iterable[EvtxEntry],
+) -> list[tuple[datetime, str, str]]:
+    """Find Security Event ID 1102 ("The audit log was cleared") entries.
+
+    Args:
+        evtx_entries: The loaded EVTX entries.
+
+    Returns:
+        ``(timestamp, subject, source_path)`` for each Event ID 1102 from
+        ``Microsoft-Windows-Eventlog`` with a timestamp, in time order.
+    """
+    clearings: list[tuple[datetime, str, str]] = []
+    for entry in evtx_entries:
+        record = entry.record
+        if (record.provider_name, record.event_id) != _AUDIT_LOG_CLEARED_EVENT:
+            continue
+        if record.timestamp is None:
+            continue
+        user_data = parse_user_data(record)
+        subject = _format_subject(user_data)
+        clearings.append((record.timestamp, subject, entry.source_path))
+    clearings.sort(key=lambda item: item[0])
+    return clearings
+
+
+def _format_subject(user_data: dict[str, str]) -> str:
+    """Format the subject account recorded in a 1102 ``LogFileCleared`` block."""
+    user = user_data.get("SubjectUserName", "")
+    domain = user_data.get("SubjectDomainName", "")
+    if domain and user:
+        return f"{domain}\\{user}"
+    if user:
+        return user
+    sid = user_data.get("SubjectUserSid", "")
+    return sid or "unknown"
+
+
+def _clearing_note(clearings: Sequence[tuple[datetime, str, str]]) -> str:
+    """Build a neutral description sentence when Event ID 1102 is present."""
+    if not clearings:
+        return ""
+    return (
+        f" The loaded logs also record {len(clearings)} Security log clearing "
+        f"event(s) (Event ID 1102); earlier Security log entries are not present "
+        f"in the cleared log."
+    )
+
+
+def _clearing_evidence(clearings: Sequence[tuple[datetime, str, str]]) -> tuple[str, ...]:
+    """Build capped evidence lines listing Event ID 1102 clearing times and subjects."""
+    if not clearings:
+        return ()
+    listed = clearings[:_MAX_LISTED_CLEARINGS]
+    lines = tuple(
+        f"Security log cleared (Event ID 1102): {timestamp.isoformat()} by {subject}"
+        for timestamp, subject, _ in listed
+    )
+    if len(clearings) > len(listed):
+        lines += (f"... and {len(clearings) - len(listed)} more Event ID 1102 clearing(s)",)
+    return lines
