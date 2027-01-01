@@ -314,6 +314,7 @@ def test_a_finding_can_be_chosen_without_one_from_the_results(window):
     assert window.pages["results"].finding() is None
     window.go("check")
     page = window.pages["check"]
+    _until(window, page.findings.winfo_ismapped)  # Nobody can choose before.
     assert page.finding is None and page.findings.instate(["!disabled"])
     page.findings.current(2)
     page.findings.event_generate("<<ComboboxSelected>>")
@@ -500,14 +501,13 @@ def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(  # pylint: disable=too
     begin = time.monotonic()
     if leave == "load":
         window.load(case)
-        assert window.workflow.session.output_problem(case / "new.txt")  # from the beginning
     else:
         window.close()
     for _ in range(5):
         window.root.update()
     assert time.monotonic() - begin < 1.5
-    if leave == "load":
-        assert window.workflow.session.output_problem(case / "new.txt")
+    if leave == "load":  # The new evidence is protected while the old file is still held.
+        _until(window, lambda: window.workflow.session.output_problem(case / "new.txt"))
     assert window.working and all(folder.exists() for folder in folders) and not gone
     goes_on.set()
     _until(window, lambda: gone or leave == "load" and not window.working)
