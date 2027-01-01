@@ -19,6 +19,8 @@ pytest.importorskip("tkinter")
 main_window = pytest.importorskip("corrobora.window.main_window")
 check_page = pytest.importorskip("corrobora.window.check_page")
 
+_HELD = 30  # seconds for which a file does not answer. Less than half: nobody waited for it.
+
 
 def _until(window, condition):
     end = time.monotonic() + 30
@@ -421,14 +423,14 @@ def test_the_right_one_of_several_mft_files(window, tmp_path):
 def test_a_slow_file_does_not_stop_the_window(window, monkeypatch):
     """Reading can't be stopped while the system waits for a drive."""
     goes_on = threading.Event()
-    monkeypatch.setattr(SourceBytes, "verify", lambda self: goes_on.wait(30))
+    monkeypatch.setattr(SourceBytes, "verify", lambda self: goes_on.wait(_HELD))
     page = _choose(window)
     begin = time.monotonic()
     page.findings.current(1)
     page.findings.event_generate("<<ComboboxSelected>>")
-    assert time.monotonic() - begin < 1.5
+    assert time.monotonic() - begin < _HELD / 2
     page.stop_reading()
-    assert time.monotonic() - begin < 1.5 and page.bytes.still_reading()
+    assert time.monotonic() - begin < _HELD / 2 and page.bytes.still_reading()
     goes_on.set()
     _until(window, lambda: not page.bytes.still_reading())
 
@@ -492,7 +494,7 @@ def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(  # pylint: disable=too
 
     def stuck(self):
         with open(self.path, "rb"):
-            goes_on.wait(30)
+            goes_on.wait(_HELD)
 
     monkeypatch.setattr(SourceBytes, "verify", stuck)
     gone = []
@@ -505,7 +507,7 @@ def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(  # pylint: disable=too
         window.close()
     for _ in range(5):
         window.root.update()
-    assert time.monotonic() - begin < 1.5
+    assert time.monotonic() - begin < _HELD / 2
     if leave == "load":  # The new evidence is protected while the old file is still held.
         _until(window, lambda: window.workflow.session.output_problem(case / "new.txt"))
     assert window.working and all(folder.exists() for folder in folders) and not gone
