@@ -20,6 +20,7 @@ from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
+from .pictures import set_icon
 from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
 from .speech import Speech
@@ -67,6 +68,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self._job: Job | None = None
         self._visited: set[str] = set()
         root.title(_TITLE)
+        set_icon(root)
         self._size()
         self._build_bar()
         self.steps = StepBar(root, self.theme, STEPS, self.go)

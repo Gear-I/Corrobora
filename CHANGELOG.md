@@ -36,6 +36,9 @@ commands, output formats, and APIs may change between minor releases.
     percentage.
   - No file is ever replaced, and no longer with a question either.
   - A profile with an unknown name is refused, as by `corrobora-case`.
+  - The logo is on the first page only, and the window has a new icon.
+- The logo shows `PF` for Prefetch in its first box, no longer the symbol of
+  Windows.
 
 ### Added
 
