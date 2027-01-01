@@ -214,6 +214,22 @@ def test_menu_of_the_title_bar_is_left_to_windows(root, monkeypatch, from_title,
     assert len(edges_of) == painted
 
 
+def test_menu_bar_exists_even_if_tk_did_not_find_its_command(root):
+    """Tk looks it up in a list. This is the state after the list could not be read."""
+    root.tk.eval("auto_load_index; array unset ::auto_index *MenuDup*")
+    _with_menu(root, "dark")
+
+    assert "#" in root.tk.eval("winfo children ."), "Tk made no menu bar"
+
+
+def test_missing_menu_command_is_reported(root, monkeypatch):
+    """A window without its menu bar must not open silently."""
+    monkeypatch.setattr(theme_module.time, "sleep", lambda _: None)
+    root.tk.eval("set ::tk_library nowhere")
+    with pytest.raises(tk.TclError, match="could not load its command"):
+        theme_module.Theme(root, "dark")
+
+
 def test_opened_menus_are_dark_and_get_the_usual_colours_back(root):
     """Tk paints these menus itself."""
     usual = str(tk.Menu(root).cget("background"))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import time
 import tkinter as tk
 from types import MappingProxyType
 
@@ -70,6 +71,23 @@ def contrast_colours() -> dict[str, str] | None:
     }
 
 
+def load_menu_command(root: tk.Misc) -> None:
+    """Makes sure that Tk can show a menu bar.
+
+    Tk reads the command for this from a file when the first menu bar is set. On Windows,
+    opening that file was seen to fail for a moment. Tk does not try again and reports
+    nothing, and the window has no menu bar.
+    """
+    for _ in range(20):
+        if root.tk.eval("info commands ::tk::MenuDup"):
+            return
+        try:
+            root.tk.eval("source [file join $::tk_library tearoff.tcl]")
+        except tk.TclError:
+            time.sleep(0.05)
+    raise tk.TclError("Tk could not load its command for menu bars, tearoff.tcl")
+
+
 class Theme:
     """The colours of one window. A contrast theme of Windows always wins."""
 
@@ -80,6 +98,7 @@ class Theme:
         self.contrast: dict[str, str] | None = None
         self.colours = dict(LIGHT)
         self._menus: list[tk.Menu] = []
+        load_menu_command(root)
         self.apply(mode)
         # Tk makes the outer window, which has the title and the menu bar, when it is shown.
         root.bind("<Map>", self._shown, add="+")
