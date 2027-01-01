@@ -78,8 +78,9 @@ interpretation to the examiner.
   another tool, then compare it with one value of a finding, and save your own
   result. See [Check a finding by hand](#check-a-finding-by-hand).
   It needs no extra package, only Tkinter, which comes with Python (on Debian
-  and Ubuntu: `sudo apt install python3-tk`). **This window is new and was not
-  yet checked by hand.** It replaces the PyQt5 window.
+  and Ubuntu: `sudo apt install python3-tk`). **This window is new. By hand,
+  the maintainer checked only two values of one record in it.** It replaces the
+  PyQt5 window.
 - **Chronoscope plugin** -- with
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its
   timeline builder uses Corrobora's Prefetch and Registry parsers too.

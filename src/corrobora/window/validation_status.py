@@ -21,7 +21,8 @@ Checks by the maintainer: some results of the commands and the HTML report were 
 hand with the bytes of public test files. Each of these checks counts for one version and a \
 few records. They are not independent.
 
-This window: not checked by hand yet, also not with a screen reader.
+This window: the maintainer checked two values of one record by hand, on the page "Manual \
+check". Nothing else was checked by hand, and nothing with a screen reader.
 
 Automated tests: they run for every change. They show that the program does what was \
 intended with known input. They don't show that a finding is right.

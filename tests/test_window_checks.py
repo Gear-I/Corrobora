@@ -289,5 +289,6 @@ def test_the_status_claims_nothing():
     """It must say what is missing, and give no total."""
     text = status_text()
     assert "not validated" in text and "Independent review: none" in text
-    assert "not checked by hand" in text and "%" not in text and "\\" not in text
+    assert "two values of one record by hand" in text and "Nothing else was checked" in text
+    assert "nothing with a screen reader" in text and "%" not in text and "\\" not in text
     assert len(OUTCOMES) == 5

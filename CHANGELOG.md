@@ -29,8 +29,9 @@ commands, output formats, and APIs may change between minor releases.
 - **`corrobora-gui` opens a new window, and the PyQt5 window is gone.** The extra
   `gui` and the module `corrobora.parsers.corrobora_gui` no longer exist. The
   new window needs only Tkinter, which comes with Python; on Debian and Ubuntu,
-  it is the package `python3-tk`. The analysis and the report are the same. It
-  was not yet checked by hand. Different from before:
+  it is the package `python3-tk`. The analysis and the report are the same. By
+  hand, the maintainer checked only two values of one record in it. Different
+  from before:
   - Applications show in how many artifact types a name was found, no longer a
     percentage.
   - No file is ever replaced, and no longer with a question either.
