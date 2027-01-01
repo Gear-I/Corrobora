@@ -13,15 +13,16 @@ from .pages import Window
 from .session import SessionError
 from .source_bytes import (
     RECORD_SIZE, WIDTH, Place, SourceBytes, as_number, as_time, find_value, lines,
-    touches_sector_end,
+    own_number, touches_sector_end,
 )
 
 _LINES = 8
 _POLL = 50  # milliseconds
+_LONGEST_WAIT = 2.0  # seconds
 _HEX, _TEXT = 12, 62  # the columns where the bytes and their text begin
 _CAUTION = (
-    "The file has the same hash as in the analysis. The 8 bytes are read as a time at any "
-    "position. At a wrong position, the time is wrong too."
+    "When it was opened here, the file had the same hash as in the analysis. The 8 bytes are read "
+    "as a time at any position. At a wrong position, the time is wrong too."
 )
 
 
@@ -41,9 +42,11 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         self._top = 0  # the first line on screen
         self._usable = True
         self._job: Job | None = None
+        self._ending: list[Job] = []  # They were told to stop.
         self._record: int | None = None
         self._value = ""
         self._places: list[Place] = []
+        self._says: int | None = None  # which number the record gives itself
         self._moved = self._went_to_value = False
         self._build_controls()
         self._build_bytes()
@@ -136,18 +139,23 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         self.frame.after(_POLL, self._poll, self._job)
 
     def close(self, reason: str) -> None:
-        """Shows no bytes, and says why. Nothing reads the file any more afterwards."""
+        """Shows no bytes, and says why."""
         if self.source:
             self.source.stop()
         job, self._job, self.source = self._job, None, None
-        if job:  # An extracted file can't be deleted as long as it is read.
-            job.wait()
+        self._ending = [one for one in (*self._ending, job) if one and not one.ended]
         self._places = []
+        self._says = None
         self._moved = self._went_to_value = False
         self.at = self._top = 0
         self.wanted.set("")
         self._tell(reason)
         self._show()
+
+    def wait(self) -> None:
+        """Until no file is read: an extracted one can't be deleted before. Not for long."""
+        for job in self._ending:
+            job.wait(_LONGEST_WAIT)
 
     def switch(self, usable: bool) -> None:
         """While the program works, nothing can be changed."""
@@ -182,6 +190,7 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         if self._job:
             return
         self._places = []
+        self._says = None
         self.move((self._record or 0) * RECORD_SIZE)
         self._moved = self._went_to_value = False
 
@@ -231,10 +240,10 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         start = self._record * RECORD_SIZE
         record = self._read(start, RECORD_SIZE)
         if self.source is None:  # The file changed, or can't be read any more.
-            self.window.speech.announce(self.message.cget("text"))
             return
         try:
-            self._places = find_value(record, start, self._record, self._value)
+            self._places = find_value(record, start, self._value)
+            self._says = own_number(record)
         except SessionError as error:
             self._tell(_reason(error), True)
             return
@@ -317,6 +326,7 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
             return self.source.read(position, count)
         except (SessionError, OSError) as error:
             self.close(_reason(error))
+            self.window.speech.announce(_reason(error))
             return b""
 
     def _eight(self) -> bytes:
@@ -368,6 +378,11 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
                     f", one of {len(self._places)} names in this record. The analysis uses the "
                     f"{self._places[0].kind}."
                 )
+            )
+        if place and self._says not in (None, self._record):
+            told.append(
+                f"This is record {self._record:,} by its place in the file, as the analysis "
+                f"counts. The record itself says that it is number {self._says:,}."
             )
         if self._in_record() and touches_sector_end(self.at):
             told.append(

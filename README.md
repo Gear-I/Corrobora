@@ -575,10 +575,14 @@ The **byte view** shows the file from any position, and reads the 8 bytes there 
 a number and as a Windows time in UTC. It compares the hash of the file first, and
 shows nothing if the file changed after the analysis. The file is only read. "Go to
 this value" finds the times of `$MFT` findings by the structure of the record, with
-code of its own, not with the parser of the analysis. A record with several names
+code of its own, not with the parser of the analysis. In a damaged record, it finds
+none. If a record gives itself another number than its place in the file, the page
+says so. A record with several names
 has these times for each of them; the page says which one the analysis uses. Other
 values have no position yet. The saved check has the 8 bytes, their position, and
-whether "Go to this value" was used. The byte view is part of Corrobora, so for a
+whether "Go to this value" was used. Reading a time here does not count as having
+seen Corrobora's value. While the file is open, a change of its size, time or place
+is noticed, but on Windows not one that keeps the size and sets the time back. The byte view is part of Corrobora, so for a
 validation, use another tool.
 
 Corrobora never fills in a result, and a check changes no finding. Your answers

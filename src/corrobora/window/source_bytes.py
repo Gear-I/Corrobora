@@ -36,7 +36,7 @@ class SourceBytes:
     def __init__(self, path: str | Path, sha256: str | None) -> None:
         self.path, self.sha256 = Path(path), sha256
         self.size = 0
-        self._state: tuple[int, int] | None = None
+        self._state: tuple[int, ...] | None = None
         self._stop = threading.Event()
 
     def verify(self) -> None:
@@ -82,9 +82,13 @@ class SourceBytes:
 _CHANGED = "The file is not the same as in the analysis, so its bytes are not shown."
 
 
-def _state(handle: int) -> tuple[int, int]:
+def _state(handle: int) -> tuple[int, ...]:
+    """What tells of a change without reading the whole file again.
+
+    Windows does not tell of one that keeps the size and sets the time back.
+    """
     found = os.fstat(handle)
-    return found.st_size, found.st_mtime_ns
+    return found.st_size, found.st_mtime_ns, found.st_ctime_ns, found.st_dev, found.st_ino
 
 
 class Place(NamedTuple):
@@ -94,7 +98,7 @@ class Place(NamedTuple):
     kind: str  # of the name that it belongs to, if it belongs to one
 
 
-def find_value(record: bytes, start: int, number: int, value_name: str) -> list[Place]:
+def find_value(record: bytes, start: int, value_name: str) -> list[Place]:
     """Where a record has a time. If it has several names, the one the analysis uses is first.
 
     Only the structure of the record is followed. The time itself is never searched for.
@@ -102,7 +106,6 @@ def find_value(record: bytes, start: int, number: int, value_name: str) -> list[
     Args:
         record: The bytes of the record, as they are in the file.
         start: Where the record starts in the file.
-        number: The number of the record.
         value_name: What a finding calls the time.
 
     Raises:
@@ -112,8 +115,6 @@ def find_value(record: bytes, start: int, number: int, value_name: str) -> list[
     if not wanted or wanted[2] not in _TIMES:
         raise SessionError("Corrobora can't say where this value is.")
     record = _with_real_ends(record)
-    if int.from_bytes(record[44:48], "little") != number:
-        raise SessionError(f"Record {number:,} is not at this position in this file.")
     is_name = wanted[1] == "FILE_NAME"
     found: list[tuple[int, Place]] = []
     for content, size in _contents(record, _ATTRIBUTES[wanted[1]]):
@@ -127,6 +128,11 @@ def find_value(record: bytes, start: int, number: int, value_name: str) -> list[
     if not found:
         raise SessionError("The record does not have this value.")
     return [place for _, place in sorted(found, key=lambda one: one[0])]
+
+
+def own_number(record: bytes) -> int | None:
+    """Which number the record says it has. Before NTFS 3.1, none is stored."""
+    return _number(record, 44, 4) if _number(record, 4, 2) >= 48 else None
 
 
 def _with_real_ends(record: bytes) -> bytes:
@@ -150,9 +156,9 @@ def _contents(record: bytes, wanted: int) -> list[tuple[int, int]]:
     """Where the contents of each attribute of this type begin, and how long they are."""
     found = []
     at = _number(record, 20, 2)
-    while at + 4 <= len(record) and _number(record, at, 4) not in (_END, 0):
+    while _number(record, at, 4) != _END:
         length = _number(record, at + 4, 4)
-        if length < 24 or at + length > len(record):
+        if length < 24 or at + length > len(record):  # also if the list has no end
             raise SessionError("The record is damaged. Its values can't be located.")
         if _number(record, at, 4) == wanted and record[at + 8] == 0:  # kept in the record
             size, begins = _number(record, at + 16, 4), _number(record, at + 20, 2)

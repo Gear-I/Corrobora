@@ -35,7 +35,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self._was_visible = False
         self._working = False
         self._opened: tuple[int, str] | None = None
-        self._listed: Results | None = None  # whose findings can be chosen
+        self._listed: tuple[Results | None, bool] = (None, False)  # what can be chosen
         self._bytes_shown: dict[str, Any] | None = None
         self._build_source()
         self._build_observation()
@@ -189,13 +189,15 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         """Closes the evidence file, such as before an extracted one is deleted."""
         self._opened = None
         self.bytes.close("")
+        self.bytes.wait()
 
     def _list_findings(self) -> None:
         """A name for each finding. It tells none of its values."""
         results = self.checks.results
-        if results is self._listed:
+        listed = (results, self.workflow.relative_paths)
+        if results is self._listed[0] and listed[1] == self._listed[1]:
             return
-        self._listed = results
+        self._listed = listed
         self.findings.configure(values=[
             visible(self.workflow.shown(", ".join(
                 (f"{number}  {finding.rule_name}", *places(finding)[:1])
@@ -227,7 +229,8 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             self.findings.set("")
             self.files.configure(values=[])
             self.file_row.pack_forget()
-            self.stop_reading()
+            self._opened = None
+            self.bytes.close("")
             self.box.configure(values=[])
             self.box.set("")
             self.position.configure(text="")
@@ -277,8 +280,10 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             return
         path = self.finding.source_paths[self.files.current()]
         hashes = {file.path: file.sha256 for file in self.checks.results.coverage.source_files}
+        in_this = self.files.current() == self._file_of_record(self.finding)
         self.bytes.open(
-            SourceBytes(path, hashes.get(path)), self.point.record, self.point.name
+            SourceBytes(path, hashes.get(path)), self.point.record if in_this else None,
+            self.point.name,
         )
 
     def _show_saved(self) -> None:

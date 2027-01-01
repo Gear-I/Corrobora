@@ -13,7 +13,7 @@ from corrobora.window import source_bytes
 from corrobora.window.checks import points, same_time
 from corrobora.window.session import SessionError
 from corrobora.window.source_bytes import (
-    SourceBytes, as_number, as_time, find_value, lines, touches_sector_end,
+    SourceBytes, as_number, as_time, find_value, lines, own_number, touches_sector_end,
 )
 from corrobora.window.workflow import Workflow
 
@@ -41,7 +41,7 @@ def test_every_time_is_found_and_is_the_one_of_the_analysis(session, case, data)
             if not point.name.startswith(("$FILE_NAME ", "Older $STANDARD_INFORMATION ")):
                 continue
             start = point.record * 1024
-            places = find_value(source.read(start, 1024), start, point.record, point.name)
+            places = find_value(source.read(start, 1024), start, point.name)
             shown = as_time(as_number(source.read(places[0].position, 8)))
             assert data[places[0].position:][:8] == source.read(places[0].position, 8)
             compared += 1
@@ -55,28 +55,39 @@ def test_a_record_with_two_names(data):
     """The first place is the one that the analysis uses."""
     start = 92 * 1024
     record = data[start:start + 1024]
-    places = find_value(record, start, 92, "$FILE_NAME creation_time")
+    places = find_value(record, start, "$FILE_NAME creation_time")
     assert [(one.position, one.kind) for one in places] == [
         (0x17130, "long name"), (0x170B8, "short DOS name"),
     ]
-    [place] = find_value(record, start, 92, "Older $STANDARD_INFORMATION access_time")
+    [place] = find_value(record, start, "Older $STANDARD_INFORMATION access_time")
     assert place.position == 0x17050 + 24 and not place.kind
 
 
 @pytest.mark.parametrize("at, new, reason", [
     (0, b"BAAD", "no intact record"),
-    (44, b"\x5d", "not at this position"),
     (510, b"\xee\xee", "damaged"),  # the end of the first sector
     (6, b"\x01", "damaged"),
     (0x98 + 4, b"\x01\x00", "damaged"),  # the length of the attribute
     (0x98 + 4, b"\xff\xff", "damaged"),
+    (0x2F0, bytes(8), "damaged"),  # the end of the list
 ])
 def test_a_damaged_record_gives_no_position(data, at, new, reason):
     """A wrong position would be worse than none."""
     record = bytearray(data[92 * 1024:93 * 1024])
     record[at:at + len(new)] = new
     with pytest.raises(SessionError, match=reason):
-        find_value(bytes(record), 92 * 1024, 92, "$FILE_NAME creation_time")
+        find_value(bytes(record), 92 * 1024, "$FILE_NAME creation_time")
+
+
+def test_a_record_says_its_number(data):
+    """The analysis counts by the place in the file, and both can be different."""
+    record = bytearray(data[92 * 1024:93 * 1024])
+    assert own_number(record) == 92
+    record[44] = 7
+    assert own_number(record) == 7
+    assert find_value(bytes(record), 92 * 1024, "$FILE_NAME creation_time")
+    record[4] = 42  # Older records have other data there.
+    assert own_number(record) is None
 
 
 def test_what_has_no_position(data):
@@ -84,9 +95,9 @@ def test_what_has_no_position(data):
     record = data[92 * 1024:93 * 1024]
     for name in ("Whole finding", "$FILE_NAME size", "Statement 2"):
         with pytest.raises(SessionError, match="can't say"):
-            find_value(record, 92 * 1024, 92, name)
+            find_value(record, 92 * 1024, name)
     with pytest.raises(SessionError, match="no intact record"):
-        find_value(record[:500], 92 * 1024, 92, "$FILE_NAME creation_time")
+        find_value(record[:500], 92 * 1024, "$FILE_NAME creation_time")
 
 
 def test_only_the_analyzed_file_is_read(case, tmp_path):

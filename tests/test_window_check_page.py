@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import threading
 import time
+from pathlib import Path
 from unittest import mock
 
 import pytest
 
 from corrobora.window.checks import DISCREPANCY, points
+from corrobora.window.source_bytes import SourceBytes
 
 pytest.importorskip("tkinter")
 main_window = pytest.importorskip("corrobora.window.main_window")
@@ -338,7 +342,10 @@ def test_bytes_of_a_changed_file_are_not_shown(window, case):
     path = case / "$MFT"
     original, times = path.read_bytes(), path.stat()
     path.write_bytes(original + b"\0")
+    said = []
+    window.speech.announce = said.append
     view.to_value.invoke()
+    assert len(said) == 1 and "not the same" in said[0]
     # Looked at first: asking for the bytes would read the file again.
     assert _shown(view.text).strip() == "" and view.meaning.cget("text") == ""
     assert view.shown() is None and "not the same" in view.message.cget("text")
@@ -354,6 +361,66 @@ def test_bytes_of_a_changed_file_are_not_shown(window, case):
     page.findings.current(0)
     page.findings.event_generate("<<ComboboxSelected>>")
     assert _opened(window, page).source.size == len(original)
+
+
+def test_only_the_file_with_the_record_has_its_position(window, tmp_path):
+    """A finding can name other files too, such as a ZIP with the same time."""
+    page = _choose(window)
+    finding = page.finding
+    other = tmp_path / "other.zip"
+    other.write_bytes(b"PK" + bytes(200_000))
+    with mock.patch.object(check_page, "SourceBytes", lambda path, _hash: SourceBytes(
+        path, hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    )):
+        object.__setattr__(finding, "source_paths", (*finding.source_paths, str(other)))
+        page.refresh()
+        view = _opened(window, page)
+        assert view.at == 92 * 1024 and view.to_value.instate(["!disabled"])
+        for number, name, state in ((1, other.name, "disabled"), (0, "$MFT", "!disabled")):
+            page.files.current(number)
+            page.files.event_generate("<<ComboboxSelected>>")
+            _opened(window, page)
+            assert view.source.path.name == name
+            assert view.to_value.instate([state]) and view.to_record.instate([state])
+            assert view.at == (0 if number else 92 * 1024)
+
+
+def test_a_slow_file_does_not_stop_the_window(window, monkeypatch):
+    """Reading can't be stopped while the system waits for a drive."""
+    goes_on = threading.Event()
+    monkeypatch.setattr(SourceBytes, "verify", lambda self: goes_on.wait(30))
+    page = _choose(window)
+    begin = time.monotonic()
+    page.findings.current(1)
+    page.findings.event_generate("<<ComboboxSelected>>")
+    assert time.monotonic() - begin < 1.5
+    page.stop_reading()
+    assert time.monotonic() - begin < 10
+    goes_on.set()
+
+
+def test_the_record_can_have_another_number(window):
+    """It is shown, and does not prevent the check."""
+    page = _choose(window)
+    view = _opened(window, page)
+    view.to_value.invoke()
+    assert "by its place" not in view.meaning.cget("text")
+    monkey = mock.patch("corrobora.window.byte_view.own_number", return_value=7)
+    with monkey:
+        view.to_value.invoke()
+    assert "says that it is number 7." in view.meaning.cget("text")
+
+
+def test_list_of_findings_follows_the_choice_of_paths(window):
+    """Some of its names have a path."""
+    page = _choose(window)
+    with mock.patch.object(window.workflow, "shown", lambda text: f"short {text}"):
+        window.workflow.relative_paths = True
+        page.refresh()
+    assert all(name.startswith("short ") for name in page.findings["values"])
+    window.workflow.relative_paths = False
+    page.refresh()
+    assert not any(name.startswith("short ") for name in page.findings["values"])
 
 
 def test_extracted_files_can_be_shown_and_are_still_deleted(window, zipped):
