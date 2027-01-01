@@ -91,6 +91,7 @@ from .sample_mft import generate_sample_mft_bytes  # pylint: disable=wrong-impor
 from .source_files import (  # pylint: disable=wrong-import-position
     HASH_NOTES,
     RunCoverage,
+    evidence_problem,
     is_inside,
     mark_partial_copies,
 )
@@ -1758,7 +1759,7 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
             self, "Save module selection profile", "corrobora_profile.json",
             "JSON files (*.json)",
         )
-        if not target:
+        if not target or self._refuse_evidence_target(target):
             return
         profile = {
             "artifact_categories": {
@@ -2324,14 +2325,14 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                 "Use 'Export a Copy...' to save a report manually."
             )
             return
-        if self._refuse_evidence_target(output_dir):
+        target = output_dir / f"corrobora_report_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.html"
+        if self._refuse_evidence_target(target):
             return
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             logger.error("Could not create output folder %s: %s", output_dir, exc)
             return
-        target = output_dir / f"corrobora_report_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.html"
         try:
             target.write_text(
                 findings_to_html(
@@ -2573,16 +2574,17 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
         QMessageBox.information(self, "Export complete", f"Report saved to:\n{target}")
 
     def _refuse_evidence_target(self, target: str | Path) -> bool:
-        """Refuse, with a message, to write into the loaded evidence source."""
-        if self._case_path is None or not is_inside(self._case_path, target):
+        """Refuse, with a message, to write into the loaded evidence source.
+
+        Uses the commands' check, so all parts of a split image are covered.
+        """
+        if self._case_path is None:
             return False
-        logger.error("Not saved: %s is inside the evidence source.", target)
-        QMessageBox.critical(
-            self,
-            "Not saved",
-            "That location is inside the evidence source, which Corrobora does not "
-            f"write to. Choose another folder.\n\n{target}",
-        )
+        problem = evidence_problem("Corrobora", target, [self._case_path])
+        if problem is None:
+            return False
+        logger.error("Not saved. %s", problem)
+        QMessageBox.critical(self, "Not saved", f"{problem}\n\nChoose another folder.")
         return True
 
     def _open_report(self) -> None:

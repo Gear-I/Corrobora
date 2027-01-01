@@ -57,7 +57,8 @@ commands, output formats, and APIs may change between minor releases.
 - **All files of a disk image that consists of several are now protected
   from being chosen as the output or log file**, such as `Disk.E02` next to
   `Disk.E01`, or the files that a VMDK names. Only the file given was
-  protected. The GUI doesn't protect them yet.
+  protected. This also applies to the GUI, for reports, profiles and the
+  sample `$MFT`. Before, it could save a profile into the evidence.
 - On Windows, an output or log file named like `Disk.E01:x` is refused. It
   would have been stored as a part of `Disk.E01`.
 - If a run fails, is interrupted or the disk is full, an existing output file
