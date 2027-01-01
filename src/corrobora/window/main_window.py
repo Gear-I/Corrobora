@@ -1,6 +1,6 @@
 """The main window: steps, a page, and a bar that says what is missing.
 
-``corrobora-gui-tk`` opens it. ``corrobora-gui`` still opens the PyQt5 window.
+``corrobora-gui`` opens it.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any
 
 from ..parsers.case_ingest import InvalidCasePathError
 from .job import Job
-from .layout import Scrolled, StepBar, wrapped
+from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
@@ -93,7 +93,14 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         width = min(px(1100), root.winfo_screenwidth() - px(20))
         height = min(px(780), root.winfo_screenheight() - px(115))
         root.geometry(f"{width}x{height}")
-        root.minsize(min(px(640), width), min(px(420), height))
+
+        def smallest() -> None:
+            # With large text, the bars need more room, and the page must keep some.
+            part = (100 + self.theme.text_size) / 200
+            root.minsize(min(px(640 * part), width), min(px(420 * part), height))
+
+        after_theme(root, self.theme, smallest)
+        smallest()
 
     def _build_bar(self) -> None:
         px = self.theme.px

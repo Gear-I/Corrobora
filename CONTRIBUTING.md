@@ -35,7 +35,7 @@ are small, well-scoped changes with the relevant files and tests named.
 
 Recommended environment:
 
-- Python 3.11+ (see `pyproject.toml`'s `requires-python`; the desktop GUI and disk-image
+- Python 3.11+ (see `pyproject.toml`'s `requires-python`; the disk-image
   support depend on packages with prebuilt wheels for 3.11-3.13)
 - Visual Studio Code
 - Git
@@ -54,7 +54,7 @@ Install in editable mode, with the development extras:
 pip install -e ".[dev]"
 ```
 
-The `dev` extra includes the test runner, the linters, PyQt5 (for the GUI tests), and
+The `dev` extra includes the test runner, the linters, and
 Chronoscope (for the Chronoscope plugin tests). Without Chronoscope, those tests are
 skipped rather than failed, so a change that affects them can pass locally and fail in CI.
 Install `dev` before running the full suite.
@@ -63,12 +63,11 @@ The other extras, for capabilities you may not need for every change:
 
 | Extra | For |
 |---|---|
-| `gui` | The desktop GUI (`corrobora-gui`). PyQt5 is not a required dependency, so the command-line tools and the library don't need Qt. |
 | `chronoscope` | The Chronoscope plugin (`src/corrobora/chronoscope_plugin.py`). |
 | `progress` | Progress bars for large EVTX parses. |
 | `images` | Disk image ingestion (E01/EWF, VHD/VHDX, VMDK, raw/dd). |
 
-Install one with, for example, `pip install -e ".[gui]"`. See the README's Installation
+Install one with, for example, `pip install -e ".[images]"`. See the README's Installation
 section for details.
 
 ---
@@ -308,7 +307,7 @@ Corrobora currently supports:
   already-extracted evidence folder -- see the optional `images` extra
 - A Chronoscope plugin that puts Prefetch, registry, and BAM/DAM times on a Chronoscope
   timeline -- see the optional `chronoscope` extra
-- A PyQt5 desktop GUI (optional `gui` extra)
+- A Tkinter desktop GUI, without extra packages
 - HTML reporting
 
 Both program-execution corroboration and the rules engine (`corrobora-case --analyze`)

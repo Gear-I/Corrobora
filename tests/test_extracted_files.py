@@ -12,7 +12,6 @@ in https://github.com/AndrewRathbun/DFIRArtifactMuseum
 from __future__ import annotations
 
 import hashlib
-import logging
 import os
 import tempfile
 import zipfile
@@ -242,85 +241,3 @@ def test_the_python_functions_delete_them(public_zip, temp):
 
     api.corroborate_case(public_zip, timedelta(seconds=30))
     assert not list(temp.iterdir())
-
-
-# --------------------------------------------------------------------------
-# The window
-# --------------------------------------------------------------------------
-
-
-@pytest.fixture
-def window(temp, monkeypatch):  # pylint: disable=unused-argument
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    corrobora_gui = pytest.importorskip("corrobora.parsers.corrobora_gui")
-    for name in ("warning", "critical"):
-        monkeypatch.setattr(corrobora_gui.QMessageBox, name, lambda *_args: None)
-    root = logging.getLogger()
-    level, handlers = root.level, list(root.handlers)
-    app = corrobora_gui.QApplication.instance() or corrobora_gui.QApplication([])
-    shown = corrobora_gui.CorroboraMainWindow()
-    yield shown
-    root.setLevel(level)
-    root.handlers[:] = handlers
-    shown.close()
-    app.processEvents()
-
-
-def _extracted(temp: Path) -> set[str]:
-    return {path.name for path in temp.rglob("*.txt")}
-
-
-def test_the_window_deletes_them_with_the_next_case_and_on_closing(window, temp):
-    window._scan_evidence(str(_zip(temp.parent / "1.zip", "first.txt")))
-    assert _extracted(temp) == {"first.txt"}
-
-    window._scan_evidence(str(temp.parent / "missing.zip"))
-    assert _extracted(temp) == {"first.txt"}  # The first case is still loaded.
-
-    window._scan_evidence(str(_zip(temp.parent / "2.zip", "second.txt")))
-    assert _extracted(temp) == {"second.txt"}
-
-    window.remove_extracted_files()
-    assert not list(temp.iterdir())
-
-
-def test_the_window_waits_for_a_running_analysis(window, temp):
-    window._scan_evidence(str(_zip(temp.parent / "1.zip", "first.txt")))
-    window._analysis_running = True
-    window._scan_evidence(str(_zip(temp.parent / "2.zip", "second.txt")))
-    assert _extracted(temp) == {"first.txt", "second.txt"}
-
-    window._handle_analysis_result(_failed_outcome())
-    assert _extracted(temp) == {"second.txt"}
-
-
-def test_closing_waits_for_a_running_analysis(window, temp):
-    window._scan_evidence(str(_zip(temp.parent / "1.zip", "first.txt")))
-    window.show()
-    window._analysis_running = True
-
-    window.close()
-    assert window.isVisible()
-    assert "close again" in window.windowTitle()
-
-    window._handle_analysis_result(_failed_outcome())
-    assert not window.isVisible()
-
-
-@pytest.mark.parametrize("extracted", [True, False])
-def test_closing_does_not_always_wait(window, temp, extracted):
-    window._scan_evidence(str(_zip(temp.parent / "1.zip") if extracted else temp.parent))
-    window.show()
-    window._analysis_running = True
-
-    if extracted:
-        window.close()  # The second time, it closes at once.
-    window.close()
-    assert not window.isVisible()
-
-
-def _failed_outcome():
-    # pylint: disable-next=import-outside-toplevel
-    from corrobora.parsers.corrobora_gui import run_analysis
-
-    return run_analysis([], [], [], ["does not exist"], rules=[])

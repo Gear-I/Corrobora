@@ -32,7 +32,7 @@ What it would not support, whatever the results:
 |---|---|---|
 | Commands | `corrobora-mft`, `corrobora-case --analyze`, `corrobora-corroborate` | The GUI, `corrobora-correlate`, the Hindsight link, Chronoscope and Crush |
 | Findings | `mft_si_older_than_fn`, with the ZIP match | The other rules |
-| Results | *Corroborated*, *Partially Corroborated*, *Needs Review* | Application Corroboration scores (GUI) |
+| Results | *Corroborated*, *Partially Corroborated*, *Needs Review* | The list of applications (GUI) |
 | Input | Case folders and raw disk images | Case ZIPs, E01, VHD/VHDX and VMDK images, damaged images |
 | Systems | Windows 10 and release builds of Windows 11, on NTFS with 1024-byte `$MFT` records | 4096-byte `$MFT` records, Windows Server, Windows 8.1 and older, ReFS |
 

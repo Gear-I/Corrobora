@@ -159,7 +159,8 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
 
     def shown(self, text: str) -> str:
         """A text about the results or from the log, as the examiner wants to see paths."""
-        # A drive has no folder to hide.
+        # A drive has no folder to hide. Without its name, other text would change too: paths in
+        # the evidence often start with the same letter.
         if self.case is None or not self.relative_paths or not self.case.source.name:
             return text
         return self._without_folder(self.case.display.scrub(text))
@@ -371,15 +372,13 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
             OSError: If it can't be written.
         """
         self._check_new_file(path)
-        with open(path, "xb") as handle:
-            try:
+        handle = open(path, "xb")  # pylint: disable=consider-using-with
+        try:
+            with handle:
                 handle.write(generate_sample_mft_bytes())
-                handle.flush()
-                return
-            except OSError as error:
-                problem = error
-        Path(path).unlink(missing_ok=True)  # It was made just now, and is incomplete.
-        raise problem
+        except OSError:  # A full disk can also be noticed by the closing.
+            Path(path).unlink(missing_ok=True)  # It was made just now, and is incomplete.
+            raise
 
     def _check_new_file(self, path: str | Path) -> None:
         problem = self.session.output_problem(path)
@@ -390,7 +389,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
         return {name: value.strip() for name, value in self.case_data.items()}
 
     def load_profile(self, path: str | Path) -> None:
-        """Take over a saved selection, also one of the PyQt5 window.
+        """Take over a saved selection, also one of an earlier version.
 
         Raises:
             OSError: If the file can't be read.

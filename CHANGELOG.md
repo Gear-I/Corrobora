@@ -26,12 +26,18 @@ commands, output formats, and APIs may change between minor releases.
   work either, because of `--record-times`. For `corrobora-case`, `--a` for
   `--analyze` and `--l` for `--log-file` no longer work, because of `--artifact`,
   `--applications` and `--list-rules`.
+- **`corrobora-gui` opens a new window, and the PyQt5 window is gone.** The extra
+  `gui` and the module `corrobora.parsers.corrobora_gui` no longer exist. The
+  new window needs only Tkinter, which comes with Python; on Debian and Ubuntu,
+  it is the package `python3-tk`. The analysis and the report are the same. It
+  was not yet checked by hand. Different from before:
+  - Applications show in how many artifact types a name was found, no longer a
+    percentage.
+  - No file is ever replaced, and no longer with a question either.
+  - A profile with an unknown name is refused, as by `corrobora-case`.
 
 ### Added
 
-- `corrobora-gui-tk` opens a new window, a preview that is meant to replace the
-  PyQt5 one. It needs only Tkinter, which comes with Python, and uses the same
-  analysis and report. `corrobora-gui` has not changed.
 - `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
   report without the GUI. `--case-data FILE` adds the examiner, case number,
   evidence number and notes.

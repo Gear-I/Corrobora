@@ -1,4 +1,4 @@
-"""``corrobora-gui-tk`` opens the new window, or says why it can't."""
+"""``corrobora-gui`` opens the window, or says why it can't."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ from corrobora.window.log_lines import LogLines
 
 
 def test_command_is_installed():
-    """Next to the PyQt5 window, which stays as it is."""
+    """Without any extra package."""
     setup = Path(__file__).parent.parent / "pyproject.toml"
-    commands = tomllib.loads(setup.read_text(encoding="utf-8"))["project"]["scripts"]
-    assert commands["corrobora-gui-tk"] == "corrobora.window.launcher:main"
-    assert commands["corrobora-gui"] == "corrobora.gui_launcher:main"
+    commands = tomllib.loads(setup.read_text(encoding="utf-8"))["project"]
+    assert commands["scripts"]["corrobora-gui"] == "corrobora.window.launcher:main"
+    assert "qt" not in str(commands).casefold()
 
 
 def test_missing_tkinter_is_explained(monkeypatch, capsys):

@@ -17,16 +17,14 @@ import sys
 import zipfile
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from unittest import mock
 
 import pytest
 
 from corrobora.correlation import cli
 from corrobora.parsers.Base import ArtifactType
-from corrobora.parsers import case_ingest, correlation_engine, corrobora_gui, evtx
+from corrobora.parsers import case_ingest, correlation_engine, evtx
+from corrobora.parsers.analysis import run_analysis
 from corrobora.parsers.case_ingest import discover_artifacts
-from corrobora.parsers.corrobora_gui import CorroboraMainWindow, run_analysis
 from corrobora.parsers.evtx import EvtxFileError, RecordParseFailure
 from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.parsers.source_files import (
@@ -39,6 +37,8 @@ from corrobora.parsers.source_files import (
     is_inside,
 )
 from corrobora.rules.html_report import findings_to_html
+from corrobora.rules.selection import Selection
+from corrobora.window.session import Session
 
 _BAD = b"not an artifact"
 _BAD_HASH = hashlib.sha256(_BAD).hexdigest()
@@ -232,8 +232,12 @@ def test_a_partial_copy_that_parses_is_incomplete_everywhere(tmp_path, monkeypat
     assert file["status"] == "incomplete"
     assert "partial copy" in file["reason"]
 
-    window = _finished_window(folder, tmp_path / "out", artifacts, [str(mft)])
-    [file] = window._last_coverage.source_files
+    monkeypatch.setattr(
+        "corrobora.window.session.load_case", lambda _path, **_options: artifacts
+    )
+    session = Session()
+    session.load(folder)
+    [file] = session.analyze(Selection()).coverage.source_files
     assert file.status is ReadStatus.INCOMPLETE
 
 
@@ -335,7 +339,7 @@ def test_parse_folder_reports_a_folder_it_cannot_list(tmp_path, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Findings HTML and the GUI
+# Findings HTML
 # --------------------------------------------------------------------------
 
 
@@ -371,111 +375,3 @@ def test_is_inside(tmp_path):
     assert is_inside(folder, folder / "new" / "sample_MFT")
     assert is_inside(folder, tmp_path / "other" / ".." / "case" / "x")
     assert not is_inside(folder, tmp_path / "case2" / "x")
-
-
-def _sample_window(case: Path) -> SimpleNamespace:
-    """What the sample dialog uses of the main window (no Qt needed)."""
-    window = SimpleNamespace(_case_path=str(case), _effective_output_dir=lambda: case)
-    window._refuse_evidence_target = lambda target: CorroboraMainWindow._refuse_evidence_target(
-        window, target
-    )
-    return window
-
-
-@pytest.mark.parametrize("inside", [True, False])
-def test_sample_mft_is_never_written_into_the_evidence(case, tmp_path, monkeypatch, inside):
-    target = (case if inside else tmp_path) / "sample_MFT"
-    suggested = []
-
-    def ask(_parent, _title, initial):
-        suggested.append(initial)
-        return str(target), ""
-
-    messages = []
-    monkeypatch.setattr(corrobora_gui.QFileDialog, "getSaveFileName", ask)
-    monkeypatch.setattr(
-        corrobora_gui.QMessageBox, "critical", lambda *args: messages.append("refused")
-    )
-    monkeypatch.setattr(
-        corrobora_gui.QMessageBox, "information", lambda *args: messages.append("saved")
-    )
-    before = sorted(case.iterdir())
-
-    CorroboraMainWindow._generate_sample_mft(_sample_window(case))
-
-    assert not is_inside(case, suggested[0])
-    assert sorted(case.iterdir()) == before
-    assert target.exists() is not inside
-    assert messages == ["refused" if inside else "saved"]
-
-
-def test_sample_mft_suggestion_when_home_is_the_evidence(case, monkeypatch):
-    suggested = []
-
-    def ask(_parent, _title, initial):
-        suggested.append(initial)
-        return "", ""
-
-    monkeypatch.setattr(corrobora_gui.QFileDialog, "getSaveFileName", ask)
-    monkeypatch.setattr(Path, "home", lambda: case)
-
-    CorroboraMainWindow._generate_sample_mft(_sample_window(case))
-
-    assert not is_inside(case, suggested[0])
-
-
-def _finished_window(case: Path, output: Path, artifacts=None, mft=()) -> mock.MagicMock:
-    """A stand-in for the main window at the end of a run without findings."""
-    window = mock.MagicMock(_case_path=str(case), _case_data={}, _run_skipped=("2 MFT file(s)",))
-    window._closing = False
-    window._run_artifacts = artifacts or discover_artifacts(case)
-    window._effective_output_dir.return_value = output
-    window._refuse_evidence_target = lambda target: CorroboraMainWindow._refuse_evidence_target(
-        window, target
-    )
-    window._auto_export = lambda findings: CorroboraMainWindow._auto_export(window, findings)
-    outcome = run_analysis([] if mft else [str(case / "Security.evtx")], [], [], list(mft))
-    assert not outcome.findings
-    CorroboraMainWindow._handle_analysis_result(window, outcome)
-    return window
-
-
-def test_gui_saves_a_report_of_unread_files_without_findings(case, tmp_path):
-    output = tmp_path / "out"
-
-    window = _finished_window(case, output)
-
-    [report] = output.glob("*.html")
-    document = report.read_text(encoding="utf-8")
-    assert "Failed: " in document and _BAD_HASH in document
-    assert "Not examined, by choice: 2 MFT file(s)" in document
-    window._export_button.setEnabled.assert_called_with(True)
-    assert "Not everything could be read" in window._status_label.setText.call_args[0][0]
-
-
-def test_gui_does_not_save_its_report_into_the_evidence(case, monkeypatch):
-    refused = mock.Mock()
-    monkeypatch.setattr(corrobora_gui.QMessageBox, "critical", refused)
-    before = sorted(case.iterdir())
-
-    _finished_window(case, case / "reports")
-
-    refused.assert_called_once()
-    assert sorted(case.iterdir()) == before
-
-
-def test_gui_describes_unchecked_categories(case):
-    items = {
-        field: mock.Mock(checkState=mock.Mock(return_value=state))
-        for field, state in (
-            ("evtx_paths", corrobora_gui.Qt.Checked),
-            ("registry_paths", corrobora_gui.Qt.Unchecked),
-            ("prefetch_paths", corrobora_gui.Qt.Checked),
-            ("mft_paths", corrobora_gui.Qt.Checked),
-        )
-    }
-    window = SimpleNamespace(_discovered=discover_artifacts(case), _artifact_items=items)
-
-    [text] = CorroboraMainWindow._skipped_categories(window)
-
-    assert text.startswith("1 ") and text.endswith("file(s)")

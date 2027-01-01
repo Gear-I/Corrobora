@@ -111,7 +111,7 @@ def _finished(window, case, tmp_path):
 
 
 def test_findings_are_searched_and_shown_in_full(finished):
-    """The details are those that the PyQt5 window shows."""
+    """The details are those of the record made with the earlier window."""
     page = finished.pages["results"]
     findings = page.lists["findings"]
     findings.table.select(0)
@@ -229,7 +229,7 @@ def test_without_a_saved_report_only_the_export_works(window, case):
 
 
 def test_sample_is_saved_outside_the_evidence(window, case, tmp_path, monkeypatch):
-    """The same invented file as in the PyQt5 window."""
+    """It overwrites nothing either."""
     _load(window, case)
     told = []
     monkeypatch.setattr(main_window.messagebox, "showinfo", lambda *text, **_: told.append(text))
@@ -532,6 +532,7 @@ def test_everything_can_be_reached_in_a_small_window(window, case, size):
         root.update()
         bottom = root.winfo_rooty() + root.winfo_height()
         assert window.back.winfo_rooty() + window.back.winfo_height() <= bottom
+        assert window.scrolled.canvas.winfo_height() > window.theme.px(100)
         page.first.focus_force()
         seen = []
         while (control := root.focus_get()) not in seen:

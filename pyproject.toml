@@ -38,10 +38,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The desktop GUI (corrobora-gui). Kept optional so the command-line
-# tools, the Chronoscope plugin, and programs that use Corrobora as a
-# library (e.g. a crush-analyze module) don't need Qt.
-gui = ["PyQt5>=5.15"]
 progress = ["tqdm>=4.60.0"]
 # Disk image support (E01/EWF, VHD/VHDX, VMDK, raw/dd) -- kept optional
 # since pytsk3 and the libyal image-format bindings are heavier
@@ -60,7 +56,6 @@ chronoscope = [
     "chronoscope-forensics[archives] @ https://github.com/Gear-I/Chronoscope/releases/download/v0.1.0a1/chronoscope_forensics-0.1.0a1-py3-none-any.whl",
 ]
 dev = [
-    "PyQt5>=5.15",
     "pytest>=8.0.0",
     "chronoscope-forensics[archives] @ https://github.com/Gear-I/Chronoscope/releases/download/v0.1.0a1/chronoscope_forensics-0.1.0a1-py3-none-any.whl",
     "ruff>=0.5.0",
@@ -88,9 +83,7 @@ corrobora-corroborate = "corrobora.correlation.cli:_main"
 corrobora-case = "corrobora.parsers.case_ingest:_main"
 corrobora-ez-import = "corrobora.parsers.ez_tool_importer:_main"
 corrobora-ez-run = "corrobora.parsers.ez_tool_orchestrator:_main"
-corrobora-gui = "corrobora.gui_launcher:main"
-# The new window, next to the PyQt5 one until it replaces it. Needs no extra package.
-corrobora-gui-tk = "corrobora.window.launcher:main"
+corrobora-gui = "corrobora.window.launcher:main"
 
 # --- Chronoscope parser plugins -----------------------------------------
 # With Chronoscope installed, `chronoscope ingest` also parses Prefetch
@@ -130,15 +123,9 @@ max-line-length = 100
 disable = ["duplicate-code"]
  
 [tool.pylint.main]
-# PyQt5's sip-based C extensions commonly trigger false no-member /
-# no-name-in-module findings (e.g. Qt.AlignCenter, pyqtSignal); allow-listing
-# lets pylint import them for real introspection instead of guessing.
+# Lets pylint import these C extensions instead of guessing what is in them.
 extension-pkg-allow-list = [
     "pyscca",
-    "PyQt5",
-    "PyQt5.QtCore",
-    "PyQt5.QtGui",
-    "PyQt5.QtWidgets",
     "pytsk3",
     "pyewf",
     "pyvhdi",

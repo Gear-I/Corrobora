@@ -67,22 +67,16 @@ interpretation to the examiner.
   of an already-extracted folder; known artifacts are extracted
   straight out of the image's NTFS filesystem, no mounting required.
   Requires `pip install corrobora[images]`.
-- **Desktop GUI** -- a PyQt5 application for running the full pipeline
-  interactively: point it at one evidence source, choose which
-  artifact and validation-rule categories to run, and browse
-  the results. When an output folder is set and there are findings, they
-  are also saved as HTML. A rule finding's weight is a fixed number for
-  that kind of finding, not a probability.
-  Enter a correlation window next to **Process** to also run
-  program-execution corroboration; selecting a program shows its full
-  report and every evidence record. Requires `pip install corrobora[gui]`.
-- **New desktop window (preview)** -- `corrobora-gui-tk` opens the window
-  that is meant to replace the PyQt5 one. It needs no extra package, only
-  Tkinter, which comes with Python (on Debian and Ubuntu:
-  `sudo apt install python3-tk`). It uses the same analysis and the same
-  report. Findings, programs, applications and files are in tables that can
-  be searched. **It was not yet checked by hand.** `corrobora-gui` still opens
-  the PyQt5 window.
+- **Desktop GUI** -- `corrobora-gui` leads through the analysis in steps:
+  choose one evidence source, the artifact types and the rules, and look
+  through the results in tables that can be searched. When a folder for the
+  report is set, it is also saved as HTML. A rule finding's weight is a fixed
+  number for that kind of finding, not a probability.
+  Enter a time window to also compare the sources of program execution;
+  selecting a program shows its full report and every evidence record.
+  It needs no extra package, only Tkinter, which comes with Python (on Debian
+  and Ubuntu: `sudo apt install python3-tk`). **This window is new and was not
+  yet checked by hand.** It replaces the PyQt5 window.
 - **Chronoscope plugin** -- with
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its
   timeline builder uses Corrobora's Prefetch and Registry parsers too.
@@ -155,11 +149,7 @@ every platform.
 
    This installs Corrobora's dependencies (`python-evtx`,
    `python-registry`, `libscca-python`) and registers the commands
-   listed below. The desktop GUI also needs PyQt5, which is optional:
-
-   ```powershell
-   pip install -e ".[gui]"
-   ```
+   listed below.
 
 5. Verify it installed correctly:
 
@@ -181,11 +171,9 @@ every platform.
 | `Corrobora-correlate` | Run the full cross-artifact correlation engine |
 | `Corrobora-case` | Auto-discover artifacts in a case folder, `.zip`, or disk image |
 | `Corrobora-corroborate` | Check whether Prefetch, EVTX, Registry (BAM/DAM), and UserAssist corroborate program execution |
-| `Corrobora-gui` | Launch the desktop GUI (needs the `gui` extra) |
-| `Corrobora-gui-tk` | Launch the new desktop window, a preview (needs Tkinter) |
+| `Corrobora-gui` | Launch the desktop GUI (needs Tkinter) |
 
-For development (running the test suite and linters; includes PyQt5 for
-the GUI tests):
+For development (running the test suite and linters):
 
 ```powershell
 pip install -e ".[dev]"
@@ -291,9 +279,6 @@ Corrobora-corroborate "C:\triage\case001" --window 300 --hindsight "C:\work\hind
 
 # Launch the GUI
 Corrobora-gui
-
-# Launch the new window, a preview
-Corrobora-gui-tk
 ```
 
 ### Unread files, hashes and exit codes
@@ -386,9 +371,8 @@ These rules apply to `--output` of `Corrobora-case` and
 Write output to a separate folder all the same. Not recognized are other
 files next to a single evidence file, and a hard link outside a case folder
 to a file inside it. With `--force`, such a link is replaced by the new
-report, and the file in the case folder doesn't change. The GUI has its own
-save dialogs, which ask before they replace a file, and protects the same
-evidence as the commands. `corrobora-ez-run` does not check its `--output`
+report, and the file in the case folder doesn't change. The GUI never
+replaces a file, and protects the same evidence as the commands. `corrobora-ez-run` does not check its `--output`
 folder.
 
 ### JSON for another program
@@ -413,7 +397,7 @@ character is written as it is.
 ### Choosing rules and artifact types
 
 `Corrobora-case --analyze` reads every artifact type and runs every rule. To
-choose, as in the GUI's module list:
+choose, as in the GUI:
 
 | Option | Effect |
 |---|---|
@@ -433,26 +417,22 @@ choose, as in the GUI's module list:
 - Files and folders that can't be opened, or can't be copied out of a disk image,
   are still listed and give exit code 3, even if they belong to a type that was
   left out.
-- The GUI's report lists the files left out too, but not the rules that were
-  not run.
 - `--rule` alone still reads every type, and `--artifact` alone runs every rule.
 - ZIP files that could explain a time in an `$MFT` are left out with `mft`.
-- An unknown name in a profile is an error. The GUI ignores it without a
-  message. A type or rule that a profile doesn't name is included. Rule names
+- An unknown name in a profile is an error. A type or rule that a profile doesn't name is included. Rule names
   from earlier versions still work.
 
 ### Where a program's name was found
 
 `Corrobora-case --analyze --applications` shows for each program name which
-artifact types have it, as the GUI does under **Application Corroboration**.
+artifact types have it, as the GUI does under **Applications**.
 It works with text and JSON, not with `--format html`:
 
 ```
 Application: cmd.exe | Name found in 2 of 3 examined artifact types. This does not show execution. | Prefetch source: ...\CMD.EXE-3C4D5E6F.pf | Registry key: ... | Not found: Event Log | Not examined: MFT
 ```
 
-- **It gives counts, not a score**, and is not a measure of certainty. The GUI
-  shows the same counts as a percentage. A name in several places does not show
+- **It gives counts, not a score**, and is not a measure of certainty. A name in several places does not show
   that the program ran, and a missing one does not show that something was deleted.
 - The order is that of the GUI: names found in the smallest share of artifact
   types first, then by name.
@@ -827,15 +807,15 @@ Scope:
   4688, Sysmon Event ID 1, Registry BAM/DAM, and UserAssist. MFT and
   Amcache are not yet evidence sources for it.
 - It runs from `Corrobora-corroborate` and, when a correlation window
-  is entered, from the GUI's **Program Execution Corroboration** panel.
+  is entered, in the GUI under **Program execution**.
   The GUI's HTML report export does not yet include its results.
-- The older rules and the GUI's **Application Corroboration** scores
+- The older rules and the GUI's **Applications** list
   match executable names by substring in EVTX event text and registry
   value data. This is a heuristic: it can miss names that appear only
   in unparsed fields (it does not find BAM entries, whose path is the
-  value *name*), and can over-match short names. The two GUI panels can
-  therefore disagree about the same program; the Program Execution
-  panel reads structured fields and is the more precise of the two.
+  value *name*), and can over-match short names. The two lists can
+  therefore disagree about the same program; **Program execution**
+  reads structured fields and is the more precise of the two.
 
 ## Project History
 

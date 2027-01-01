@@ -262,3 +262,8 @@ def test_rows_can_be_added(root):
     shown.grow([(51,), (52,)])
     assert shown.chosen == (10,) and shown.sorted_by == (0, True)
     assert shown.spoken().endswith("row 43 of 53")
+
+    shown.grow([(number,) for number in range(100, 200)])  # All of them come before it.
+    root.update()
+    [item] = shown.tree.selection()
+    assert str(shown.tree.item(item, "values")[0]) == "10"
