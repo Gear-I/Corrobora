@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 
 from ..rules.base import CorrelationFinding
 from .session import Results, SessionError
+from .source_bytes import RECORD_SIZE
 
 DISCREPANCY = "Discrepancy Detected"
 VALIDATED = "Validated"
@@ -41,7 +42,6 @@ _TIME = re.compile(
     re.ASCII | re.IGNORECASE,
 )
 _NOTE = re.compile(r" \(fractional seconds: [a-z ]+\)$")
-_RECORD_SIZE = 1024  # as the analysis reads them
 _PLACES = ("EVTX source", "Prefetch source", "Registry source", "Key path")
 _LONGEST_NAME = 90  # A longer text before a colon is a sentence, and can tell the value.
 
@@ -52,6 +52,7 @@ class Point(NamedTuple):
     name: str
     value: str
     position: str  # where to look in the file, if that is known
+    record: int | None = None  # the number of the $MFT record
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class Observation:  # pylint: disable=too-many-instance-attributes
     reason: str = ""
     examiner: str = ""
     how_to_repeat: str = ""
+    bytes_shown: dict[str, Any] | None = None  # by the window, when it was locked
 
     def missing_to_compare(self) -> list[str]:
         """What must be written down before Corrobora's value is shown."""
@@ -105,17 +107,19 @@ def points(finding: CorrelationFinding) -> list[Point]:
         record = _RECORD.match(line) or (None if name.startswith("Statement") else subject)
         found.append(Point(
             name if names[name] == 1 else f"{name} ({names[name]})", value,
-            _position(record) if record else "",
+            *_position(record),
         ))
-    return [*found, Point(WHOLE, finding.description, _position(subject) if subject else "")]
+    return [*found, Point(WHOLE, finding.description, *_position(subject))]
 
 
-def _position(record: re.Match[str]) -> str:
+def _position(record: re.Match[str] | None) -> tuple[str, int | None]:
+    if record is None:
+        return "", None
     number = int(record[1])
     return (
-        f"Record {number:,} starts at byte {number * _RECORD_SIZE:,} "
-        f"(hexadecimal {number * _RECORD_SIZE:X}) of the $MFT."
-    )
+        f"Record {number:,} starts at byte {number * RECORD_SIZE:,} "
+        f"(hexadecimal {number * RECORD_SIZE:X}) of the $MFT."
+    ), number
 
 
 def _tells(text: str, value: str) -> bool:
@@ -309,6 +313,7 @@ class Checks:  # pylint: disable=too-many-instance-attributes
             "position": point.position or None,
             "observed": seen.observed.strip(),
             "checked_with": seen.checked_with.strip(),
+            "bytes_shown": seen.bytes_shown,
             "value_known_before": seen.seen_before,
             "value_visible_in_window_before": visible,
             "reported": point.value,
@@ -341,6 +346,7 @@ def describe(entry: dict[str, Any]) -> str:
         f"   With: {entry['checked_with']}. Knew the value before: "
         f"{yes(entry['value_known_before'])}. This window had shown it before: "
         f"{yes(entry['value_visible_in_window_before'])}.",
+        *([_told(entry["bytes_shown"])] if entry["bytes_shown"] else []),
         f"   Reason: {entry['reason']}",
         f"   By: {entry['examiner']}",
     ]
@@ -353,6 +359,11 @@ def describe(entry: dict[str, Any]) -> str:
     if entry["replaces"]:
         lines.append(f"   Replaces check {entry['replaces']}")
     return "\n".join(lines)
+
+
+def _told(shown: dict[str, Any]) -> str:
+    how = "with “Go to this value”" if shown["went_to_value"] else "without “Go to this value”"
+    return f"   This window showed: {shown['bytes']} at {shown['position_hex']}, {how}"
 
 
 def version() -> str:

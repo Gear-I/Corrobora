@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import filedialog, ttk
+from typing import Any
 
 from ..rules.base import CorrelationFinding
+from .byte_view import ByteView
 from .checks import (
     DISCREPANCY, OUTCOMES, VALIDATED, Observation, Point, describe, places, points, same_time,
 )
 from .layout import Facts, Row, wrapped
 from .pages import Page, Window
 from .result_pages import details_field, show_text
-from .session import SessionError
+from .session import Results, SessionError
+from .source_bytes import SourceBytes
 from .text import visible
 
-_NONE = "No finding chosen. Choose one on the page “Results”, and there “Check this finding”."
+_NONE = "No finding chosen."
+_TOOLS = ["This byte view", "HxD"]
 
 
 class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
@@ -30,6 +34,9 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.locked = False
         self._was_visible = False
         self._working = False
+        self._opened: tuple[int, str] | None = None
+        self._listed: Results | None = None  # whose findings can be chosen
+        self._bytes_shown: dict[str, Any] | None = None
         self._build_source()
         self._build_observation()
         self._build_result()
@@ -42,8 +49,14 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self._clear()
 
     def _build_source(self) -> None:
-        card = self._card("1. Look at the source with another tool")
+        card = self._card("1. Look at the source")
         card.pack(fill="x")
+        row = Row(card, self.window.theme)
+        row.frame.pack(fill="x", pady=(0, self.px(8)))
+        self.findings = ttk.Combobox(row.frame, state="readonly", width=70)
+        self.findings.bind("<<ComboboxSelected>>", lambda _: self._other_finding(), add="+")
+        self.window.speech.name(self.findings, "Finding")
+        row.add(ttk.Label(row.frame, text="Finding"), self.findings)
         self.facts = Facts(card, self.window.theme)
         self.facts.frame.pack(fill="x")
         self.to_results = ttk.Button(
@@ -57,18 +70,30 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         row.add(ttk.Label(row.frame, text="Value to check"), self.box)
         self.position = wrapped(card, "", "Quiet.TLabel")
         self.position.pack(fill="x", pady=(self.px(6), 0))
+        row = Row(card, self.window.theme)
+        self.file_row = row.frame
+        self.files = ttk.Combobox(row.frame, state="readonly", width=70)
+        self.files.bind("<<ComboboxSelected>>", lambda _: self._show_bytes(), add="+")
+        self.window.speech.name(self.files, "Show the bytes of")
+        row.add(ttk.Label(row.frame, text="Show the bytes of"), self.files)
+        self.bytes = ByteView(card, self.window)
+        self.bytes.frame.pack(fill="x", pady=(self.px(10), 0))
 
     def _build_observation(self) -> None:
         card = self._card("2. Write down what you see")
         card.pack(fill="x", pady=(self.px(12), 0))
         self._before: list[ttk.Widget] = []
         self.observed = self._line(card, 0, "Your observation", self._before)
-        self.checked_with = self._line(card, 1, "Checked with", self._before)
+        self.checked_with = self._line(card, 1, "Checked with", self._before, _TOOLS)
+        wrapped(
+            card, "This byte view is part of Corrobora. For a validation, use another tool.",
+            "Quiet.TLabel",
+        ).grid(row=2, column=1, sticky="ew")
         ttk.Label(card, text="Did you know Corrobora's value before?").grid(
-            row=2, column=0, sticky="w", padx=(0, self.px(12))
+            row=3, column=0, sticky="w", padx=(0, self.px(12))
         )
         answers = ttk.Frame(card)
-        answers.grid(row=2, column=1, sticky="w", pady=self.px(4))
+        answers.grid(row=3, column=1, sticky="w", pady=self.px(4))
         self.seen = tk.StringVar(card)
         for text in ("Yes", "No"):
             button = ttk.Radiobutton(answers, text=text, value=text, variable=self.seen)
@@ -78,10 +103,10 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.compare_button = ttk.Button(
             card, text="Lock it and show Corrobora's value", command=self.compare
         )
-        self.compare_button.grid(row=3, column=1, sticky="w", pady=self.px(4))
+        self.compare_button.grid(row=4, column=1, sticky="w", pady=self.px(4))
         self._before.append(self.compare_button)
         self.compared = wrapped(card)
-        self.compared.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(self.px(6), 0))
+        self.compared.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(self.px(6), 0))
 
     def _build_result(self) -> None:
         card = self._card("3. Compare them, and save your result")
@@ -108,12 +133,16 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.message.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(self.px(6), 0))
 
     def _line(
-        self, card: ttk.Labelframe, row: int, name: str, group: list[ttk.Widget]
+        self, card: ttk.Labelframe, row: int, name: str, group: list[ttk.Widget],
+        choices: list[str] | None = None,
     ) -> tuple[ttk.Entry, tk.StringVar]:
         card.columnconfigure(1, weight=1)
         ttk.Label(card, text=name).grid(row=row, column=0, sticky="w", padx=(0, self.px(12)))
         variable = tk.StringVar(card)
-        field = ttk.Entry(card, textvariable=variable)
+        field = (
+            ttk.Combobox(card, textvariable=variable, values=choices) if choices else
+            ttk.Entry(card, textvariable=variable)
+        )
         field.grid(row=row, column=1, sticky="ew", pady=self.px(4))
         self.window.speech.name(field, name)
         group.append(field)
@@ -125,6 +154,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         if self.finding and self.workflow.outcome is None:
             self.finding, self.points, self.point = None, [], None
             self._clear()
+        self._list_findings()
         self._show_finding()
         self._show_saved()
 
@@ -134,6 +164,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             return True
         if not self.may_leave():
             return False
+        self._list_findings()
         self.finding, self.points = finding, points(finding)
         self.point = self.points[0]
         self._clear()
@@ -154,6 +185,28 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             "Going on deletes what you entered for this value. Delete it and go on?",
         )
 
+    def stop_reading(self) -> None:
+        """Closes the evidence file, such as before an extracted one is deleted."""
+        self._opened = None
+        self.bytes.close("")
+
+    def _list_findings(self) -> None:
+        """A name for each finding. It tells none of its values."""
+        results = self.checks.results
+        if results is self._listed:
+            return
+        self._listed = results
+        self.findings.configure(values=[
+            visible(self.workflow.shown(", ".join(
+                (f"{number}  {finding.rule_name}", *places(finding)[:1])
+            ))) for number, finding in enumerate(results.findings if results else (), 1)
+        ])
+
+    def _other_finding(self) -> None:
+        assert self.checks.results is not None
+        self.choose(self.checks.results.findings[self.findings.current()])
+        self._show_finding()  # Who stays must see the earlier one again.
+
     def _other_point(self) -> None:
         chosen = self.points[self.box.current()]
         if chosen is not self.point and self.may_leave():
@@ -171,6 +224,10 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         if finding is None or self.point is None:
             self.facts.show([("Finding", _NONE)])
             self.to_results.pack(anchor="w", pady=(self.px(8), 0), after=self.facts.frame)
+            self.findings.set("")
+            self.files.configure(values=[])
+            self.file_row.pack_forget()
+            self.stop_reading()
             self.box.configure(values=[])
             self.box.set("")
             self.position.configure(text="")
@@ -178,9 +235,8 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.to_results.pack_forget()
         assert self.checks.results is not None
         hashes = {file.path: file.sha256 for file in self.checks.results.coverage.source_files}
+        self.findings.current(self.checks.number(finding) - 1)
         self.facts.show([
-            ("Finding", f"{self.checks.number(finding):,} of "
-                        f"{len(self.checks.results.findings):,}, {finding.rule_name}"),
             *(("About", shown(place)) for place in places(finding)),
             *(
                 fact for path in finding.source_paths for fact in (
@@ -192,6 +248,37 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.box.current(self.points.index(self.point))
         self.position.configure(
             text=self.point.position or "Corrobora does not record where in the file this is."
+        )
+        paths = [visible(shown(path)) for path in finding.source_paths]
+        if list(self.files["values"]) != paths:
+            self.files.configure(values=paths)
+        if len(paths) > 1:
+            self.file_row.pack(fill="x", pady=(self.px(10), 0), before=self.bytes.frame)
+        else:
+            self.file_row.pack_forget()
+        opened = (id(finding), self.point.name)
+        if opened != self._opened:
+            self._opened = opened
+            if paths:
+                self.files.current(self._file_of_record(finding))
+            self._show_bytes()
+
+    @staticmethod
+    def _file_of_record(finding: CorrelationFinding) -> int:
+        """Records are in the $MFT. A finding can also name other files."""
+        names = [path.replace("\\", "/").rpartition("/")[2] for path in finding.source_paths]
+        return next((n for n, name in enumerate(names) if "MFT" in name.upper()), 0)
+
+    def _show_bytes(self) -> None:
+        if self.finding is None or self.point is None or self.checks.results is None:
+            return
+        if not self.finding.source_paths:
+            self.bytes.close("The finding names no file.")
+            return
+        path = self.finding.source_paths[self.files.current()]
+        hashes = {file.path: file.sha256 for file in self.checks.results.coverage.source_files}
+        self.bytes.open(
+            SourceBytes(path, hashes.get(path)), self.point.record, self.point.name
         )
 
     def _show_saved(self) -> None:
@@ -213,6 +300,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             variable.set("")
         self.seen.set("")
         self.outcome.set("")
+        self._bytes_shown = None
         self.compared.configure(text="")
         self.message.configure(text="")
         self._switch()
@@ -227,6 +315,9 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         ready = self.point is not None and not self._working
         now = {True: "!disabled", False: "disabled"}
         self.box.state([now[ready]])
+        self.files.state([now[ready]])
+        self.findings.state([now[bool(self.findings["values"]) and not self._working]])
+        self.bytes.switch(not self._working)
         self.again.state([now[ready]])
         self.to_results.state([now[not self._working]])
         for control in self._before:
@@ -243,7 +334,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             self.observed[1].get(), self.checked_with[1].get(),
             {"Yes": True, "No": False}.get(self.seen.get()), self.outcome.get(),
             self.reason[1].get(), self.examiner[1].get(),
-            self.how_to_repeat[1].get() if repeat else "",
+            self.how_to_repeat[1].get() if repeat else "", self._bytes_shown,
         )
 
     def compare(self) -> None:
@@ -258,6 +349,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self._was_visible = self.checks.was_visible(self.finding, self.point.name)
         self.checks.uncover(self.finding, self.point)
         self.locked = True
+        self._bytes_shown = self.bytes.shown()
         words = {True: "the same", False: "different"}
         text = words[seen.observed.strip() == self.point.value]
         times = same_time(seen.observed, self.point.value)

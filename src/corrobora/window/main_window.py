@@ -205,7 +205,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self._visited.add(self.step)
         if step in _ASIDE and self.step not in _ASIDE:
             self._before_log = self.step
-        if step == "check":
+        if step == "check" and not (self.step in _ASIDE and self._before_log == "check"):
             self._take_selected()
         self._show(step)
         self.pages[step].first.focus_set()
@@ -360,6 +360,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         """Searches a source for artifacts. If that fails, the one before stays."""
         if self.working or not self._checking().may_leave():
             return
+        self._checking().stop_reading()
         session, earlier = self.workflow.session, self.workflow.case
 
         def loaded(_case: Any) -> None:
@@ -506,6 +507,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         if self._job or self._ended:
             return
         self._ended = True
+        self._checking().stop_reading()
         case = self.workflow.case
         self.workflow.session.close()
         self._tell_left(case)
