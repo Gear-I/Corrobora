@@ -229,11 +229,13 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         if self.source is None or self._record is None or self._job:
             return
         start = self._record * RECORD_SIZE
+        record = self._read(start, RECORD_SIZE)
+        if self.source is None:  # The file changed, or can't be read any more.
+            self.window.speech.announce(self.message.cget("text"))
+            return
         try:
-            self._places = find_value(
-                self.source.read(start, RECORD_SIZE), start, self._record, self._value
-            )
-        except (SessionError, OSError) as error:
+            self._places = find_value(record, start, self._record, self._value)
+        except SessionError as error:
             self._tell(_reason(error), True)
             return
         self._jump(self._places[0].position)

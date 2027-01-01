@@ -339,8 +339,10 @@ def test_bytes_of_a_changed_file_are_not_shown(window, case):
     original, times = path.read_bytes(), path.stat()
     path.write_bytes(original + b"\0")
     view.to_value.invoke()
+    # Looked at first: asking for the bytes would read the file again.
+    assert _shown(view.text).strip() == "" and view.meaning.cget("text") == ""
     assert view.shown() is None and "not the same" in view.message.cget("text")
-    assert _shown(view.text).strip() == "" and view.go_button.instate(["disabled"])
+    assert view.go_button.instate(["disabled"])
     assert view.spoken() == "no bytes shown"
 
     page.findings.current(1)
