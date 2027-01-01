@@ -160,6 +160,8 @@ def _read_time(text: str) -> tuple[datetime, str] | None:
         second = datetime.fromisoformat(f"{found[1]}T{found[2]}")
         if found[4] and found[4][0] in "+-":
             hours, minutes = int(found[4][1:3]), int(found[4][-2:])
+            if hours > 23 or minutes > 59:
+                return None
             offset = timedelta(hours=hours, minutes=minutes)
             second += offset if found[4][0] == "-" else -offset
     except (ValueError, OverflowError):

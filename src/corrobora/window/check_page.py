@@ -228,6 +228,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         now = {True: "!disabled", False: "disabled"}
         self.box.state([now[ready]])
         self.again.state([now[ready]])
+        self.to_results.state([now[not self._working]])
         for control in self._before:
             control.state([now[ready and not self.locked]])
         for control in self._after:
