@@ -29,8 +29,9 @@ commands, output formats, and APIs may change between minor releases.
 - **`corrobora-gui` opens a new window, and the PyQt5 window is gone.** The extra
   `gui` and the module `corrobora.parsers.corrobora_gui` no longer exist. The
   new window needs only Tkinter, which comes with Python; on Debian and Ubuntu,
-  it is the package `python3-tk`. The analysis and the report are the same. It
-  was not yet checked by hand. Different from before:
+  it is the package `python3-tk`. The analysis and the report are the same. By
+  hand, the maintainer checked only two values of one record in it. Different
+  from before:
   - Applications show in how many artifact types a name was found, no longer a
     percentage.
   - No file is ever replaced, and no longer with a question either.
@@ -38,6 +39,10 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- The window has a page for manual checks. You enter what you see in the source
+  with another tool, then Corrobora shows its value, and your own result is saved
+  as one line of a JSON Lines file. Values of findings can be covered before the
+  run. Help > "What is validated?" says what was checked about Corrobora itself.
 - `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
   report without the GUI. `--case-data FILE` adds the examiner, case number,
   evidence number and notes.

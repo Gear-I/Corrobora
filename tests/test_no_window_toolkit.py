@@ -13,7 +13,7 @@ WINDOW_FILES = (
     "corrobora.window.theme", "corrobora.window.styles",
     "corrobora.window.table", "corrobora.window.speech", "corrobora.window.layout",
     "corrobora.window.check_list", "corrobora.window.pages", "corrobora.window.main_window",
-    "corrobora.window.result_pages",
+    "corrobora.window.result_pages", "corrobora.window.check_page",
 )
 IMAGE_LIBRARIES = ("pytsk3", "pyewf", "pyvhdi", "pyvmdk")  # The "images" extra is optional.
 

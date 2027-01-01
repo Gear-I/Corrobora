@@ -99,6 +99,8 @@ def _style_fields(
             fieldbackground=[("readonly", c["bg"]), ("disabled", c["bg2"])],
             selectbackground=[("readonly", c["bg"])],
             selectforeground=[("readonly", c["text"])],
+            # The base theme has white here for a box to choose from that has the focus.
+            foreground=[("disabled", c["quiet"])],
         )
 
 

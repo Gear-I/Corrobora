@@ -127,6 +127,13 @@ class Table:  # pylint: disable=too-many-instance-attributes
             self._top = len(self._order)
         self._refresh()
 
+    def replace_chosen(self, row: Row) -> None:
+        """Shows the chosen row with other values. It stays where it is."""
+        if self._position is not None:
+            self.rows = list(self.rows)
+            self.rows[self._order[self._position]] = row
+            self._refresh()
+
     def to_end(self) -> None:
         """Scrolls to the last row without choosing it."""
         self._top = len(self._order)
