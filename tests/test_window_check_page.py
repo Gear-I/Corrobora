@@ -207,6 +207,60 @@ def test_an_observation_is_not_lost_without_a_question(window, case):
     assert page.compare_button.instate(["disabled"])
 
 
+def test_the_selected_finding_is_taken_along(window):
+    """Also with the button of the lower bar and the one of the step."""
+    page, results = window.pages["check"], window.pages["results"]
+    window.next.invoke()
+    assert window.step == "check" and page.finding is None
+    assert page.to_results.winfo_manager()
+    page.to_results.invoke()
+    assert window.step == "results"
+
+    table = results.lists["findings"].table
+    for place, button in ((0, window.next), (1, window.steps.buttons["check"])):
+        table.select(place)
+        window.root.update()
+        button.invoke()
+        assert window.step == "check" and page.finding is table.chosen[-1]
+        assert not page.to_results.winfo_manager()
+        window.go("results")
+
+    _observe(page)  # A check that has begun is not replaced, and nothing is asked.
+    table.select(2)
+    window.root.update()
+    begun = page.finding
+    window.next.invoke()
+    assert page.finding is begun and page.observed[1].get() == "2001" and not window.questions
+
+
+def test_different_times_are_not_validated_by_mistake(window, tmp_path, monkeypatch):
+    """The examiner is asked, and still decides."""
+    target = tmp_path / "checks.jsonl"
+    monkeypatch.setattr(
+        check_page.filedialog, "asksaveasfilename", lambda **_: str(target)
+    )
+    page = _choose(window)
+    _observe(page, "1604-07-27T02:59:50.6843067")
+    page.compare_button.invoke()
+    assert "as times, in UTC: different" in page.compared.cget("text")
+    _result(page)
+    window.answer = False
+    page.save_button.invoke()
+    assert not target.exists() and page.locked and len(window.questions) == 1
+    window.answer = True
+    page.save_button.invoke()
+    assert json.loads(target.read_text(encoding="utf-8"))["same_time"] is False
+
+    _observe(page, page.point.value.replace("+00:00", "Z"))
+    page.compare_button.invoke()
+    assert "as text, sign by sign: different. Compared as times, in UTC: the same" in (
+        page.compared.cget("text")
+    )
+    _result(page)
+    page.save_button.invoke()
+    assert len(window.questions) == 2 and len(target.read_bytes().splitlines()) == 2
+
+
 @pytest.mark.parametrize("enter", [
     lambda page: page.checked_with[1].set("HxD"), lambda page: page.seen.set("No"),
 ])

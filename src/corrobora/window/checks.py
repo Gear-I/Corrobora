@@ -11,7 +11,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from importlib import metadata
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -20,8 +20,9 @@ from ..rules.base import CorrelationFinding
 from .session import Results, SessionError
 
 DISCREPANCY = "Discrepancy Detected"
+VALIDATED = "Validated"
 OUTCOMES = {
-    "Validated": "The source shows what Corrobora reported. This counts for this value only.",
+    VALIDATED: "The source shows what Corrobora reported. This counts for this value only.",
     "Partially Validated": "Part of it is confirmed. The rest is not, or could not be checked.",
     DISCREPANCY: "The source shows something else than Corrobora reported. It is saved as open, "
                  "and this program can't close it.",
@@ -35,6 +36,11 @@ _RECORD = re.compile(r"MFT record #(\d+) \('.*?'\)")
 _REGISTRY_VALUE = re.compile(r"Registry value '.*?'(?= is under a )", re.DOTALL)
 _GAP = re.compile(r"(\d+)-(\d+)(?: \(\d+ not read\))?$")
 _COUNT = re.compile(r"\d{1,7}")  # The hash of a Prefetch file has 8 characters.
+_TIME = re.compile(
+    r"(\d{4}-\d\d-\d\d)[T ]+(\d\d:\d\d:\d\d)(?:[.,](\d+))? *(Z|UTC|[+-]\d\d:?\d\d)?",
+    re.ASCII | re.IGNORECASE,
+)
+_NOTE = re.compile(r" \(fractional seconds: [a-z ]+\)$")
 _RECORD_SIZE = 1024  # as the analysis reads them
 _PLACES = ("EVTX source", "Prefetch source", "Registry source", "Key path")
 _LONGEST_NAME = 90  # A longer text before a colon is a sentence, and can tell the value.
@@ -130,6 +136,35 @@ def places(finding: CorrelationFinding) -> list[str]:
     return ([subject[0]] if subject else []) + [
         line for line in finding.evidence if line.partition(": ")[0] in _PLACES
     ]
+
+
+def same_time(observed: str, reported: str) -> bool | None:
+    """Whether two texts mean the same time, or ``None`` if one is not a time.
+
+    Corrobora's times have microseconds. An observation can have fewer digits, or one more, and
+    then only the digits that both have are compared. Without a time zone, it is read as UTC.
+    """
+    seen, known = _read_time(observed), _read_time(_NOTE.sub("", reported))
+    if seen is None or known is None:
+        return None
+    digits = min(len(seen[1]), 6)
+    return seen[0] == known[0] and seen[1][:digits] == known[1].ljust(6, "0")[:digits]
+
+
+def _read_time(text: str) -> tuple[datetime, str] | None:
+    """The whole second in UTC, and the digits after it."""
+    found = _TIME.fullmatch(text.strip())
+    if not found:
+        return None
+    try:
+        second = datetime.fromisoformat(f"{found[1]}T{found[2]}")
+        if found[4] and found[4][0] in "+-":
+            hours, minutes = int(found[4][1:3]), int(found[4][-2:])
+            offset = timedelta(hours=hours, minutes=minutes)
+            second += offset if found[4][0] == "-" else -offset
+    except (ValueError, OverflowError):
+        return None
+    return second, found[3] or ""
 
 
 class Checks:  # pylint: disable=too-many-instance-attributes
@@ -265,6 +300,7 @@ class Checks:  # pylint: disable=too-many-instance-attributes
             "value_visible_in_window_before": visible,
             "reported": point.value,
             "same_text": seen.observed.strip() == point.value,
+            "same_time": same_time(seen.observed, point.value),
             "outcome": seen.outcome,
             "reason": seen.reason.strip(),
             "examiner": seen.examiner.strip(),

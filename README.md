@@ -559,7 +559,8 @@ In the window of `corrobora-gui`:
    the file, its SHA-256 and, for a record of the `$MFT`, where the record starts.
 3. Open the file in another tool, and enter what you see. Only when you lock this
    does Corrobora show its own value.
-4. Choose your result, give a reason and your name, and save.
+4. Choose your result, give a reason and your name, and save. Two times are also
+   compared as times. If they differ, Corrobora asks before it saves "Validated".
 
 With the first check, you choose a new file for all checks of this analysis. It
 has one JSON object per line, with both values, the files with their hashes, and

@@ -128,6 +128,7 @@ def test_checks_are_only_added(flow, finding, case, tmp_path):
     assert one["reported"] == point.value and one["observed"] == "1.1.2001"
     assert one["finding"]["description"] == finding.description
     assert not one["same_text"] and three["same_text"]
+    assert one["same_time"] is None and three["same_time"] is True
     assert one["value_visible_in_window_before"] and not two["value_visible_in_window_before"]
     assert "discrepancy" not in one and three["report"] == str(tmp_path / "r.html")
     assert three["discrepancy"] == {
@@ -224,6 +225,27 @@ def test_the_description_shows_only_what_it_says(flow):
     assert checks.covered(finding) and checks.was_visible(finding, WHOLE)
     assert checks.was_visible(finding, "Run timestamp")
     assert not checks.was_visible(finding, "Run timestamp (2)")
+
+
+@pytest.mark.parametrize("observed, reported, same", [
+    ("2004-05-03T16:17:40.3125000Z", "2004-05-03T16:17:40.312500+00:00 "
+     "(fractional seconds: not zero)", True),
+    ("2004-05-03 16:17:40", "2004-05-03T16:17:40.312500+00:00", True),  # fewer digits
+    ("2004-05-03 16:17:40.3125 UTC", "2004-05-03T16:17:40.312500+00:00", True),
+    ("2004-05-03T12:17:40-04:00", "2004-05-03T16:17:40+00:00", True),
+    ("2004-05-03T18:17:40+0200", "2004-05-03T16:17:40+00:00", True),
+    ("2004-05-03T16:17:40", "2004-05-03T16:17:40+00:00 (fractional seconds: zero)", True),
+    ("2004-05-03T16:17:40.5", "2004-05-03T16:17:40+00:00 (fractional seconds: zero)", False),
+    ("2004-05-03T12:17:40", "2004-05-03T16:17:40+00:00", False),
+    ("1604-07-27T02:59:50.6843067", "2007-05-24T20:36:28.375000+00:00", False),
+    ("3 May 2004", "2004-05-03T16:17:40+00:00", None),
+    ("2004-13-03T16:17:40", "2004-05-03T16:17:40+00:00", None),
+    ("0001-01-01T00:00:00+05:00", "2004-05-03T16:17:40+00:00", None),
+    ("30-51", "30-51", None),
+])
+def test_times_are_compared_as_times(observed, reported, same):
+    """Another way to write the same time is no difference."""
+    assert checks_module.same_time(observed, reported) is same
 
 
 @pytest.mark.parametrize("value, description, told", [

@@ -6,7 +6,9 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from ..rules.base import CorrelationFinding
-from .checks import DISCREPANCY, OUTCOMES, Observation, Point, describe, places, points
+from .checks import (
+    DISCREPANCY, OUTCOMES, VALIDATED, Observation, Point, describe, places, points, same_time,
+)
 from .layout import Facts, Row, wrapped
 from .pages import Page, Window
 from .result_pages import details_field, show_text
@@ -44,6 +46,9 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         card.pack(fill="x")
         self.facts = Facts(card, self.window.theme)
         self.facts.frame.pack(fill="x")
+        self.to_results = ttk.Button(
+            card, text="Choose a finding", command=lambda: self.window.go("results")
+        )
         row = Row(card, self.window.theme)
         row.frame.pack(fill="x", pady=(self.px(8), 0))
         self.box = ttk.Combobox(row.frame, state="readonly", width=44)
@@ -165,10 +170,12 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         finding, shown = self.finding, self.workflow.shown
         if finding is None or self.point is None:
             self.facts.show([("Finding", _NONE)])
+            self.to_results.pack(anchor="w", pady=(self.px(8), 0), after=self.facts.frame)
             self.box.configure(values=[])
             self.box.set("")
             self.position.configure(text="")
             return
+        self.to_results.pack_forget()
         assert self.checks.results is not None
         hashes = {file.path: file.sha256 for file in self.checks.results.coverage.source_files}
         self.facts.show([
@@ -250,12 +257,15 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self._was_visible = self.checks.was_visible(self.finding, self.point.name)
         self.checks.uncover(self.finding, self.point)
         self.locked = True
-        same = "the same" if seen.observed.strip() == self.point.value else "different"
+        words = {True: "the same", False: "different"}
+        text = words[seen.observed.strip() == self.point.value]
+        times = same_time(seen.observed, self.point.value)
+        also = "" if times is None else f"Compared as times, in UTC: {words[times]}. "
         self._tell(
             self.compared,
             f"You: {visible(seen.observed.strip())}\n"
             f"Corrobora: {visible(self.workflow.shown(self.point.value))}\n"
-            f"Compared as text, sign by sign: {same}. You decide what that means.",
+            f"Compared as text, sign by sign: {text}. {also}You decide what that means.",
         )
         self._switch()
         self.outcome.focus_set()
@@ -268,6 +278,15 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         missing = seen.missing()
         if missing:
             self._tell(self.message, " ".join(missing), problem=True)
+            return
+        if (
+            seen.outcome == VALIDATED and same_time(seen.observed, self.point.value) is False
+            and not self.window.ask(
+                "The two times are different",
+                f"You: {visible(seen.observed.strip())}\nCorrobora: {visible(self.point.value)}"
+                f"\n\nSave “{VALIDATED}” all the same?",
+            )
+        ):
             return
         report = self.workflow.outcome.report if self.workflow.outcome else None
         if self.checks.path is None:

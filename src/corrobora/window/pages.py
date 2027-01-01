@@ -30,6 +30,9 @@ class Window(Protocol):
     def refresh_bar(self) -> None:
         """Shows again what is missing."""
 
+    def go(self, step: str) -> bool:
+        """Opens a step, if nothing before it is missing. Returns whether it is open."""
+
     def load(self, source: Path) -> None:
         """Searches a source for artifacts."""
 

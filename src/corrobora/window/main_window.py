@@ -205,6 +205,8 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self._visited.add(self.step)
         if step in _ASIDE and self.step not in _ASIDE:
             self._before_log = self.step
+        if step == "check":
+            self._take_selected()
         self._show(step)
         self.pages[step].first.focus_set()
         return True
@@ -338,6 +340,14 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         """Opens the page for manual checks with a finding."""
         if not self.working and self._checking().choose(finding):
             self.go("check")
+
+    def _take_selected(self) -> None:
+        """The finding that is selected in the results, unless another check has begun."""
+        results = self.pages["results"]
+        assert isinstance(results, ResultsPage)
+        finding = results.finding()
+        if finding and not self._checking().unsaved():
+            self._checking().choose(finding)
 
     def _checking(self) -> CheckPage:
         page = self.pages["check"]
