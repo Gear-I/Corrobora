@@ -73,8 +73,9 @@ left out. ``skipped`` also lists the rules that were not run.
 It says for each program name in which artifact types it was found.
 ``found_in`` and ``examined`` count artifact types. ``status`` is ``found``,
 ``not_found`` or ``not_examined`` (no data of that type was loaded, which says
-nothing about the program). ``detail`` names the first match. Programs with
-the lowest share of artifact types come first, then they are sorted by name.
+nothing about the program). ``detail`` names the first match, or says why there
+is none, such as that the files were left out by choice. Programs with the
+lowest share of artifact types come first, then they are sorted by name.
 
 ``--record-times`` adds one more entry at the end (see
 :func:`write_document_with_times`)::
@@ -167,9 +168,17 @@ class _PathText:
 
 
 def _applications_entry(
-    applications: Sequence[AppCorroboration], paths: _PathText
+    applications: Sequence[AppCorroboration],
+    paths: _PathText,
+    files_left_out: Mapping[str, Sequence[str]],
 ) -> dict[str, Any]:
     """Build the ``applications`` entry. It has the counts, but no percentage."""
+    by_choice = {
+        label: f"Not examined, by choice: {len(files_left_out[kind])} {label} file(s) in the case "
+        "were left out (see 'skipped')."
+        for label, kind in _KINDS.items()
+        if files_left_out.get(kind)
+    }
     return {
         "programs": [
             {
@@ -184,7 +193,8 @@ def _applications_entry(
                             if not presence.examined
                             else "found" if presence.found else "not_found"
                         ),
-                        "detail": paths.text(presence.detail),
+                        "detail": by_choice.get(presence.artifact_type)
+                        or paths.text(presence.detail),
                     }
                     for presence in app.presence
                 },
@@ -301,7 +311,9 @@ def build_rules_document(  # pylint: disable=too-many-arguments,too-many-locals
         ],
     }
     if applications is not None:
-        document["applications"] = _applications_entry(applications, paths)
+        document["applications"] = _applications_entry(
+            applications, paths, files_left_out or {}
+        )
     return document
 
 
