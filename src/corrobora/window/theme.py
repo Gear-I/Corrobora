@@ -79,10 +79,10 @@ def load_menu_command(root: tk.Misc) -> None:
     nothing, and the window has no menu bar.
     """
     for _ in range(20):
-        if root.tk.eval("info commands ::tk::MenuDup"):
-            return
         try:
-            root.tk.eval("source [file join $::tk_library tearoff.tcl]")
+            if not root.tk.eval("info commands ::tk::MenuDup"):
+                root.tk.eval("source [file join $::tk_library tearoff.tcl]")
+            return
         except tk.TclError:
             time.sleep(0.05)
     raise tk.TclError("Tk could not load its command for menu bars, tearoff.tcl")

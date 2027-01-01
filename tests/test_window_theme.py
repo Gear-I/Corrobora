@@ -223,6 +223,22 @@ def test_menu_bar_exists_even_if_tk_did_not_find_its_command(root):
     assert "#" in root.tk.eval("winfo children ."), "Tk made no menu bar"
 
 
+def test_menu_command_may_load_at_the_last_try(root, monkeypatch):
+    """The file can be opened again only after the 19th pause."""
+    library, pauses = root.tk.eval("set ::tk_library"), []
+
+    def pause(_):
+        pauses.append(1)
+        if len(pauses) == 19:
+            root.tk.setvar("::tk_library", library)
+
+    monkeypatch.setattr(theme_module.time, "sleep", pause)
+    root.tk.eval("set ::tk_library nowhere")
+    theme_module.load_menu_command(root)
+
+    assert len(pauses) == 19 and root.tk.eval("info commands ::tk::MenuDup")
+
+
 def test_missing_menu_command_is_reported(root, monkeypatch):
     """A window without its menu bar must not open silently."""
     monkeypatch.setattr(theme_module.time, "sleep", lambda _: None)
