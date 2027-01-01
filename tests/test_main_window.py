@@ -532,6 +532,7 @@ def test_everything_can_be_reached_in_a_small_window(window, case, size):
         root.update()
         bottom = root.winfo_rooty() + root.winfo_height()
         assert window.back.winfo_rooty() + window.back.winfo_height() <= bottom
+        assert window.scrolled.canvas.winfo_height() > window.theme.px(100)
         page.first.focus_force()
         seen = []
         while (control := root.focus_get()) not in seen:
