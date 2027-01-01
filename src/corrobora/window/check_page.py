@@ -263,12 +263,15 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         if opened != self._opened:
             self._opened = opened
             if paths:
-                self.files.current(self._file_of_record(finding))
+                self.files.current(self._file_of_record(finding, self.point))
             self._show_bytes()
 
     @staticmethod
-    def _file_of_record(finding: CorrelationFinding) -> int:
-        """Records are in the $MFT. A finding can also name other files."""
+    def _file_of_record(finding: CorrelationFinding, point: Point) -> int:
+        """Records are in the $MFT. A finding can also name other files, or several of these."""
+        for number, path in enumerate(finding.source_paths):
+            if point.value.endswith(f"(in {path})"):
+                return number
         names = [path.replace("\\", "/").rpartition("/")[2] for path in finding.source_paths]
         return next((n for n, name in enumerate(names) if "MFT" in name.upper()), 0)
 
@@ -280,7 +283,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             return
         path = self.finding.source_paths[self.files.current()]
         hashes = {file.path: file.sha256 for file in self.checks.results.coverage.source_files}
-        in_this = self.files.current() == self._file_of_record(self.finding)
+        in_this = self.files.current() == self._file_of_record(self.finding, self.point)
         self.bytes.open(
             SourceBytes(path, hashes.get(path)), self.point.record if in_this else None,
             self.point.name,

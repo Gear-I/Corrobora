@@ -386,6 +386,26 @@ def test_only_the_file_with_the_record_has_its_position(window, tmp_path):
             assert view.at == (0 if number else 92 * 1024)
 
 
+def test_the_right_one_of_several_mft_files(window, tmp_path):
+    """A summary can list records of several volumes. Each line says in which file it is."""
+    page = _choose(window)
+    finding, files = page.finding, [tmp_path / "C_MFT", tmp_path / "D_MFT"]
+    for file in files:
+        file.write_bytes(bytes(95 * 1024))
+    with mock.patch.object(check_page, "SourceBytes", lambda path, _hash: SourceBytes(
+        path, hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    )):
+        object.__setattr__(finding, "source_paths", tuple(map(str, files)))
+        page.stop_reading()
+        for number, file in reversed(list(enumerate(files))):
+            page.point = page.point._replace(name=file.name, value=f"older times (in {file})")
+            page.points = [page.point]
+            page.refresh()
+            view = _opened(window, page)
+            assert view.source.path == file and page.files.current() == number
+            assert view.at == 92 * 1024 and view.to_record.instate(["!disabled"])
+
+
 def test_a_slow_file_does_not_stop_the_window(window, monkeypatch):
     """Reading can't be stopped while the system waits for a drive."""
     goes_on = threading.Event()
