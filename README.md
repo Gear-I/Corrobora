@@ -683,6 +683,8 @@ Some tests need public files, such as an `$MFT` from
 They are skipped unless the environment variable `CORROBORA_TEST_IMAGES`
 names a folder with these files. The start of `tests/test_output_files.py` and
 `tests/test_case_exports.py` lists them; the tests check their SHA-256.
+On GitHub, one of these files is downloaded and checked; the tests that need
+the others are skipped there.
 
 ## Design principles
 
