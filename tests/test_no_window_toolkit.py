@@ -8,7 +8,10 @@ import sys
 _SCRIPT = """
 import importlib, pkgutil, sys
 
-for toolkit in ("PyQt5", "PySide6", "tkinter", "_tkinter"):
+TOOLKITS = ("PyQt5", "PySide6", "tkinter", "_tkinter")
+IMAGE_LIBRARIES = ("pytsk3", "pyewf", "pyvhdi", "pyvmdk")  # The "images" extra is optional.
+
+for toolkit in TOOLKITS:
     sys.modules[toolkit] = None  # Importing it now fails.
 
 import corrobora
@@ -19,7 +22,11 @@ names = [
     if module.name != "corrobora.parsers.corrobora_gui"
 ]
 for name in names:
-    importlib.import_module(name)
+    try:
+        importlib.import_module(name)
+    except ModuleNotFoundError as error:
+        if error.name not in IMAGE_LIBRARIES:
+            raise
 
 from corrobora.parsers.analysis import run_analysis
 
