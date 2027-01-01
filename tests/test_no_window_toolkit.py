@@ -9,7 +9,10 @@ _SCRIPT = """
 import importlib, pkgutil, sys
 
 TOOLKITS = ("PyQt5", "PySide6", "tkinter", "_tkinter")
-WINDOW_FILES = ("corrobora.parsers.corrobora_gui", "corrobora.window.theme")
+WINDOW_FILES = (
+    "corrobora.parsers.corrobora_gui", "corrobora.window.theme", "corrobora.window.styles",
+    "corrobora.window.table", "corrobora.window.speech",
+)
 IMAGE_LIBRARIES = ("pytsk3", "pyewf", "pyvhdi", "pyvmdk")  # The "images" extra is optional.
 
 for toolkit in TOOLKITS:

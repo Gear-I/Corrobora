@@ -1,4 +1,4 @@
-"""Light and dark colours of the new window, its title bar and its menus."""
+"""Colours and text size of the new window, its title bar, its menus and its controls."""
 
 from __future__ import annotations
 
@@ -6,20 +6,27 @@ import ctypes
 import sys
 import time
 import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
 from types import MappingProxyType
+from typing import Any
 
 from .menu_bar import MenuColours, paint_menu_bar
+from .styles import BASE, STRONG, TITLE, style_controls
 
 LIGHT = MappingProxyType({
     "bg": "#FFFFFF", "bg2": "#F4F6F8", "text": "#1B1F24", "quiet": "#57606A",
     "accent": "#1F5F99", "on": "#FFFFFF", "line": "#D5DAE0", "hover": "#E3E9EF",
+    "border": "#6E7781", "ok": "#1E6B34", "check": "#8A4B00", "problem": "#A32020",
 })
 DARK = MappingProxyType({
     "bg": "#14181D", "bg2": "#1F252C", "text": "#E6EDF3", "quiet": "#A3ADB8",
     "accent": "#7DB7EE", "on": "#14181D", "line": "#333B44", "hover": "#2C343D",
+    "border": "#8B949E", "ok": "#7CCB8D", "check": "#F0B55A", "problem": "#FF9C94",
 })
 MODES = ("system", "light", "dark")
-# Sent to the window after every change of colours.
+TEXT_SIZES = (100, 125, 150, 175, 200)  # percent
+# Sent to the window after every change of colours or of the text size.
 CHANGED = "<<CorroboraTheme>>"
 
 _MENU_OPTIONS = MappingProxyType({
@@ -68,6 +75,7 @@ def contrast_colours() -> dict[str, str] | None:
     return {
         "bg": back, "bg2": back, "text": text, "quiet": colour(17),
         "accent": chosen, "on": colour(14), "line": text, "hover": back,
+        "border": text, "ok": text, "check": text, "problem": text,
     }
 
 
@@ -88,8 +96,8 @@ def load_menu_command(root: tk.Misc) -> None:
     raise tk.TclError("Tk could not load its command for menu bars, tearoff.tcl")
 
 
-class Theme:
-    """The colours of one window. A contrast theme of Windows always wins."""
+class Theme:  # pylint: disable=too-many-instance-attributes
+    """The look of one window, so only one for each. A contrast theme of Windows always wins."""
 
     def __init__(self, root: tk.Tk, mode: str = "system") -> None:
         self.root = root
@@ -99,6 +107,12 @@ class Theme:
         self.colours = dict(LIGHT)
         self._menus: list[tk.Menu] = []
         load_menu_command(root)
+        self.style = ttk.Style(root)
+        self.style.theme_use(BASE)
+        self.fonts = self._make_fonts()
+        self.text_size = 100
+        self._texts: list[tk.Text] = []
+        self._size_text()
         self.apply(mode)
         # Tk makes the outer window, which has the title and the menu bar, when it is shown.
         root.bind("<Map>", self._shown, add="+")
@@ -115,6 +129,11 @@ class Theme:
         self._menus = [menu for menu in self._menus if menu.winfo_exists()]
         for menu in self._menus:
             self._paint_menu(menu)
+        style_controls(self.style, self.colours, self.px)
+        self._paint_lists()
+        self._texts = [text for text in self._texts if text.winfo_exists()]
+        for text in self._texts:
+            self._paint_text(text)
         self._paint_frame()
         self.root.event_generate(CHANGED)
 
@@ -133,6 +152,78 @@ class Theme:
         self._menus.append(menu)
         self._paint_menu(menu)
         return menu
+
+    def text(self, parent: tk.Misc, *, same_width: bool = False, **options: Any) -> tk.Text:
+        """A text field whose colours follow the theme. ttk has none of its own."""
+        text = tk.Text(parent, font="TkFixedFont" if same_width else "TkTextFont", **options)
+        self._texts.append(text)
+        self._paint_text(text)
+        return text
+
+    def px(self, size: float) -> int:
+        """Pixels at 96 dpi as pixels of this screen."""
+        return round(size * self.root.winfo_fpixels("1i") / 96)
+
+    @property
+    def row_height(self) -> int:
+        """The height of a row in a table."""
+        return self.fonts["text"].metrics("linespace") + self.px(7)
+
+    def set_text_size(self, percent: int) -> None:
+        """Changes the text size of the whole window. ``percent`` is one of TEXT_SIZES."""
+        if percent not in TEXT_SIZES:
+            raise ValueError(f"unknown text size: {percent}")
+        self.text_size = percent
+        self._size_text()
+        self.root.event_generate(CHANGED)
+
+    def _make_fonts(self) -> dict[str, tkfont.Font]:
+        """Changing one of these named fonts changes every control that uses it."""
+        fonts = {
+            name: tkfont.nametofont(font, self.root) for name, font in (
+                ("text", "TkDefaultFont"), ("field", "TkTextFont"), ("menu", "TkMenuFont"),
+                ("heading", "TkHeadingFont"), ("same width", "TkFixedFont"),
+            )
+        }
+        family = fonts["text"].actual("family")
+        for name, font in (("strong", STRONG), ("title", TITLE)):
+            fonts[name] = tkfont.Font(self.root, name=font, family=family, weight="bold")
+        if "Consolas" in tkfont.families(self.root):
+            fonts["same width"].configure(family="Consolas")
+        return fonts
+
+    def _size_text(self) -> None:
+        points = 9 * self.text_size / 100
+        for name, font in self.fonts.items():
+            font.configure(size=round(points * 1.45 if name == "title" else points))
+        self.style.configure("Treeview", rowheight=self.row_height)
+        for name in ("TCheckbutton", "TRadiobutton"):
+            self.style.configure(name, indicatorsize=self.px(14 * self.text_size / 100))
+
+    def _paint_lists(self) -> None:
+        """The lists of combo boxes. Tk makes each one when it is opened first, and keeps it."""
+        colours = {
+            "background": "bg", "foreground": "text",
+            "selectBackground": "accent", "selectForeground": "on",
+        }
+        for option, name in colours.items():
+            self.root.option_add(f"*TCombobox*Listbox.{option}", self.colours[name])
+        call, split = self.root.tk.call, self.root.tk.splitlist
+        paths = ["."]
+        for path in paths:
+            paths.extend(split(call("winfo", "children", path)))
+            if str(path).endswith(".popdown.f.l"):
+                for option, name in colours.items():
+                    call(path, "configure", f"-{option.lower()}", self.colours[name])
+
+    def _paint_text(self, text: tk.Text) -> None:
+        c = self.colours
+        text.configure(
+            background=c["bg"], foreground=c["text"], insertbackground=c["text"],
+            selectbackground=c["accent"], selectforeground=c["on"], relief="flat",
+            borderwidth=0, highlightthickness=1, highlightbackground=c["line"],
+            highlightcolor=c["accent"],
+        )
 
     def _wants_dark(self) -> bool:
         return self.mode == "dark" or self.mode == "system" and system_is_dark()
