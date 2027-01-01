@@ -1,9 +1,9 @@
 """Tests for program-execution corroboration run from an already-parsed context.
 
 Covers :mod:`corrobora.correlation.context` (which the GUI uses so files
-are parsed once) and the GUI's pure helpers around it: ``run_analysis``
-with a correlation window, and parsing the window field. Qt widgets are
-not exercised.
+are parsed once) and the functions around it: ``run_analysis`` with a
+correlation window, and parsing the window field. Qt widgets are not
+exercised.
 """
 
 # pylint: disable=missing-function-docstring,too-few-public-methods,protected-access
@@ -20,7 +20,7 @@ from corrobora.correlation.context import evidence_from_context
 from corrobora.correlation.program_execution import CorroborationStatus
 from corrobora.extractors.userassist import USERASSIST_KEY_PATH
 from corrobora.extractors.evtx import SECURITY_AUDITING_PROVIDER
-from corrobora.parsers import corrobora_gui
+from corrobora.parsers import analysis
 from corrobora.parsers.Base import ArtifactType
 from corrobora.parsers.evtx import EventRecord
 from corrobora.parsers.prefetch import PrefetchRecord
@@ -164,8 +164,8 @@ class TestRunAnalysisExecution:
 
     def _run(self, window):
         # build_context parses files; replace it so the synthetic context is used.
-        with mock.patch.object(corrobora_gui, "build_context", return_value=_context()):
-            return corrobora_gui.run_analysis([], [], [], [], rules=[], execution_window=window)
+        with mock.patch.object(analysis, "build_context", return_value=_context()):
+            return analysis.run_analysis([], [], [], [], rules=[], execution_window=window)
 
     def test_window_runs_program_execution_corroboration(self):
         outcome = self._run(timedelta(seconds=5))
@@ -188,11 +188,11 @@ class TestParseWindow:
 
     @pytest.mark.parametrize(("text", "expected"), [("", None), ("   ", None)])
     def test_empty_skips(self, text, expected):
-        assert corrobora_gui._parse_window(text) is expected
+        assert analysis.parse_window(text) is expected
 
     def test_positive_whole_seconds(self):
-        assert corrobora_gui._parse_window(" 30 ") == timedelta(seconds=30)
+        assert analysis.parse_window(" 30 ") == timedelta(seconds=30)
 
     @pytest.mark.parametrize("text", ["0", "-5", "1.5", "abc"])
     def test_invalid(self, text):
-        assert corrobora_gui._parse_window(text) is False
+        assert analysis.parse_window(text) is False
