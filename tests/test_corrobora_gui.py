@@ -1,7 +1,6 @@
-"""Unit tests for corrobora_gui's GUI-framework-independent helper functions.
+"""Unit tests for the GUI's analysis run and its helper functions.
 
-These are the only parts of ``corrobora_gui.py`` covered by automated
-tests -- the PyQt5 widgets themselves are out of scope (fragile and
+The PyQt5 widgets themselves are out of scope here (fragile and
 low-value to test headlessly). ``run_analysis`` has no Qt dependency,
 so it's tested the same way as any other pure function in this
 project: hand-built or real synthetic inputs, no mocking.
@@ -15,7 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from corrobora.parsers.corrobora_gui import _share_cell, run_analysis
+from corrobora.parsers.analysis import run_analysis
+from corrobora.parsers.corrobora_gui import _share_cell
 from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.rules.rule_registry import RENAMED_RULES, RULE_REGISTRY
 
