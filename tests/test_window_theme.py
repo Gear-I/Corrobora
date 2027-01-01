@@ -162,7 +162,8 @@ class _Seen:
 
 def _dark(column):
     """The bar has its colour, and no light row is left above or below it."""
-    rows = column[-25:]
+    height = ctypes.WinDLL("user32").GetSystemMetrics(15)  # SM_CYMENU, without the title bar
+    rows = column[-height:]
     return rows[-8] == theme_module.DARK["bg2"] and max(map(_brightness, rows)) < 0.1
 
 
