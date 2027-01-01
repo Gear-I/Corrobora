@@ -29,6 +29,10 @@ def style_controls(
         style.configure(f"{name.capitalize()}.TLabel", foreground=c[name])
     style.configure("Strong.TLabel", font=STRONG)
     style.configure("Title.TLabel", font=TITLE)
+    style.configure("Bar.TFrame", background=c["bg2"])
+    for name in ("", "Problem."):
+        style.configure(f"{name}Bar.TLabel", background=c["bg2"])
+    style.configure("Problem.Bar.TLabel", foreground=c["problem"])
     _style_buttons(style, c, px)
     _style_fields(style, c, px)
     _style_tables(style, c, px)

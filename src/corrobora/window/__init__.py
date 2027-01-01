@@ -1,4 +1,5 @@
-"""The parts of the coming Tkinter window. It does not exist yet.
+"""The coming Tkinter window. No command starts it yet.
 
-Tkinter is needed by ``theme``, ``styles``, ``table`` and ``speech`` only.
+Tkinter is not needed by ``session``, ``workflow``, ``job``, ``text``, ``menu_bar`` and
+``annotation``.
 """

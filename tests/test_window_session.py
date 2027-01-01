@@ -14,7 +14,6 @@ The tests need public files, checked by SHA-256, in the folder that
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import threading
 from dataclasses import replace
@@ -28,7 +27,6 @@ from corrobora.parsers.output_file import OutputFileError
 from corrobora.rules.selection import Selection, select
 from corrobora.window import session as session_module
 from corrobora.window.session import (
-    Session,
     SessionError,
     application_details,
     finding_details,
@@ -42,51 +40,6 @@ def _hashes(folder: Path) -> dict[str, str]:
     return {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()
     }
-
-
-def _copy_public_file(public_name: str, target: Path) -> None:
-    source = os.environ.get("CORROBORA_TEST_IMAGES")
-    public = Path(source or "", public_name)
-    if not source or not public.is_file():
-        pytest.skip(f"needs {public_name} in the folder CORROBORA_TEST_IMAGES")
-    shutil.copyfile(public, target)
-
-
-@pytest.fixture
-def case(tmp_path):
-    """A case folder with a copy of the public ``$MFT``, checked before and after."""
-    folder = tmp_path / "case"
-    folder.mkdir()
-    _copy_public_file("Unknown_xw_MFT", folder / "$MFT")
-    assert _hashes(folder) == {"$MFT": _MFT_SHA256}
-    yield folder
-    assert _hashes(folder)["$MFT"] == _MFT_SHA256
-
-
-@pytest.fixture
-def case_with_log(case):
-    """The same with a public event log."""
-    _copy_public_file("Setup.evtx", case / "Setup.evtx")
-    assert _hashes(case) == {"$MFT": _MFT_SHA256, "Setup.evtx": _LOG_SHA256}
-    yield case
-    assert _hashes(case) == {"$MFT": _MFT_SHA256, "Setup.evtx": _LOG_SHA256}
-
-
-@pytest.fixture
-def session(tmp_path, monkeypatch):
-    """A session whose extracted files go to a folder that is empty at the end."""
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(temp))
-    opened = Session()
-    yield opened
-    opened.close()
-    assert not list(temp.iterdir())
-
-
-@pytest.fixture
-def zipped(case, tmp_path) -> Path:
-    return Path(shutil.make_archive(str(tmp_path / "zipped"), "zip", case))
 
 
 def test_a_case_is_loaded_and_analyzed(session, case):

@@ -79,6 +79,18 @@ def contrast_colours() -> dict[str, str] | None:
     }
 
 
+def sharp_text() -> None:
+    """Lets Windows show the program in the real pixels of the screen, not enlarged.
+
+    Must be called before the first window is made.
+    """
+    if sys.platform == "win32":
+        try:
+            ctypes.WinDLL("shcore").SetProcessDpiAwareness(1)
+        except (OSError, AttributeError):  # Then the text is only less sharp.
+            pass
+
+
 def load_menu_command(root: tk.Misc) -> None:
     """Makes sure that Tk can show a menu bar.
 
@@ -221,7 +233,7 @@ class Theme:  # pylint: disable=too-many-instance-attributes
         text.configure(
             background=c["bg"], foreground=c["text"], insertbackground=c["text"],
             selectbackground=c["accent"], selectforeground=c["on"], relief="flat",
-            borderwidth=0, highlightthickness=1, highlightbackground=c["line"],
+            borderwidth=0, highlightthickness=1, highlightbackground=c["border"],
             highlightcolor=c["accent"],
         )
 
