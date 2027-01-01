@@ -1,4 +1,4 @@
-"""Only the GUI's own file needs a window toolkit."""
+"""Only the files of the windows need a window toolkit."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ _SCRIPT = """
 import importlib, pkgutil, sys
 
 TOOLKITS = ("PyQt5", "PySide6", "tkinter", "_tkinter")
+WINDOW_FILES = ("corrobora.parsers.corrobora_gui", "corrobora.window.theme")
 IMAGE_LIBRARIES = ("pytsk3", "pyewf", "pyvhdi", "pyvmdk")  # The "images" extra is optional.
 
 for toolkit in TOOLKITS:
@@ -19,7 +20,7 @@ import corrobora
 names = [
     module.name
     for module in pkgutil.walk_packages(corrobora.__path__, "corrobora.")
-    if module.name != "corrobora.parsers.corrobora_gui"
+    if module.name not in WINDOW_FILES
 ]
 for name in names:
     try:
@@ -31,11 +32,12 @@ for name in names:
 from corrobora.parsers.analysis import run_analysis
 
 assert "corrobora.parsers.analysis" in names
+assert "corrobora.window.session" in names
 assert run_analysis([], [], [], []).error is None
 """
 
 
-def test_everything_but_the_gui_file_works_without_a_window_toolkit():
+def test_everything_but_the_window_files_works_without_a_window_toolkit():
     """Imports every other module, and runs an analysis without files."""
     done = subprocess.run(
         [sys.executable, "-c", _SCRIPT], capture_output=True, text=True, check=False
