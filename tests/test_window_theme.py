@@ -36,6 +36,7 @@ def _contrast(first: str, second: str) -> float:
 def test_all_text_has_enough_contrast(colours):
     """4.5 to 1 is the lowest contrast for text in WCAG 2.2, level AA."""
     pairs = [(text, back) for text in ("text", "quiet") for back in ("bg", "bg2", "hover")]
+    pairs += [(text, back) for text in ("ok", "check", "problem") for back in ("bg", "bg2")]
     pairs.append(("on", "accent"))
 
     assert not [pair for pair in pairs if _contrast(*(colours[n] for n in pair)) < 4.5]
@@ -56,33 +57,6 @@ def test_edges_cover_everything_around_the_content_once():
 
     assert len(points) == len(set(points))
     assert set(points) == {(x, y) for x in range(10) for y in range(8)} - content
-
-
-def _new_window():
-    """On GitHub's Windows computers, Tk sometimes cannot read one of its own files."""
-    for _ in range(4):
-        try:
-            return tk.Tk()
-        except tk.TclError:
-            time.sleep(0.5)
-    return tk.Tk()
-
-
-@pytest.fixture(name="root")
-def _root(monkeypatch):
-    """A window that does not depend on the settings of this computer."""
-    monkeypatch.setattr(theme_module, "contrast_colours", lambda: None)
-    monkeypatch.setattr(theme_module, "system_is_dark", lambda: False)
-    try:
-        root = _new_window() if sys.platform == "win32" else tk.Tk()
-    except tk.TclError as error:
-        pytest.skip(f"no window possible: {error}")
-    root.geometry("500x200+50+50")
-    problems = []
-    root.report_callback_exception = lambda *problem: problems.append(problem)
-    yield root
-    root.destroy()
-    assert not problems
 
 
 def _with_menu(root, mode):
@@ -292,3 +266,48 @@ def test_unknown_mode_is_refused(root):
     """A wrong word in a settings file must not give a half painted window."""
     with pytest.raises(ValueError, match="unknown mode"):
         theme_module.Theme(root, "blue")
+
+
+def test_text_size_changes_every_control_and_the_rows(root):
+    """One size for the whole window."""
+    theme = theme_module.Theme(root, "light")
+    before = theme.fonts["text"].metrics("linespace")
+    button = theme_module.ttk.Button(root, text="Open")
+    button.pack()
+    root.update()
+    width = button.winfo_reqwidth()
+
+    theme.set_text_size(200)
+    root.update()
+    assert theme.fonts["text"].metrics("linespace") > 1.7 * before
+    assert button.winfo_reqwidth() > 1.4 * width
+    assert int(theme.style.lookup("Treeview", "rowheight")) == theme.row_height
+    assert theme.row_height > theme.fonts["text"].metrics("linespace")
+
+    with pytest.raises(ValueError, match="unknown text size"):
+        theme.set_text_size(90)
+
+
+def test_text_fields_follow_the_theme(root):
+    """ttk has no text field, so the theme paints Tk's own."""
+    theme = theme_module.Theme(root, "light")
+    text, gone = theme.text(root), theme.text(root)
+    gone.destroy()
+    theme.apply("dark")
+
+    assert str(text.cget("background")) == theme_module.DARK["bg"]
+    assert str(text.cget("foreground")) == theme_module.DARK["text"]
+
+
+def test_list_of_a_combo_box_follows_the_theme(root):
+    """Also if it was opened before the change."""
+    theme = theme_module.Theme(root, "light")
+    lists = []
+    for mode in ("light", "dark"):
+        theme.apply(mode)
+        box = theme_module.ttk.Combobox(root, values=["a"])
+        box.pack()
+        lists.append(str(root.tk.call("ttk::combobox::PopdownWindow", box)) + ".f.l")
+    for path in lists:
+        for option, name in (("-background", "bg"), ("-selectbackground", "accent")):
+            assert str(root.tk.call(path, "cget", option)) == theme_module.DARK[name]
