@@ -2325,14 +2325,14 @@ class CorroboraMainWindow(  # pylint: disable=too-many-instance-attributes,too-f
                 "Use 'Export a Copy...' to save a report manually."
             )
             return
-        if self._refuse_evidence_target(output_dir):
+        target = output_dir / f"corrobora_report_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.html"
+        if self._refuse_evidence_target(target):
             return
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             logger.error("Could not create output folder %s: %s", output_dir, exc)
             return
-        target = output_dir / f"corrobora_report_{datetime.now(UTC):%Y%m%dT%H%M%SZ}.html"
         try:
             target.write_text(
                 findings_to_html(

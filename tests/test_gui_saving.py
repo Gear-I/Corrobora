@@ -80,6 +80,33 @@ def test_the_gui_still_saves_outside_the_evidence(split_image, tmp_path, monkeyp
     assert not messages.critical.called
 
 
+@pytest.mark.parametrize("name", ["reports", "out.001"])
+def test_a_report_folder_next_to_the_image_can_have_any_name(split_image, monkeypatch, name):
+    monkeypatch.setattr(corrobora_gui, "QMessageBox", mock.Mock())
+    folder = split_image.with_name(name)
+    window = _saving_window(split_image)
+    window._effective_output_dir.return_value = folder
+
+    CorroboraMainWindow._auto_export(window, [])
+
+    [report] = folder.iterdir()
+    assert report.suffix == ".html" and report.stat().st_size
+    report.unlink()
+    folder.rmdir()  # The fixture checks that only the image is left.
+
+
+@pytest.mark.parametrize("name", ["Disk.E02", "Disk.E02/reports"])
+def test_a_part_of_the_image_is_no_report_folder(split_image, monkeypatch, name):
+    messages = mock.Mock()
+    monkeypatch.setattr(corrobora_gui, "QMessageBox", messages)
+    window = _saving_window(split_image)
+    window._effective_output_dir.return_value = split_image.parent / name
+
+    CorroboraMainWindow._auto_export(window, [])
+
+    messages.critical.assert_called_once()
+
+
 def _saving_window(image: Path) -> mock.MagicMock:
     """A stand-in for the main window with a disk image open and a finished run."""
     window = mock.MagicMock(
