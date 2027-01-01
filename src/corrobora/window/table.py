@@ -105,6 +105,28 @@ class Table:  # pylint: disable=too-many-instance-attributes
         self._refresh()
         self.tree.event_generate("<<TreeviewSelect>>")
 
+    def grow(self, rows: Sequence[Row]) -> None:
+        """Adds rows. The chosen one stays. If the last row was on screen, it still is."""
+        if not rows:
+            return
+        at_end = self._top + self.visible_rows() >= len(self._order)
+        chosen = None if self._position is None else self._order[self._position]
+        self.rows = [*self.rows, *rows]
+        if self.sorted_by is None:
+            self._order = range(len(self.rows))
+        else:
+            self._order = self._sorted(*self.sorted_by)
+            if chosen is not None:
+                self._position = self._order.index(chosen)
+        if at_end and chosen is None:
+            self._top = len(self._order)
+        self._refresh()
+
+    def to_end(self) -> None:
+        """Scrolls to the last row without choosing it."""
+        self._top = len(self._order)
+        self._refresh()
+
     @property
     def chosen(self) -> Row | None:
         """The chosen row as it was passed in."""

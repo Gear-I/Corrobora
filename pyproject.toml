@@ -89,6 +89,8 @@ corrobora-case = "corrobora.parsers.case_ingest:_main"
 corrobora-ez-import = "corrobora.parsers.ez_tool_importer:_main"
 corrobora-ez-run = "corrobora.parsers.ez_tool_orchestrator:_main"
 corrobora-gui = "corrobora.gui_launcher:main"
+# The new window, next to the PyQt5 one until it replaces it. Needs no extra package.
+corrobora-gui-tk = "corrobora.window.launcher:main"
 
 # --- Chronoscope parser plugins -----------------------------------------
 # With Chronoscope installed, `chronoscope ingest` also parses Prefetch

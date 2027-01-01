@@ -29,6 +29,9 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- `corrobora-gui-tk` opens a new window, a preview that is meant to replace the
+  PyQt5 one. It needs only Tkinter, which comes with Python, and uses the same
+  analysis and report. `corrobora-gui` has not changed.
 - `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
   report without the GUI. `--case-data FILE` adds the examiner, case number,
   evidence number and notes.

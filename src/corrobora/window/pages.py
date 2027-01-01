@@ -32,6 +32,18 @@ class Window(Protocol):
     def load(self, source: Path) -> None:
         """Searches a source for artifacts."""
 
+    def export(self, target: str) -> None:
+        """Saves another copy of the report."""
+
+    def save_log(self, target: str) -> None:
+        """Saves the whole log."""
+
+    def open_report(self) -> None:
+        """Opens the last report."""
+
+    def open_folder(self) -> None:
+        """Opens the folder of the last report."""
+
     def problem(self, title: str, text: str) -> None:
         """Shows a problem, and waits until it was read."""
 

@@ -76,6 +76,13 @@ interpretation to the examiner.
   Enter a correlation window next to **Process** to also run
   program-execution corroboration; selecting a program shows its full
   report and every evidence record. Requires `pip install corrobora[gui]`.
+- **New desktop window (preview)** -- `corrobora-gui-tk` opens the window
+  that is meant to replace the PyQt5 one. It needs no extra package, only
+  Tkinter, which comes with Python (on Debian and Ubuntu:
+  `sudo apt install python3-tk`). It uses the same analysis and the same
+  report. Findings, programs, applications and files are in tables that can
+  be searched. **It was not yet checked by hand.** `corrobora-gui` still opens
+  the PyQt5 window.
 - **Chronoscope plugin** -- with
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its
   timeline builder uses Corrobora's Prefetch and Registry parsers too.
@@ -175,6 +182,7 @@ every platform.
 | `Corrobora-case` | Auto-discover artifacts in a case folder, `.zip`, or disk image |
 | `Corrobora-corroborate` | Check whether Prefetch, EVTX, Registry (BAM/DAM), and UserAssist corroborate program execution |
 | `Corrobora-gui` | Launch the desktop GUI (needs the `gui` extra) |
+| `Corrobora-gui-tk` | Launch the new desktop window, a preview (needs Tkinter) |
 
 For development (running the test suite and linters; includes PyQt5 for
 the GUI tests):
@@ -283,6 +291,9 @@ Corrobora-corroborate "C:\triage\case001" --window 300 --hindsight "C:\work\hind
 
 # Launch the GUI
 Corrobora-gui
+
+# Launch the new window, a preview
+Corrobora-gui-tk
 ```
 
 ### Unread files, hashes and exit codes

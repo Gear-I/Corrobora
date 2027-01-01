@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -13,13 +13,16 @@ from typing import NamedTuple
 from ..parsers.analysis import parse_window
 from ..parsers.case_ingest import ARTIFACT_TYPES
 from ..parsers.output_file import open_output
+from ..parsers.sample_mft import generate_sample_mft_bytes
 from ..rules.rule_registry import RULE_REGISTRY
 from ..rules.selection import RULE_DESCRIPTIONS, Selection, read_profile
+from .log_lines import LogLine
 from .session import LoadedCase, Results, Session, SessionError
 
 STEPS = (
     ("case", "Case"), ("evidence", "Evidence"), ("choice", "Artifacts and rules"),
     ("run", "Review and run"),
+    ("results", "Results"),
 )
 CASE_FIELDS = ("Examiner", "Case Number", "Evidence Number", "Notes")  # as in the report
 _ORIGINS = {"folder": "Folder", "zip": "ZIP file", "disk_image": "Disk image"}
@@ -52,7 +55,7 @@ class Outcome(NamedTuple):
     report_problem: str
 
 
-class Workflow:  # pylint: disable=too-many-instance-attributes
+class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
     """The steps before an analysis, and the analysis itself."""
 
     def __init__(self, session: Session) -> None:
@@ -140,6 +143,8 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         """Why a step can't be opened yet, or an empty text."""
         if step in ("case", "evidence"):
             return ""
+        if step == "results":  # They stay open, whatever is chosen for the next run.
+            return "" if self.outcome else "Run the analysis first."
         return self.evidence_problem() or (self.choice_problem() if step == "run" else "")
 
     # -- what is shown ----------------------------------------------------------------------
@@ -151,6 +156,13 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         source = self.case.source
         # The root of a drive has no name.
         return (self.relative_paths and source.name) or str(source)
+
+    def shown(self, text: str) -> str:
+        """A text about the results or from the log, as the examiner wants to see paths."""
+        # A drive has no folder to hide.
+        if self.case is None or not self.relative_paths or not self.case.source.name:
+            return text
+        return self._without_folder(self.case.display.scrub(text))
 
     def choices(self) -> list[Choice]:
         """All artifact types and rules."""
@@ -190,7 +202,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         show: Callable[[str], str] = self.case.display.unread if self.relative_paths else str
         for path, reason in found.unread[:_SHOWN_PATHS]:
             if self.relative_paths:
-                reason = self.case.display.scrub(reason)
+                reason = self.shown(reason)
             notices.append(Notice("problem", f"Could not be read: {show(path)}: {reason}"))
         if len(found.unread) > _SHOWN_PATHS:
             notices.append(Notice(
@@ -286,7 +298,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         selection, folder = self.selection, self.output_folder
         window = parse_window(self.time_window)
         time_window = window if isinstance(window, timedelta) else None
-        case_data = {name: value.strip() for name, value in self.case_data.items()}
+        case_data = self._stripped_case_data()
 
         def run() -> Outcome:
             results = self.session.analyze(selection, time_window)
@@ -314,6 +326,62 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         # A short run ends within the second that is in the name of its folder.
         self.output_name = _unused(Path(parent) / new_folder_name()).name
 
+    def prepare_export(self, target: str | Path) -> Callable[[], Path]:
+        """Return the saving of another report, to be called on another thread.
+
+        Raises:
+            SessionError: If there are no results, or the file is not called ``.html``.
+        """
+        if self.outcome is None:
+            raise SessionError("Run the analysis first.")
+        path, results = Path(target), self.outcome.results
+        if path.suffix.lower() not in (".html", ".htm"):  # It is opened by its name later.
+            raise SessionError("The name of the report must end with .html.")
+        case_data = self._stripped_case_data()
+
+        def save() -> Path:
+            self.session.save_report(results, path, case_data)
+            return path
+
+        return save
+
+    def finish_export(self, report: Path) -> None:
+        """From now on, this is the report that is opened."""
+        if self.outcome:
+            self.outcome = self.outcome._replace(report=report, report_problem="")
+
+    def save_log(self, path: str | Path, lines: Iterable[LogLine]) -> None:
+        """Save the log as a new file, with full paths.
+
+        Raises:
+            SessionError: If the file is in the evidence or already exists.
+            OSError: If it can't be written.
+        """
+        self._check_new_file(path)
+        with open_output(path, replace=False) as handle:
+            handle.writelines(
+                f"{line.time} [{line.kind.upper()}] {line.message}\n" for line in lines
+            )
+
+    def save_sample(self, path: str | Path) -> None:
+        """Save an invented ``$MFT`` to try the program with.
+
+        Raises:
+            SessionError: If the file is in the evidence or already exists.
+            OSError: If it can't be written.
+        """
+        self._check_new_file(path)
+        with open(path, "xb") as handle:
+            handle.write(generate_sample_mft_bytes())
+
+    def _check_new_file(self, path: str | Path) -> None:
+        problem = self.session.output_problem(path)
+        if problem:
+            raise SessionError(problem)
+
+    def _stripped_case_data(self) -> dict[str, str]:
+        return {name: value.strip() for name, value in self.case_data.items()}
+
     def load_profile(self, path: str | Path) -> None:
         """Take over a saved selection, also one of the PyQt5 window.
 
@@ -334,9 +402,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         """
         if not self.types or not self.rules:
             raise SessionError("A profile needs at least one artifact type and one rule.")
-        problem = self.session.output_problem(path)
-        if problem:
-            raise SessionError(problem)
+        self._check_new_file(path)
         with open_output(path, replace=False) as handle:
             handle.write(json.dumps(self.selection.profile(), indent=2))
 
