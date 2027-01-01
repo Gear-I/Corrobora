@@ -103,7 +103,14 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
             return "Enter a valid name for the new folder."
         if folder.exists():
             return "The new folder already exists. Enter another name. Nothing is overwritten."
-        return self.session.output_problem(folder / "report.html") or ""
+        return self._without_folder(self.session.output_problem(folder / "report.html") or "")
+
+    def _without_folder(self, text: str) -> str:
+        """A text without the folder of the source, if paths are shown relative to the case."""
+        source = self.case and self.case.source
+        if not source or not self.relative_paths or not source.name:
+            return text
+        return text.replace(str(source), source.name)
 
     def window_problem(self) -> str:
         """Why the time window can't be used, or an empty text."""
@@ -183,7 +190,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
             notices.append(Notice(
                 "problem",
                 f"{len(found.unread) - _SHOWN_PATHS:,} more could not be read. "
-                "The report lists all of them.",
+                "A saved report lists all of them.",
             ))
         return notices
 
@@ -249,13 +256,13 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         if report:
             text += f" Report: {report}"
         if problem:
-            return Notice("problem", f"Analysis finished, but the report was not saved: {problem}")
+            text += f" The report was not saved: {self._without_folder(problem)}"
         if not results.coverage.complete:
             return Notice(
                 "problem",
                 f"Analysis finished, but not everything could be read, or a rule failed. {text}",
             )
-        return Notice("ok", f"Analysis finished. {text}")
+        return Notice("problem" if problem else "ok", f"Analysis finished. {text}")
 
     # -- what is done -----------------------------------------------------------------------
 
@@ -280,7 +287,8 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
             if folder is None:
                 return Outcome(results, None, "")
             now = datetime.now(timezone.utc)
-            target = folder / f"corrobora_report_{now:%Y%m%dT%H%M%SZ}.html"
+            # An analysis takes long. Meanwhile, something else can have made the folder.
+            target = _unused(folder) / f"corrobora_report_{now:%Y%m%dT%H%M%SZ}.html"
             try:
                 self.session.save_report(results, target, case_data)
             except (SessionError, OutputFileError) as error:
@@ -296,7 +304,9 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
     def finish_run(self, outcome: Outcome) -> None:
         """Keep the outcome, and take a new folder name for the next run."""
         self.outcome = outcome
-        self.output_name = new_folder_name()
+        parent = self.output_parent.strip()
+        # A short run ends within the second that is in the name of its folder.
+        self.output_name = _unused(Path(parent) / new_folder_name()).name
 
     def load_profile(self, path: str | Path) -> None:
         """Take over a saved selection, also one of the PyQt5 window.
@@ -312,9 +322,12 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         """Save the selection as a new file.
 
         Raises:
-            SessionError: If the file is in the evidence or already exists.
+            SessionError: If the file is in the evidence or already exists, or if nothing is
+                selected: such a profile can't be loaded.
             OutputFileError: If it can't be written.
         """
+        if not self.types or not self.rules:
+            raise SessionError("A profile needs at least one artifact type and one rule.")
         problem = self.session.output_problem(path)
         if problem:
             raise SessionError(problem)
@@ -325,3 +338,12 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
 def new_folder_name() -> str:
     """A name for the report folder of the next run."""
     return f"Corrobora_Output_{datetime.now():%Y-%m-%d_%H%M%S}"
+
+
+def _unused(folder: Path) -> Path:
+    """The folder, or the first of ``name_2``, ``name_3`` and so on that does not exist."""
+    number, unused = 1, folder
+    while unused.exists():
+        number += 1
+        unused = folder.with_name(f"{folder.name}_{number}")
+    return unused

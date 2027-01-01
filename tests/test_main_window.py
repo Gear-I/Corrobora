@@ -298,6 +298,17 @@ def test_every_control_has_a_name_for_screen_readers(window, case):
                 assert window.speech.name_of(control), (step, control)
 
 
+def _press_tab(root, control):
+    """Windows drops a key if another program has just taken the focus, so it is repeated."""
+    for _ in range(20):
+        control.event_generate("<Tab>")
+        root.update()
+        if root.focus_get() not in (None, control):
+            return
+        control.focus_force()
+        root.update()
+
+
 @pytest.mark.parametrize("size", [100, 200])
 def test_everything_can_be_reached_in_a_small_window(window, case, size):
     """With the Tab key, and always in sight."""
@@ -321,6 +332,5 @@ def test_everything_can_be_reached_in_a_small_window(window, case, size):
                 canvas = window.scrolled.canvas
                 room = range(canvas.winfo_rooty() - 1, bottom)
                 assert top in room and top < canvas.winfo_rooty() + canvas.winfo_height()
-            control.event_generate("<Tab>")
-            root.update()
+            _press_tab(root, control)
         assert window.next in seen or window.next.instate(["disabled"])

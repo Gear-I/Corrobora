@@ -122,7 +122,25 @@ def test_report_that_cannot_be_saved_does_not_lose_the_results(ready, tmp_path):
     outcome = run()
     ready.finish_run(outcome)
     assert len(outcome.results.findings) == 32 and outcome.report is None
-    assert "the report was not saved" in ready.outcome_notice().text
+    notice = ready.outcome_notice()
+    assert notice.kind == "problem" and "The report was not saved" in notice.text
+    assert "not everything could be read" in notice.text and "32 finding(s)" in notice.text
+
+
+def test_each_report_gets_a_folder_of_its_own(ready, tmp_path, monkeypatch):
+    """Also if one appears during the analysis, or if two runs end within a second."""
+    monkeypatch.setattr("corrobora.window.workflow.new_folder_name", lambda: "now")
+    ready.output_name = "now"
+    for expected in ("now", "now_2"):
+        outcome = ready.prepare_run()()
+        ready.finish_run(outcome)
+        assert outcome.report.parent == tmp_path / "reports" / expected
+        assert not ready.output_problem()
+
+    run = ready.prepare_run()
+    (tmp_path / "reports" / "now_3").mkdir()
+    assert run().report.parent.name == "now_3_2"
+    assert not list((tmp_path / "reports" / "now_3").iterdir())
 
 
 def test_without_a_folder_no_report_is_saved(ready, tmp_path):
@@ -154,6 +172,8 @@ def test_relative_paths_hide_the_folder_of_the_case(flow, case):
     assert flow.source_text() == "case"
     shown = str(flow.review()) + str(flow.evidence_notices())
     assert str(case.parent) not in shown
+    flow.output_parent = str(case)
+    assert "evidence" in flow.output_problem() and str(case) not in flow.output_problem()
 
     drive = Path(case.anchor)  # Its name is empty.
     flow.session.case = replace(flow.case, source=drive)
@@ -184,6 +204,11 @@ def test_profiles_overwrite_nothing_and_stay_out_of_the_evidence(flow, case, tmp
     flow.session.load(case)
     kept = tmp_path / "kept.json"
     kept.write_text("kept", encoding="utf-8")
+    flow.rules, rules = set(), flow.rules
+    with pytest.raises(SessionError, match="at least one"):  # It could not be loaded again.
+        flow.save_profile(tmp_path / "none.json")
+    assert not (tmp_path / "none.json").exists()
+    flow.rules = rules
     for target in (kept, case / "p.json"):
         with pytest.raises(SessionError):
             flow.save_profile(target)
