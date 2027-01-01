@@ -7,7 +7,7 @@ No window toolkit is needed here. The analysis itself is the same as for
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -106,13 +106,17 @@ class Session:
         self._loading: Path | None = None
         self._saving = threading.Lock()
 
-    def load(self, source: str | Path) -> LoadedCase:
+    def load(
+        self, source: str | Path, before_deleting: Callable[[], object] | None = None
+    ) -> LoadedCase:
         """Search a case for artifacts. It replaces the one loaded before.
 
         If this fails, the case loaded before stays.
 
         Args:
             source: A case folder, a ``.zip`` of one, or a disk image.
+            before_deleting: Called before the files that were extracted for the
+                earlier case are deleted, to wait for whoever still reads them.
 
         Raises:
             InvalidCasePathError: If the case can't be loaded.
@@ -121,11 +125,13 @@ class Session:
             with self._saving:
                 self._loading = Path(source)
             try:
-                return self._load(Path(source))
+                return self._load(Path(source), before_deleting)
             finally:
                 self._loading = None
 
-    def _load(self, source: Path) -> LoadedCase:
+    def _load(
+        self, source: Path, before_deleting: Callable[[], object] | None
+    ) -> LoadedCase:
         with folders_recorded() as folders:
             try:
                 artifacts = load_case(source)
@@ -137,6 +143,8 @@ class Session:
                 raise
         earlier, self.case = self.case, loaded
         if earlier:
+            if before_deleting:
+                before_deleting()
             remove_folders(earlier.folders)
         return loaded
 

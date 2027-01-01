@@ -43,6 +43,10 @@ commands, output formats, and APIs may change between minor releases.
   with another tool, then Corrobora shows its value, and your own result is saved
   as one line of a JSON Lines file. Values of findings can be covered before the
   run. Help > "What is validated?" says what was checked about Corrobora itself.
+- This page also shows the bytes of the file, if its hash is still the same, and
+  reads 8 bytes at any position as a number and as a time. "Go to this value" goes
+  to the times of `$MFT` findings. The position and the bytes are saved with the
+  check. The finding can be chosen on the page too.
 - `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
   report without the GUI. `--case-data FILE` adds the examiner, case number,
   evidence number and notes.

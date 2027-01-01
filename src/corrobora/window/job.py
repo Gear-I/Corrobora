@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 
-class Job:  # pylint: disable=too-few-public-methods
+class Job:
     """Runs one function. The window asks regularly whether it has ended.
 
     The function must not touch the window: Tk works only on the thread that made it.
@@ -25,6 +25,10 @@ class Job:  # pylint: disable=too-few-public-methods
     def ended(self) -> bool:
         """Whether :attr:`result` or :attr:`error` is set."""
         return self._ended.is_set()
+
+    def wait(self) -> None:
+        """Until it has ended. Never on the thread of the window, which would stand still."""
+        self._ended.wait()
 
     def _run(self) -> None:
         try:

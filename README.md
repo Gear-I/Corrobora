@@ -556,19 +556,34 @@ In the window of `corrobora-gui`:
 1. Before the run, you can switch on **Cover the values of findings** on the page
    "Review and run". The list of findings then shows only what each finding is
    about. The report always contains the values.
-2. Choose a finding under "Results", and **Check this finding**. The page shows
-   the file, its SHA-256 and, for a record of the `$MFT`, where the record starts.
-3. Open the file in another tool, and enter what you see. Only when you lock this
-   does Corrobora show its own value.
+2. Choose a finding under "Results", and **Check this finding**, or choose it on
+   the page "Manual check". The page shows the file, its SHA-256 and, for a record
+   of the `$MFT`, where the record starts.
+3. Look at the source, in another tool or in the byte view of the page, and enter
+   what you see. Only when you lock this does Corrobora show its own value.
 4. Choose your result, give a reason and your name, and save. Two times are also
    compared as times. If they differ, Corrobora asks before it saves "Validated".
 
 With the first check, you choose a new file for all checks of this analysis. It
 has one JSON object per line, with both values, the files with their hashes, and
-whether the window had shown the value before. It can't be in the evidence. Lines
+whether the window had shown Corrobora's value before. It can't be in the evidence. Lines
 are only added: a second check of the same value names the one that it replaces.
 A file is not continued after another analysis, or after the window was closed.
 Files from a ZIP or a disk image can be opened as long as the window is open.
+
+The **byte view** shows the file from any position, and reads the 8 bytes there as
+a number and as a Windows time in UTC. It compares the hash of the file first, and
+shows nothing if the file changed after the analysis. The file is only read. "Go to
+this value" finds the times of `$MFT` findings by the structure of the record, with
+code of its own, not with the parser of the analysis. In a damaged record, it finds
+none. If a record gives itself another number than its place in the file, the page
+says so. A record with several names
+has these times for each of them; the page says which one the analysis uses. Other
+values have no position yet. The saved check has the 8 bytes, their position, the
+time they were read as, and whether "Go to this value" was used. Reading a time here does not count as having
+seen Corrobora's value. While the file is open, a change of its size, time or place
+is noticed, but on Windows not one that keeps the size and sets the time back. The byte view is part of Corrobora, so for a
+validation, use another tool.
 
 Corrobora never fills in a result, and a check changes no finding. Your answers
 are not verified: the file can be edited with other programs, and someone who saw

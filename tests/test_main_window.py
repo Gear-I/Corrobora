@@ -88,7 +88,7 @@ def test_source_that_cannot_be_loaded_leaves_the_one_before(window, case, tmp_pa
 
 def test_unexpected_errors_reach_the_examiner(window, monkeypatch, tmp_path):
     """And the window can be used again."""
-    def fail(_source):
+    def fail(_source, _before_deleting):
         raise RuntimeError("broken")
 
     monkeypatch.setattr(window.workflow.session, "load", fail)

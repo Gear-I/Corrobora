@@ -129,7 +129,7 @@ def test_checks_are_only_added(flow, finding, case, tmp_path):
     assert one["finding"]["description"] == finding.description
     assert not one["same_text"] and three["same_text"]
     assert one["same_time"] is None and three["same_time"] is True
-    assert one["value_visible_in_window_before"] and not two["value_visible_in_window_before"]
+    assert one["corrobora_value_shown_before"] and not two["corrobora_value_shown_before"]
     assert "discrepancy" not in one and three["report"] == str(tmp_path / "r.html")
     assert three["discrepancy"] == {
         "number": "D-1", "status": "open", "how_to_repeat": "Open the file",
