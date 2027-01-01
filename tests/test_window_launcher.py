@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -83,6 +85,24 @@ def test_log_survives_a_faulty_message(monkeypatch):
     for values in (("%d files", ("no number",)), ("%d files", (2,))):
         log.handle(logging.LogRecord("x", logging.INFO, "", 0, values[0], values[1], None))
     assert [line.message for line in log.lines] == ["2 files"]
+
+
+@pytest.mark.parametrize("code", [None, 0, 3])
+def test_other_systems_open_it_without_waiting(monkeypatch, tmp_path, code):
+    """The program that is started can run until the report is closed."""
+    wait = mock.Mock(return_value=code)
+    if code is None:
+        wait.side_effect = subprocess.TimeoutExpired("xdg-open", 1)
+    started = mock.Mock(return_value=mock.Mock(wait=wait))
+    monkeypatch.setattr(opening.sys, "platform", "linux")
+    monkeypatch.setattr(opening.subprocess, "Popen", started)
+    if code:
+        with pytest.raises(OSError, match="ended with code 3"):
+            opening.open_with_system(tmp_path)
+    else:
+        opening.open_with_system(tmp_path)
+    assert started.call_args[0][0] == ["xdg-open", str(tmp_path)]
+    assert wait.call_args[0][0] <= 1
 
 
 def test_opening_a_report_that_is_gone(tmp_path):

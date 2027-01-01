@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+_SOON = 1  # second. An error comes within it; a window must not stand still for longer.
+
 
 def open_with_system(path: Path) -> None:
     """Open a report in the browser, or a folder.
@@ -20,7 +22,12 @@ def open_with_system(path: Path) -> None:
         os.startfile(path)  # pylint: disable=no-member
         return
     opener = "open" if sys.platform == "darwin" else "xdg-open"
+    nothing = subprocess.DEVNULL
+    # pylint: disable-next=consider-using-with
+    started = subprocess.Popen([opener, str(path)], stdin=nothing, stdout=nothing, stderr=nothing)
     try:
-        subprocess.run([opener, str(path)], check=True, capture_output=True, timeout=20)
-    except subprocess.SubprocessError as error:
-        raise OSError(f"'{path}' could not be opened: {error}") from error
+        code = started.wait(_SOON)
+    except subprocess.TimeoutExpired:  # It can run until the other program is closed.
+        return
+    if code:
+        raise OSError(f"'{path}' could not be opened: {opener} ended with code {code}.")

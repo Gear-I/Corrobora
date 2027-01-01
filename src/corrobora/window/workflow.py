@@ -372,7 +372,14 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
         """
         self._check_new_file(path)
         with open(path, "xb") as handle:
-            handle.write(generate_sample_mft_bytes())
+            try:
+                handle.write(generate_sample_mft_bytes())
+                handle.flush()
+                return
+            except OSError as error:
+                problem = error
+        Path(path).unlink(missing_ok=True)  # It was made just now, and is incomplete.
+        raise problem
 
     def _check_new_file(self, path: str | Path) -> None:
         problem = self.session.output_problem(path)
