@@ -1,0 +1,197 @@
+"""The colours of the new window. No evidence is needed here.
+
+The tests with a real window read the colours back from the screen memory of Windows.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+import time
+from ctypes import wintypes
+
+import pytest
+
+from corrobora.window.menu_bar import colour_number, edges
+
+tk = pytest.importorskip("tkinter")
+theme_module = pytest.importorskip("corrobora.window.theme")
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows' own menu bar")
+
+
+def _brightness(colour: str) -> float:
+    parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(first: str, second: str) -> float:
+    low, high = sorted((_brightness(first), _brightness(second)))
+    return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize("colours", [theme_module.LIGHT, theme_module.DARK])
+def test_all_text_has_enough_contrast(colours):
+    """4.5 to 1 is the lowest contrast for text in WCAG 2.2, level AA."""
+    pairs = [(text, back) for text in ("text", "quiet") for back in ("bg", "bg2", "hover")]
+    pairs.append(("on", "accent"))
+
+    assert not [pair for pair in pairs if _contrast(*(colours[n] for n in pair)) < 4.5]
+
+
+def test_windows_colour_numbers_have_blue_first():
+    """The order differs from the usual notation."""
+    assert colour_number("#1F252C") == 0x2C251F
+
+
+def test_edges_cover_everything_around_the_content_once():
+    """A window of 10 x 8 whose content starts at 2, 1 and ends at 9, 5."""
+    points = [
+        (x, y) for left, top, right, bottom in edges((10, 8), (2, 1, 9, 5))
+        for x in range(left, right) for y in range(top, bottom)
+    ]
+    content = {(x, y) for x in range(2, 9) for y in range(1, 5)}
+
+    assert len(points) == len(set(points))
+    assert set(points) == {(x, y) for x in range(10) for y in range(8)} - content
+
+
+@pytest.fixture(name="root")
+def _root(monkeypatch):
+    """A window that does not depend on the settings of this computer."""
+    monkeypatch.setattr(theme_module, "contrast_colours", lambda: None)
+    monkeypatch.setattr(theme_module, "system_is_dark", lambda: False)
+    try:
+        root = tk.Tk()
+    except tk.TclError as error:
+        pytest.skip(f"no window possible: {error}")
+    root.geometry("500x200+50+50")
+    problems = []
+    root.report_callback_exception = lambda *problem: problems.append(problem)
+    yield root
+    root.destroy()
+    assert not problems
+
+
+def _with_menu(root, mode):
+    theme = theme_module.Theme(root, mode)
+    main = theme.menu(root)
+    file = theme.menu(main)
+    file.add_command(label="Quit")
+    main.add_cascade(label="File", menu=file, underline=0)
+    root.configure(menu=main)
+    root.update()
+    return theme, file
+
+
+class _Seen:
+    """Reads the colours of the menu bar and of the line below it."""
+
+    def __init__(self, root):
+        self.root = root
+        self.user32, self.gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+        self.user32.GetWindowDC.restype = wintypes.HDC
+        self.user32.GetWindowDC.argtypes = [wintypes.HWND]
+        self.user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        self.gdi32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        self.gdi32.GetPixel.restype = wintypes.COLORREF
+
+    def __call__(self, above):
+        """The colour so many pixels above the content, where the bar has no entry."""
+        window, frame = int(self.root.wm_frame(), 16), wintypes.RECT()
+        self.user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(frame))
+        dc = self.user32.GetWindowDC(window)
+        number = self.gdi32.GetPixel(
+            dc, self.root.winfo_rootx() + self.root.winfo_width() - 40 - frame.left,
+            self.root.winfo_rooty() - above - frame.top,
+        )
+        self.user32.ReleaseDC(window, dc)
+        return number
+
+    def becomes(self, above, colour):
+        """Waits up to three seconds, because Windows paints when it has time."""
+        end = time.monotonic() + 3
+        while self(above) != colour_number(colour) and time.monotonic() < end:
+            self.root.update()
+            time.sleep(0.02)
+        return self(above) == colour_number(colour)
+
+
+@windows_only
+def test_menu_bar_is_dark_and_changes_with_the_theme(root):
+    """The bar and the light line below it, in both directions."""
+    theme, _ = _with_menu(root, "dark")
+    seen = _Seen(root)
+    assert seen.becomes(8, theme_module.DARK["bg2"])
+    assert seen.becomes(1, theme_module.DARK["line"])
+
+    theme.apply("light")
+    end = time.monotonic() + 3
+    while seen(8) == colour_number(theme_module.DARK["bg2"]) and time.monotonic() < end:
+        root.update()
+    light = seen(8)
+    assert min(light.to_bytes(4, "little")[:3]) > 200
+
+    theme.apply("dark")
+    assert seen.becomes(8, theme_module.DARK["bg2"])
+
+
+@windows_only
+def test_menu_bar_is_dark_after_the_window_was_hidden(root):
+    """A window is made first and shown later."""
+    root.withdraw()
+    _with_menu(root, "dark")
+    root.deiconify()
+    assert _Seen(root).becomes(8, theme_module.DARK["bg2"])
+    root.withdraw()
+    root.update()
+    root.deiconify()
+    assert _Seen(root).becomes(8, theme_module.DARK["bg2"])
+
+
+def test_opened_menus_are_dark_and_get_the_usual_colours_back(root):
+    """Tk paints these menus itself."""
+    usual = str(tk.Menu(root).cget("background"))
+    theme, file = _with_menu(root, "dark")
+    assert str(file.cget("background")) == theme_module.DARK["bg2"]
+    assert str(file.cget("foreground")) == theme_module.DARK["text"]
+
+    theme.apply("light")
+    assert str(file.cget("background")) == usual
+
+
+def test_contrast_theme_of_windows_wins(root, monkeypatch):
+    """Also if it is switched on while the window is open."""
+    theme, file = _with_menu(root, "dark")
+    usual = str(tk.Menu(root).cget("background"))
+    assert not theme.follow_system()
+
+    contrast = dict.fromkeys(theme_module.DARK, "#FFFF00")
+    monkeypatch.setattr(theme_module, "contrast_colours", lambda: contrast)
+    assert theme.follow_system()
+    assert theme.colours == contrast and not theme.dark
+    assert str(file.cget("background")) == usual
+
+    monkeypatch.setattr(theme_module, "contrast_colours", lambda: None)
+    assert theme.follow_system() and theme.dark
+
+
+def test_system_setting_is_followed_only_if_asked(root, monkeypatch):
+    """A choice made in the window stays."""
+    theme, _ = _with_menu(root, "system")
+    told = []
+    root.bind(theme_module.CHANGED, lambda _: told.append(theme.dark))
+    assert not theme.dark
+
+    monkeypatch.setattr(theme_module, "system_is_dark", lambda: True)
+    assert theme.follow_system() and theme.dark and told == [True]
+
+    theme.apply("light")
+    assert not theme.follow_system() and not theme.dark
+
+
+def test_unknown_mode_is_refused(root):
+    """A wrong word in a settings file must not give a half painted window."""
+    with pytest.raises(ValueError, match="unknown mode"):
+        theme_module.Theme(root, "blue")
