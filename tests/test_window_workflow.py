@@ -241,7 +241,7 @@ def test_nothing_is_saved_as_a_part_of_a_split_image(ready, tmp_path, monkeypatc
 def test_an_incomplete_sample_does_not_stay(flow, tmp_path, monkeypatch):
     """So the same name can be used again."""
     full = mock.MagicMock()
-    full.__enter__.return_value.write.side_effect = OSError("disk full")
+    full.__exit__.side_effect = OSError("disk full")
 
     def opened(path, mode):
         Path(path).touch()

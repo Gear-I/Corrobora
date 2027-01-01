@@ -39,6 +39,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,images]"
 
+      # Without a screen, the tests of the window would be skipped.
+      - name: Install a virtual screen (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
       # A public $MFT (MIT license) from a fixed version of DFIRArtifactMuseum.
       # Tests that need other public files are skipped and listed.
       - name: Get a public test file and check its SHA-256
@@ -55,4 +62,4 @@ jobs:
       - name: Run pytest
         env:
           CORROBORA_TEST_IMAGES: ${{ github.workspace }}/public-test-files
-        run: pytest -q -rs
+        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} pytest -q -rs
