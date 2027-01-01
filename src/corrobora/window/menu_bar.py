@@ -230,6 +230,8 @@ class _Painter:  # pylint: disable=too-few-public-methods,too-many-instance-attr
         box = self._bar(window)
         if box is None:
             return False
+        # Where Windows enlarges a program, the place is rounded and a light row stays.
+        box.top -= 1
         self._fill(dc, box, colours.back)
         return True
 

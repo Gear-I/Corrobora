@@ -1,6 +1,6 @@
 """The colours of the new window. No evidence is needed here.
 
-The tests with a real window read the colours back from the screen memory of Windows.
+The tests with a real window read the colours back from a picture that Windows makes of it.
 """
 
 from __future__ import annotations
@@ -78,9 +78,6 @@ def _root(monkeypatch):
     except tk.TclError as error:
         pytest.skip(f"no window possible: {error}")
     root.geometry("500x200+50+50")
-    if sys.platform == "win32":
-        # Otherwise the colours of a window in front of it would be read.
-        root.attributes("-topmost", True)
     problems = []
     root.report_callback_exception = lambda *problem: problems.append(problem)
     yield root
@@ -105,33 +102,64 @@ class _Seen:
     def __init__(self, root):
         self.root = root
         self.user32, self.gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-        self.user32.GetWindowDC.restype = wintypes.HDC
-        self.user32.GetWindowDC.argtypes = [wintypes.HWND]
-        self.user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
-        self.gdi32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
-        self.gdi32.GetPixel.restype = wintypes.COLORREF
+        handle, number = ctypes.c_void_p, ctypes.c_int
+        for function, result, arguments in (
+            (self.user32.GetDC, handle, [handle]),
+            (self.user32.ReleaseDC, number, [handle, handle]),
+            (self.user32.PrintWindow, number, [handle, handle, ctypes.c_uint]),
+            (self.gdi32.CreateCompatibleDC, handle, [handle]),
+            (self.gdi32.CreateCompatibleBitmap, handle, [handle, number, number]),
+            (self.gdi32.SelectObject, handle, [handle, handle]),
+            (self.gdi32.DeleteObject, number, [handle]),
+            (self.gdi32.DeleteDC, number, [handle]),
+            (self.gdi32.GetPixel, wintypes.COLORREF, [handle, number, number]),
+        ):
+            function.restype, function.argtypes = result, arguments
 
-    def __call__(self, above):
-        """The colour so many pixels above the content, where the bar has no entry."""
+    def column(self):
+        """The colours from the title bar down to the content, where the bar has no entry.
+
+        Windows gives a picture of this window alone, so other windows do not matter.
+        """
         window, frame = int(self.root.wm_frame(), 16), wintypes.RECT()
         self.user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(frame))
-        dc = self.user32.GetWindowDC(window)
-        number = self.gdi32.GetPixel(
-            dc, self.root.winfo_rootx() + self.root.winfo_width() - 40 - frame.left,
-            self.root.winfo_rooty() - above - frame.top,
+        screen = self.user32.GetDC(None)
+        memory = self.gdi32.CreateCompatibleDC(screen)
+        picture = self.gdi32.CreateCompatibleBitmap(
+            screen, frame.right - frame.left, frame.bottom - frame.top
         )
-        self.user32.ReleaseDC(window, dc)
-        if number == 0xFFFFFFFF:
-            return "not readable"
-        return "#" + number.to_bytes(4, "little")[:3].hex().upper()
+        before = self.gdi32.SelectObject(memory, picture)
+        whole_window = 2  # PW_RENDERFULLCONTENT
+        self.user32.PrintWindow(window, memory, whole_window)
+        across = self.root.winfo_rootx() + self.root.winfo_width() - 40 - frame.left
+        colours = [
+            "#" + self.gdi32.GetPixel(memory, across, y).to_bytes(4, "little")[:3].hex().upper()
+            for y in range(self.root.winfo_rooty() - frame.top)
+        ]
+        self.gdi32.SelectObject(memory, before)
+        self.gdi32.DeleteObject(picture)
+        self.gdi32.DeleteDC(memory)
+        self.user32.ReleaseDC(None, screen)
+        return colours
 
-    def after_painting(self, above, colour):
-        """Waits up to three seconds for a colour, because Windows paints when it has time."""
+    def wait_until(self, right):
+        """Waits up to three seconds, because Windows paints when it has time."""
         end = time.monotonic() + 3
-        while self(above) != colour and time.monotonic() < end:
+        while not right(self.column()) and time.monotonic() < end:
             self.root.update()
             time.sleep(0.02)
-        return self(above)
+        colours = self.column()
+        assert right(colours), f"from the title bar down to the content: {colours}"
+
+
+def _dark(column):
+    """The bar has its colour, and no light row is left above or below it."""
+    rows = column[-25:]
+    return rows[-8] == theme_module.DARK["bg2"] and max(map(_brightness, rows)) < 0.1
+
+
+def _light(column):
+    return _brightness(column[-8]) > 0.6
 
 
 @windows_only
@@ -139,18 +167,11 @@ def test_menu_bar_is_dark_and_changes_with_the_theme(root):
     """The bar and the light line below it, in both directions."""
     theme, _ = _with_menu(root, "dark")
     seen = _Seen(root)
-    dark, line = theme_module.DARK["bg2"], theme_module.DARK["line"]
-    assert seen.after_painting(8, dark) == dark
-    assert seen.after_painting(1, line) == line
-
+    seen.wait_until(_dark)
     theme.apply("light")
-    end = time.monotonic() + 3
-    while seen(8) == dark and time.monotonic() < end:
-        root.update()
-    assert _brightness(seen(8)) > 0.6
-
+    seen.wait_until(_light)
     theme.apply("dark")
-    assert seen.after_painting(8, dark) == dark
+    seen.wait_until(_dark)
 
 
 @windows_only
@@ -159,12 +180,11 @@ def test_menu_bar_is_dark_after_the_window_was_hidden(root):
     root.withdraw()
     _with_menu(root, "dark")
     root.deiconify()
-    dark = theme_module.DARK["bg2"]
-    assert _Seen(root).after_painting(8, dark) == dark
+    _Seen(root).wait_until(_dark)
     root.withdraw()
     root.update()
     root.deiconify()
-    assert _Seen(root).after_painting(8, dark) == dark
+    _Seen(root).wait_until(_dark)
 
 
 @windows_only
