@@ -227,6 +227,24 @@ def test_the_description_shows_only_what_it_says(flow):
     assert not checks.was_visible(finding, "Run timestamp (2)")
 
 
+def test_a_time_shown_with_another_finding_counts_as_seen(flow, finding):
+    """Files that were copied together often have the same time."""
+    other, checks = replace(finding), flow.checks
+    checks.cover = True
+    first, second = (point.name for point in points(finding)[:2])
+    checks.uncover(finding, points(finding)[0])
+    assert checks.was_visible(other, first) and not checks.was_visible(other, second)
+    checks.uncover(finding)
+    assert checks.was_visible(other, second) and checks.covered(other)
+
+    # The remark about the fraction belongs to one kind of time only.
+    value = points(finding)[1].value
+    assert "(fractional seconds: " in value
+    checks.forget()
+    checks.uncover(replace(other, evidence=(f"Time: {value.split(' (')[0]}",)))
+    assert checks.was_visible(other, second) and not checks.was_visible(other, first)
+
+
 @pytest.mark.parametrize("observed, reported, same", [
     ("2004-05-03T16:17:40.3125000Z", "2004-05-03T16:17:40.312500+00:00 "
      "(fractional seconds: not zero)", True),

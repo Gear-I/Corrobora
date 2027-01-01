@@ -190,6 +190,7 @@ class Checks:  # pylint: disable=too-many-instance-attributes
         self._content = b""
         self._all_seen = False
         self._seen: set[tuple[int, str]] = set()
+        self._texts: list[str] = []
 
     def start(self, results: Results) -> None:
         """Begins with new results. Checks of others are not continued."""
@@ -211,7 +212,9 @@ class Checks:  # pylint: disable=too-many-instance-attributes
         """Remembers that the examiner saw one value, or all of them."""
         if point is None:
             self._seen.add((id(finding), _ALL))
+            self._texts += [one.value for one in points(finding)]
             return
+        self._texts.append(point.value)
         # The description can tell some of the other values, such as a time.
         self._seen.update(
             (id(finding), one.name) for one in points(finding)
@@ -219,10 +222,18 @@ class Checks:  # pylint: disable=too-many-instance-attributes
         )
 
     def was_visible(self, finding: CorrelationFinding, name: str) -> bool:
-        """Whether this window had already shown the value."""
-        return self._all_seen or not self._seen.isdisjoint(
+        """Whether this window had already shown the value, also with another finding.
+
+        Files that were copied together often have the same time. The examiner can't know that
+        from a covered finding, but the record must not claim more than is certain.
+        """
+        if self._all_seen or not self._seen.isdisjoint(
             {(id(finding), name), (id(finding), _ALL)}
-        )
+        ):
+            return True
+        value = _NOTE.sub("", next(one.value for one in points(finding) if one.name == name))
+        # The range of a gap is told by record numbers, and they can be of another log.
+        return not _GAP.match(value) and any(_tells(text, value) for text in self._texts)
 
     # -- saving -----------------------------------------------------------------------------
 
