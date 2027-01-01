@@ -8,7 +8,6 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Protocol
 
-from ..parsers.output_file import OutputFileError
 from .check_list import CheckList
 from .layout import Facts, Notices, Row, wrapped
 from .session import SessionError
@@ -307,7 +306,7 @@ class ChoicePage(Page):  # pylint: disable=too-many-instance-attributes
             return
         try:
             self.workflow.save_profile(chosen)
-        except (SessionError, OutputFileError) as error:
+        except (SessionError, OSError) as error:
             self.window.problem("The profile was not saved", str(error))
 
     def _search(self) -> None:

@@ -127,6 +127,26 @@ def test_report_that_cannot_be_saved_does_not_lose_the_results(ready, tmp_path):
     assert "not everything could be read" in notice.text and "32 finding(s)" in notice.text
 
 
+def test_folder_without_access_does_not_lose_the_results(ready, tmp_path, monkeypatch):
+    """Access can be taken away during the analysis. Before it, the folder is refused."""
+    run, look = ready.prepare_run(), Path.stat
+
+    def stat(path, **options):
+        if tmp_path / "reports" in path.parents:
+            raise PermissionError(13, "Access is denied", str(path))
+        return look(path, **options)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(
+        Path, "exists", lambda path, **options: bool(stat(path, **options))
+    )
+    outcome = run()
+    ready.finish_run(outcome)
+    assert len(outcome.results.findings) == 32 and outcome.report is None
+    assert "Access is denied" in ready.outcome_notice().text
+    assert "Access is denied" in ready.output_problem()
+
+
 def test_each_report_gets_a_folder_of_its_own(ready, tmp_path, monkeypatch):
     """Also if one appears during the analysis, or if two runs end within a second."""
     monkeypatch.setattr("corrobora.window.workflow.new_folder_name", lambda: "now")

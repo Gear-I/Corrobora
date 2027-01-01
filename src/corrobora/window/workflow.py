@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ from typing import NamedTuple
 
 from ..parsers.analysis import parse_window
 from ..parsers.case_ingest import ARTIFACT_TYPES
-from ..parsers.output_file import OutputFileError, open_output
+from ..parsers.output_file import open_output
 from ..rules.rule_registry import RULE_REGISTRY
 from ..rules.selection import RULE_DESCRIPTIONS, Selection, read_profile
 from .session import LoadedCase, Results, Session, SessionError
@@ -97,13 +98,18 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         if folder is None:
             return ""
         parent = Path(self.output_parent.strip())
-        if not parent.is_absolute() or not parent.is_dir():
+        # Unlike those of Path, these functions don't fail if access is denied.
+        if not parent.is_absolute() or not os.path.isdir(parent):
             return "Choose an existing folder to save in, with its full path."
         if not name.strip(". ") or name.endswith(".") or _NOT_IN_NAMES.search(name):
             return "Enter a valid name for the new folder."
-        if folder.exists():
+        if os.path.exists(folder):
             return "The new folder already exists. Enter another name. Nothing is overwritten."
-        return self._without_folder(self.session.output_problem(folder / "report.html") or "")
+        try:
+            problem = self.session.output_problem(folder / "report.html") or ""
+        except OSError as error:
+            problem = f"The folder to save in can't be used: {error}"
+        return self._without_folder(problem)
 
     def _without_folder(self, text: str) -> str:
         """A text without the folder of the source, if paths are shown relative to the case."""
@@ -291,7 +297,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
             target = _unused(folder) / f"corrobora_report_{now:%Y%m%dT%H%M%SZ}.html"
             try:
                 self.session.save_report(results, target, case_data)
-            except (SessionError, OutputFileError) as error:
+            except (SessionError, OSError) as error:  # The results must not be lost with it.
                 return Outcome(results, None, str(error))
             return Outcome(results, target, "")
 
@@ -343,7 +349,7 @@ def new_folder_name() -> str:
 def _unused(folder: Path) -> Path:
     """The folder, or the first of ``name_2``, ``name_3`` and so on that does not exist."""
     number, unused = 1, folder
-    while unused.exists():
+    while os.path.exists(unused):
         number += 1
         unused = folder.with_name(f"{folder.name}_{number}")
     return unused
