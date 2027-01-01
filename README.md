@@ -376,9 +376,9 @@ Write output to a separate folder all the same. Not recognized are other
 files next to a single evidence file, and a hard link outside a case folder
 to a file inside it. With `--force`, such a link is replaced by the new
 report, and the file in the case folder doesn't change. The GUI has its own
-save dialog, and protects the case folder or the file opened, but not the
-further parts of a split image. `corrobora-ez-run` does not check its
-`--output` folder.
+save dialogs, which ask before they replace a file, and protects the same
+evidence as the commands. `corrobora-ez-run` does not check its `--output`
+folder.
 
 ### JSON for another program
 

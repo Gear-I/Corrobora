@@ -338,6 +338,32 @@ def _refusal(source: Path, target: Path) -> str | None:
     return None
 
 
+def evidence_problem(
+    what: str, target: str | Path, evidence: Iterable[str | Path]
+) -> str | None:
+    """Why an output file must not be written, as a sentence, or ``None``.
+
+    Args:
+        what: Begins the sentence: what names the output (e.g. ``--output``).
+        target: The output file. It does not have to exist.
+        evidence: The files and folders being read. A folder covers
+            everything below it. A disk image covers the image files in its
+            folder too, since it can consist of several. Any other file
+            covers only itself.
+    """
+    if os.name == "nt" and ":" in Path(target).name:
+        # "Disk.E01:x" is a stream: it is stored as a part of Disk.E01.
+        return f"{what}: a file name can't contain ':': '{target}'"
+    for source in evidence:
+        try:
+            refusal = _refusal(Path(source), Path(target))
+        except OSError as exc:
+            return f"{what}: can't check that '{target}' is not evidence: {exc}"
+        if refusal:
+            return f"{what} must not write into the evidence: '{target}' {refusal}"
+    return None
+
+
 def refuse_evidence_target(
     parser: argparse.ArgumentParser,
     option: str,
@@ -349,22 +375,12 @@ def refuse_evidence_target(
     Args:
         parser: Reports the error, and exits with 2.
         option: The option that names the output (e.g. ``--output``).
-        target: The output file. It does not have to exist.
-        evidence: The files and folders being read. A folder covers
-            everything below it. A disk image covers the image files in its
-            folder too, since it can consist of several. Any other file
-            covers only itself.
+        target: The output file.
+        evidence: The files and folders being read (see :func:`evidence_problem`).
     """
-    if os.name == "nt" and ":" in Path(target).name:
-        # "Disk.E01:x" is a stream: it is stored as a part of Disk.E01.
-        parser.error(f"{option}: a file name can't contain ':': '{target}'")
-    for source in evidence:
-        try:
-            refusal = _refusal(Path(source), Path(target))
-        except OSError as exc:
-            parser.error(f"{option}: can't check that '{target}' is not evidence: {exc}")
-        if refusal:
-            parser.error(f"{option} must not write into the evidence: '{target}' {refusal}")
+    problem = evidence_problem(option, target, evidence)
+    if problem:
+        parser.error(problem)
 
 
 def not_fully_read(source_files: Iterable[SourceFile]) -> list[SourceFile]:
