@@ -20,7 +20,7 @@ table_module = pytest.importorskip("corrobora.window.table")
 ttk = theme_module.ttk
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows' own interface")
-_CHECKED, _UNAVAILABLE = 0x10, 0x01
+_CHECKED, _UNAVAILABLE, _FOCUSED = 0x10, 0x01, 0x04
 
 
 class _Listener:
@@ -136,9 +136,15 @@ def test_controls_have_name_kind_and_state(root, speech, listener):
     speech.name(field, "Find in findings")
     root.update()
 
+    # Before any of them had the focus
+    assert listener.read(button)[:3:2] == ("Run analysis", 43)
+    assert listener.read(field)[:3] == ("Find in findings", "abc", 42)
+
     for control in (button, box, field):
         _focus(control)
         assert (0x8005, control.winfo_id()) in listener.events
+        assert [other for other in (button, box, field)
+                if listener.read(other)[3] & _FOCUSED] == [control]
     assert listener.read(button)[0::2] == ("Run analysis", 43)
     assert listener.read(box)[0::2] == ("Relative paths", 44)
     assert listener.read(box)[3] & _CHECKED
@@ -150,6 +156,24 @@ def test_controls_have_name_kind_and_state(root, speech, listener):
     _wait(box, 0.05)
     assert not listener.read(box)[3] & _CHECKED
     assert (0x800A, box.winfo_id()) in listener.events
+
+
+@windows_only
+def test_typing_and_deleting_change_the_content(root, speech, listener):
+    """With each key, the field tells its new content."""
+    field = ttk.Entry(root)
+    field.insert(0, "abc")
+    field.pack()
+    speech.name(field, "Find")
+    root.update()
+    _focus(field)
+    for key, content in (("BackSpace", "ab"), ("x", "abx"), ("Home", "abx"), ("Delete", "bx")):
+        listener.events.clear()
+        for event in ("KeyPress", "KeyRelease"):
+            field.event_generate(f"<{event}-{key}>")
+        _wait(field, 0.5)
+        assert listener.read(field)[1] == field.get() == content
+        assert (0x800E, field.winfo_id()) in listener.events
 
 
 @windows_only

@@ -1,4 +1,9 @@
-"""The table of the new window, with the findings of a public ``$MFT``."""
+"""The table of the new window, with the findings of a public ``$MFT``.
+
+It is ``Windows/NTFSArtifacts/MFT/Unknown/xw/$MFT`` of
+https://github.com/AndrewRathbun/DFIRArtifactMuseum, saved as ``Unknown_xw_MFT`` in the folder
+that the environment variable ``CORROBORA_TEST_IMAGES`` names. Its SHA-256 is checked.
+"""
 
 from __future__ import annotations
 
@@ -155,6 +160,26 @@ def test_copy_writes_out_what_tk_would_change(table):
     assert table.tree.clipboard_get() == "a\u200b\u202eb\t7\tx<U+D800>y\U0001f600"
 
 
+def test_text_that_looks_written_out_is_told_apart(table):
+    """A name can contain the eight signs ``<U+202E>`` themselves."""
+    real, literal = "a\u202eb", "a<U+202E>b"
+    assert (visible(real), visible(literal)) == ("a<U+202E>b", "a<U+003C>U+202E>b")
+    assert visible("<U+>") == "<U+>"
+
+    table.set_rows([(literal, 1, literal + "\ud800")])
+    table.select(0)
+    table.copy()
+    assert table.tree.clipboard_get() == f"{literal}\t1\ta<U+003C>U+202E>b<U+D800>"
+
+
+def test_short_rows_can_be_sorted(table):
+    """Cells that a row does not have are missing values."""
+    table.set_rows([("a",), ("b", 2, "x")])
+    table.sort(2)
+    table.select(0)
+    assert table.chosen == ("b", 2, "x")
+
+
 @pytest.mark.parametrize("value", _TCL)
 def test_characters_with_a_meaning_in_tcl_are_only_text(table, value):
     """File names can have any of them."""
@@ -204,8 +229,10 @@ def test_table_follows_text_size_and_colours(table, findings):
     """Wider columns, fewer rows, and the colour of each kind of row."""
     table.set_rows(findings)
     room, width = table.visible_rows(), table.tree.column("c0", "width")
+    table.select(room - 1)
     table.theme.set_text_size(200)
     table.tree.update()
+    assert table.tree.selection() and table.chosen is findings[room - 1]
     assert table.visible_rows() < room and table.tree.column("c0", "width") == 2 * width
     assert len(table.tree.get_children()) == table.visible_rows()
 

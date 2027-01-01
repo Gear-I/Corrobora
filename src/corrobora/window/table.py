@@ -90,7 +90,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
             ("<Button-5>", lambda: self._turn(3)),
         ):
             tree.bind(keys, lambda _, action=action: (action(), "break")[1])
-        tree.bind("<Configure>", lambda _: self._refresh())
+        tree.bind("<Configure>", lambda _: self._resized())
         tree.bind("<<TreeviewSelect>>", lambda _: self._clicked())
         tree.bind("<MouseWheel>", lambda event: self._turn(-3 if event.delta > 0 else 3))
         return tree
@@ -103,6 +103,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
         self._top, self._position, self.sorted_by = 0, None, None
         self._name_columns()
         self._refresh()
+        self.tree.event_generate("<<TreeviewSelect>>")
 
     @property
     def chosen(self) -> Row | None:
@@ -167,7 +168,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
     # -- inside -----------------------------------------------------------------------------
 
     def _sorted(self, column: int, last_first: bool) -> list[int]:
-        keys = [sort_key(row[column]) for row in self.rows]
+        keys = [sort_key(row[column] if column < len(row) else None) for row in self.rows]
         order = sorted(range(len(keys)), key=keys.__getitem__, reverse=last_first)
         if last_first:  # Missing values stay at the end.
             order = [i for i in order if not keys[i][0]] + [i for i in order if keys[i][0]]
@@ -247,6 +248,12 @@ class Table:  # pylint: disable=too-many-instance-attributes
                 width = self.tree.column(name, "width") * self.theme.text_size / self._across
                 self.tree.column(name, width=round(width))
             self._across = self.theme.text_size
+        self._resized()
+
+    def _resized(self) -> None:
+        """A chosen row that was on screen stays there, also if fewer rows fit."""
+        if self._position is not None and self.tree.selection():
+            self._scroll_to_chosen()
         self._refresh()
 
     def _colour_rows(self) -> None:

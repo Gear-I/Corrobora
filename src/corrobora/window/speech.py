@@ -23,7 +23,7 @@ _ROLES = {
 }
 _LIST, _TREE = 33, 35
 _SILENT = ("Tk", "Toplevel", "TFrame", "Frame", "Menu")
-_TYPING = ("BackSpace", "Delete", "Up", "Down", "Left", "Right")
+_MOVING = ("Delete", "Up", "Down", "Left", "Right")
 _SAID = {"": "end", "\n": "end of line", " ": "space"}
 
 
@@ -44,7 +44,7 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         self.problem = ""  # why it does not work
         self._names: dict[tk.Misc, str] = {}
         self._contents: dict[tk.Misc, Callable[[], str]] = {}
-        self._last: dict[tk.Misc, tuple[str, str | None, bool, bool]] = {}
+        self._last: dict[tk.Misc, tuple[str, str | None, int]] = {}
         self._message = ""
         root.bind_all("<Destroy>", self._forget, add="+")
         if sys.platform != "win32":
@@ -57,6 +57,8 @@ class Speech:  # pylint: disable=too-many-instance-attributes
             return
         self.works = True
         root.bind_all("<FocusIn>", lambda event: self._later(event, True), add="+")
+        root.bind_all("<FocusOut>", lambda event: self._later(event, False), add="+")
+        root.bind_all("<Map>", lambda event: self._later(event, False), add="+")
         root.bind_all("<KeyRelease>", self._moved_in_text, add="+")
         for event in (
             "<KeyRelease>", "<ButtonRelease>", "<<TreeviewSelect>>", "<<TreeviewOpen>>",
@@ -73,6 +75,8 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         self._names[control] = name
         if content:
             self._contents[control] = content
+        if self.works:  # Screen readers can also read controls that never had the focus.
+            self.root.after_idle(self._tell, control, False)
 
     def name_of(self, control: tk.Misc) -> str:
         """The name that is spoken, or nothing if the control was given none."""
@@ -120,8 +124,8 @@ class Speech:  # pylint: disable=too-many-instance-attributes
             if control.endswith(".popdown.f.l"):
                 self.root.after_idle(self._tell_choice, control, focus)
             return
-        typing = not focus and event.keysym in _TYPING
-        if not (typing and control.winfo_class() in ("Text", "TEntry", "Entry")):
+        moving = not focus and event.keysym in _MOVING
+        if not (moving and control.winfo_class() in ("Text", "TEntry", "Entry")):
             self.root.after_idle(self._tell, control, focus)
 
     def _write(self, action: Callable[..., None], *values: Any) -> None:
@@ -149,9 +153,7 @@ class Speech:  # pylint: disable=too-many-instance-attributes
             kind = control.winfo_class()
             if kind in _SILENT:
                 return
-            ticked = hasattr(control, "instate") and control.instate(["selected"])
-            usable = not hasattr(control, "instate") or control.instate(["!disabled"])
-            now = (self.name_of(control), self.content_of(control), ticked, usable)
+            now = (self.name_of(control), self.content_of(control), _state_of(control, kind))
             tree = kind == "Treeview" and "tree" in str(control["show"])
             window = control.winfo_id()
         except tk.TclError:  # gone in the meantime
@@ -164,25 +166,22 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         if focus:
             self._write(self._notes.report, facts.EVENT_FOCUS, window)
             return
-        if before is None or before[2:] != now[2:]:
+        if before is None:  # It only appeared.
+            return
+        if before[2] != now[2]:
             self._write(self._notes.report, facts.EVENT_STATE, window)
-        if before is None or before[1] != now[1]:
+        if before[1] != now[1]:
             self._write(self._notes.report, facts.EVENT_VALUE, window)
 
     def _describe(
-        self, window: int, kind: str, now: tuple[str, str | None, bool, bool], tree: bool
+        self, window: int, kind: str, now: tuple[str, str | None, int], tree: bool
     ) -> None:
-        name, content, ticked, usable = now
+        name, content, state = now
         if kind in _ROLES:
             self._write(self._notes.number, window, facts.ROLE, _TREE if tree else _ROLES[kind])
         self._write(self._notes.text, window, facts.NAME, name)
         if content is not None:
             self._write(self._notes.text, window, facts.VALUE, content)
-        state = facts.STATE_FOCUSABLE | facts.STATE_FOCUSED if usable else facts.STATE_UNAVAILABLE
-        if ticked and kind in ("TCheckbutton", "TRadiobutton"):
-            state |= facts.STATE_CHECKED
-        if kind == "TCombobox":
-            state |= facts.STATE_COLLAPSED
         self._write(self._notes.number, window, facts.STATE, state)
 
     def _announce(self, text: str) -> None:
@@ -209,7 +208,7 @@ class Speech:  # pylint: disable=too-many-instance-attributes
     def _moved_in_text(self, event: tk.Event) -> None:
         """Tk tells nobody where the text cursor is, so what it reached is said."""
         control = event.widget
-        if isinstance(control, str) or event.keysym not in (*_TYPING[1:], "Home", "End"):
+        if isinstance(control, str) or event.keysym not in (*_MOVING, "Home", "End"):
             return
         control_key, shift = bool(event.state & 4), bool(event.state & 1)
         try:
@@ -227,6 +226,19 @@ class Speech:  # pylint: disable=too-many-instance-attributes
     def _say_if_there(self, control: tk.Misc, text: str) -> None:
         if control.winfo_exists():
             self._say(control, text)
+
+
+def _state_of(control: tk.Misc, kind: str) -> int:
+    themed = hasattr(control, "instate")
+    usable = not themed or control.instate(["!disabled"])
+    state = facts.STATE_FOCUSABLE if usable else facts.STATE_UNAVAILABLE
+    if str(control.tk.call("focus")) == str(control):
+        state |= facts.STATE_FOCUSED
+    if kind in ("TCheckbutton", "TRadiobutton") and control.instate(["selected"]):
+        state |= facts.STATE_CHECKED
+    if kind == "TCombobox":
+        state |= facts.STATE_COLLAPSED
+    return state
 
 
 def _reached_in_text(text: tk.Text, key: str, by_word: bool, selecting: bool) -> str:
