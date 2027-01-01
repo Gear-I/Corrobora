@@ -142,7 +142,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
     def copy(self) -> None:
         """Copies the original values of the chosen row, separated by tabs.
 
-        Only halves of characters are written out, see :func:`.copyable`.
+        Only values with halves of characters are changed, see :func:`.copyable`.
         """
         if self.chosen is not None:
             self.tree.clipboard_clear()

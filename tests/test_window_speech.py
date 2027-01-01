@@ -260,7 +260,11 @@ def test_open_list_of_a_combo_box_says_its_entry(root, speech, listener):
     window = int(str(root.tk.call("winfo", "id", listed)), 0)
     assert listener.read_window(window)[1:3] == ("High", 33)
     assert (0x800E, window) in listener.events
-    root.tk.call("ttk::combobox::Unpost", box)
+
+    listener.events.clear()
+    root.tk.call("event", "generate", listed, "<Escape>")
+    _wait(root, 0.1)
+    assert window not in [changed for _, changed in listener.events]
 
 
 @windows_only

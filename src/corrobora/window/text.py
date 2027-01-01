@@ -31,9 +31,10 @@ def visible(value: object) -> str:
 
 
 def copyable(value: object) -> str:
-    """The value as text for the clipboard, unchanged except for halves of characters.
+    """The value as text for the clipboard, unchanged unless it has halves of characters.
 
-    NTFS allows them in names, but Tk would silently put other characters in their place.
+    NTFS allows them in names, but Tk would silently put other characters in their place. So
+    they are written out, and text that already looks like that is told apart as on screen.
     """
     text = "" if value is None else str(value)
     if not any("\ud800" <= c <= "\udfff" for c in text):

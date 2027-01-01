@@ -138,6 +138,8 @@ class Speech:  # pylint: disable=too-many-instance-attributes
 
     def _tell_choice(self, path: str, focus: bool) -> None:
         try:
+            if str(self.root.tk.call("focus")) != path:  # Tk hides a closed list and keeps it.
+                return
             choice = _ListOfChoices(self.root, path)
         except tk.TclError:  # closed again
             return
