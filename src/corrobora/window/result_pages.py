@@ -98,6 +98,14 @@ class _List:  # pylint: disable=too-many-instance-attributes
         self.needle.set("")
         self.search()
 
+    def replace_chosen(self, column: int, value: object) -> None:
+        """Another value in the chosen row, also for the next search."""
+        old = self.table.chosen
+        if old is not None:
+            new = (*old[:column], value, *old[column + 1:])
+            self.rows = [new if row is old else row for row in self.rows]
+            self.table.replace_chosen(new)
+
     def details(self) -> str:
         """The chosen row in full."""
         chosen = self.table.chosen
@@ -206,6 +214,7 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         finding = self.finding()
         if finding:
             self.workflow.checks.uncover(finding)
+            self.lists["findings"].replace_chosen(4, self.workflow.shown(finding.description))
             self.explain()
 
     def check_finding(self) -> None:
@@ -303,7 +312,7 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
             return  # What was chosen and searched for stays.
         self._loaded = now
         self.lists["findings"].fill(
-            result_rows.finding_rows(results, show, checks.cover), RULE_WEIGHT_NOTE
+            result_rows.finding_rows(results, show, checks.covered), RULE_WEIGHT_NOTE
         )
         self.lists["programs"].fill(
             result_rows.program_rows(results), result_rows.program_note(results)

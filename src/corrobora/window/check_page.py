@@ -137,8 +137,10 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
 
     def unsaved(self) -> bool:
         """Whether something was entered that is not saved."""
-        fields = (self.observed, self.reason, self.how_to_repeat)
-        return any(variable.get().strip() for _, variable in fields)
+        fields = (self.observed, self.checked_with, self.reason, self.how_to_repeat)
+        return bool(self.seen.get() or self.outcome.get()) or any(
+            variable.get().strip() for _, variable in fields
+        )
 
     def may_leave(self) -> bool:
         """Asks before an observation is lost."""
@@ -246,7 +248,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             self._tell(self.compared, " ".join(missing), problem=True)
             return
         self._was_visible = self.checks.was_visible(self.finding, self.point.name)
-        self.checks.uncover(self.finding, self.point.name)
+        self.checks.uncover(self.finding, self.point)
         self.locked = True
         same = "the same" if seen.observed.strip() == self.point.value else "different"
         self._tell(

@@ -105,6 +105,12 @@ def test_covered_values_are_nowhere_in_the_window(window):
     window.root.update()
     results.uncover.invoke()
     assert value in _shown(results.detail) and results.uncover.instate(["disabled"])
+    assert shown.table.chosen[4] == finding.description
+    shown.needle.set(value)  # Also found, and still uncovered, in a new search.
+    shown.search()
+    assert [row[4] for row in shown.table.rows] == [finding.description]
+    shown.needle.set("")
+    shown.search()
     shown.table.select(1)
     window.root.update()
     assert "covered" in _shown(results.detail) and results.uncover.instate(["!disabled"])
@@ -199,6 +205,17 @@ def test_an_observation_is_not_lost_without_a_question(window, case):
     _until(window, lambda: not window.working)
     assert page.finding is None and not page.unsaved()
     assert page.compare_button.instate(["disabled"])
+
+
+@pytest.mark.parametrize("enter", [
+    lambda page: page.checked_with[1].set("HxD"), lambda page: page.seen.set("No"),
+])
+def test_every_answer_counts_as_entered(window, enter):
+    """Not only the observation."""
+    page = _choose(window)
+    assert page.may_leave() and not window.questions
+    enter(page)
+    assert page.may_leave() and len(window.questions) == 1
 
 
 def test_a_check_that_cannot_be_saved_stays(window, case, monkeypatch):

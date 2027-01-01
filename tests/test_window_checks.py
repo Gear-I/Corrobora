@@ -200,7 +200,7 @@ def test_what_was_once_visible_stays_so(flow, finding):
     checks.cover = True
     checks.shown()
     assert checks.covered(finding) and not checks.was_visible(finding, first)
-    checks.uncover(finding, first)
+    checks.uncover(finding, points(finding)[0])
     assert checks.covered(finding) and checks.was_visible(finding, first)
     assert not checks.was_visible(finding, second)
     checks.uncover(finding)
@@ -211,6 +211,19 @@ def test_what_was_once_visible_stays_so(flow, finding):
     checks.shown()
     checks.cover = True
     assert checks.covered(other) and checks.was_visible(other, WHOLE)
+
+
+def test_the_description_shows_only_what_it_says(flow):
+    """It counts as seen for the values in it, and for no others."""
+    finding = CorrelationFinding("rule", Severity.LOW, "It ran at 12:30.", (
+        "Run timestamp: 12:30", "Run timestamp: 12:40",
+    ), (), 10)
+    checks = flow.checks
+    checks.cover = True
+    checks.uncover(finding, points(finding)[-1])
+    assert checks.covered(finding) and checks.was_visible(finding, WHOLE)
+    assert checks.was_visible(finding, "Run timestamp")
+    assert not checks.was_visible(finding, "Run timestamp (2)")
 
 
 def test_other_results_begin_with_no_checks(flow, finding, tmp_path):

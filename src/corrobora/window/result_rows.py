@@ -11,7 +11,7 @@ from typing import Any
 from ..correlation.report import STATUS_LABELS
 from ..parsers.case_ingest import ARTIFACT_TYPES
 from ..parsers.source_files import not_fully_read
-from ..rules.base import SEVERITY_ORDER, Severity
+from ..rules.base import SEVERITY_ORDER, CorrelationFinding, Severity
 from ..rules.rule_registry import RULE_REGISTRY
 from .checks import places
 from .session import Results, presence_label
@@ -46,7 +46,8 @@ class SeverityText(str):
 
 
 def finding_rows(
-    results: Results, shown: Shown = str, covered: bool = False
+    results: Results, shown: Shown = str,
+    covered: Callable[[CorrelationFinding], bool] = lambda _: False,
 ) -> list[tuple[Any, ...]]:
     """Severity, rule weight, group, rule, description.
 
@@ -58,7 +59,8 @@ def finding_rows(
             SeverityText(finding.severity), finding.score, groups.get(finding.rule_name, "other"),
             finding.rule_name,
             shown(
-                f"(covered) {'; '.join(places(finding))}" if covered else finding.description
+                f"(covered) {'; '.join(places(finding))}" if covered(finding)
+                else finding.description
             ), finding,
         )
         for finding in results.findings

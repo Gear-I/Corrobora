@@ -29,6 +29,7 @@ OUTCOMES = {
     "Unable to Validate": "The source could not be read, or does not answer the question.",
 }
 WHOLE = "Whole finding"
+_ALL = ""  # instead of the name of one value
 
 _RECORD = re.compile(r"MFT record #(\d+) \('.*?'\)")
 _REGISTRY_VALUE = re.compile(r"Registry value '.*?'(?= is under a )", re.DOTALL)
@@ -154,16 +155,23 @@ class Checks:  # pylint: disable=too-many-instance-attributes
 
     def covered(self, finding: CorrelationFinding) -> bool:
         """Whether the list of results must not show this finding's values."""
-        return self.cover and (id(finding), WHOLE) not in self._seen
+        return self.cover and (id(finding), _ALL) not in self._seen
 
-    def uncover(self, finding: CorrelationFinding, name: str = WHOLE) -> None:
+    def uncover(self, finding: CorrelationFinding, point: Point | None = None) -> None:
         """Remembers that the examiner saw one value, or all of them."""
-        self._seen.add((id(finding), name))
+        if point is None:
+            self._seen.add((id(finding), _ALL))
+            return
+        # The description can tell some of the other values, such as a time.
+        self._seen.update(
+            (id(finding), one.name) for one in points(finding)
+            if one.name == point.name or one.value in point.value
+        )
 
     def was_visible(self, finding: CorrelationFinding, name: str) -> bool:
         """Whether this window had already shown the value."""
         return self._all_seen or not self._seen.isdisjoint(
-            {(id(finding), name), (id(finding), WHOLE)}
+            {(id(finding), name), (id(finding), _ALL)}
         )
 
     # -- saving -----------------------------------------------------------------------------
