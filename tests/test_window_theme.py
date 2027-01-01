@@ -58,16 +58,29 @@ def test_edges_cover_everything_around_the_content_once():
     assert set(points) == {(x, y) for x in range(10) for y in range(8)} - content
 
 
+def _new_window():
+    """On GitHub's Windows computers, Tk sometimes cannot read one of its own files."""
+    for _ in range(4):
+        try:
+            return tk.Tk()
+        except tk.TclError:
+            time.sleep(0.5)
+    return tk.Tk()
+
+
 @pytest.fixture(name="root")
 def _root(monkeypatch):
     """A window that does not depend on the settings of this computer."""
     monkeypatch.setattr(theme_module, "contrast_colours", lambda: None)
     monkeypatch.setattr(theme_module, "system_is_dark", lambda: False)
     try:
-        root = tk.Tk()
+        root = _new_window() if sys.platform == "win32" else tk.Tk()
     except tk.TclError as error:
         pytest.skip(f"no window possible: {error}")
     root.geometry("500x200+50+50")
+    if sys.platform == "win32":
+        # Otherwise the colours of a window in front of it would be read.
+        root.attributes("-topmost", True)
     problems = []
     root.report_callback_exception = lambda *problem: problems.append(problem)
     yield root
