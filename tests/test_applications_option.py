@@ -8,6 +8,9 @@ that ``CORROBORA_TEST_IMAGES`` names. Without them, these tests are skipped:
   damaged records, in https://github.com/AndrewRathbun/DFIRArtifactMuseum
 - ``Setup.evtx``: ``Windows/System32/winevt/Logs/Setup.evtx`` in the 2018 Lone
   Wolf image, https://digitalcorpora.org/corpora/scenarios/2018-lone-wolf-scenario/
+
+On GitHub, only the ``$MFT`` is there, so the tests that need the event log are
+skipped. The others run with the ``$MFT`` alone, and with both files.
 """
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
@@ -30,6 +33,11 @@ _PUBLIC_FILES = {
     "Unknown_xw_MFT": "2811d925d87be7e90cdc7943432a32b8c22f141c4eeb13ca708e0a67f12cfe08",
     "Setup.evtx": "e2a0008c49289d6c3ac0c64add6495a0845ceb04d1a38c8463427a264ff5c90d",
 }
+_MFT_ONLY = ["Unknown_xw_MFT"]
+_MFT_AND_LOG = ["Unknown_xw_MFT", "Setup.evtx"]
+_needs_the_log = pytest.mark.parametrize(
+    "public_case", [_MFT_AND_LOG], indirect=True, ids=["mft-and-log"]
+)
 
 
 def _run(*args) -> int:
@@ -40,21 +48,22 @@ def _run(*args) -> int:
     return 0
 
 
-@pytest.fixture
-def public_case(tmp_path):
-    """A case folder with copies of the public files, checked before and after."""
+@pytest.fixture(params=[_MFT_ONLY, _MFT_AND_LOG], ids=["mft-only", "mft-and-log"])
+def public_case(request, tmp_path):
+    """A case folder with copies of public files, checked before and after."""
     source = os.environ.get("CORROBORA_TEST_IMAGES")
     folder = tmp_path / "public case"
     folder.mkdir()
-    for name, sha256 in _PUBLIC_FILES.items():
+    files = {name: _PUBLIC_FILES[name] for name in request.param}
+    for name, sha256 in files.items():
         path = Path(source or "", name)
         if not source or not path.is_file():
             pytest.skip(f"needs {name} in the folder CORROBORA_TEST_IMAGES")
         shutil.copyfile(path, folder / name)
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == sha256
     yield folder
-    assert {path.name for path in folder.iterdir()} == set(_PUBLIC_FILES)
-    for name, sha256 in _PUBLIC_FILES.items():
+    assert {path.name for path in folder.iterdir()} == set(files)
+    for name, sha256 in files.items():
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == sha256
 
 
@@ -95,11 +104,13 @@ def test_the_json_only_gets_one_more_entry(public_case, tmp_path, more):
 
 
 def test_every_program_has_its_counts_and_places_but_no_score(public_case, tmp_path):
+    has_log = (public_case / "Setup.evtx").exists()
     options = ("--applications", "--relative-paths")
     programs = json.loads(_text(public_case, tmp_path / "a.json", *options))["applications"][
         "programs"
     ]
 
+    assert programs
     for program in programs:
         assert set(program) == {
             "application", "found_in", "examined", "assessment", "artifact_types"
@@ -107,14 +118,17 @@ def test_every_program_has_its_counts_and_places_but_no_score(public_case, tmp_p
         places = program["artifact_types"]
         assert list(places) == ["prefetch", "registry", "evtx", "mft"]
         states = [place["status"] for place in places.values()]
-        assert states == ["not_examined", "not_examined", "not_found", "found"]
-        assert (program["found_in"], program["examined"]) == (1, 2)
-        assert "1 of 2" in program["assessment"]
+        log_state = "not_found" if has_log else "not_examined"
+        assert states == ["not_examined", "not_examined", log_state, "found"]
+        assert (program["found_in"], program["examined"]) == (1, 2 if has_log else 1)
+        expected = "1 of 2" if has_log else "Cannot be corroborated"
+        assert expected in program["assessment"]
         assert places["mft"]["detail"].startswith("MFT record #")
     names = [program["application"] for program in programs]
     assert names == sorted(set(names))
 
 
+@_needs_the_log
 def test_one_artifact_type_can_not_corroborate(public_case, tmp_path):
     options = ("--applications", "--artifact", "mft")
     programs = json.loads(_text(public_case, tmp_path / "a.json", *options))["applications"][
@@ -144,17 +158,21 @@ def test_the_text_says_the_same_as_the_json(public_case, tmp_path, caplog):
     with caplog.at_level("INFO"):
         assert _run(public_case, "--analyze", "--applications") == INCOMPLETE_EXIT_CODE
 
+    if (public_case / "Setup.evtx").exists():
+        other_types = "Not found: Event Log | Not examined: Prefetch, Registry"
+    else:
+        other_types = "Not examined: Prefetch, Registry, Event Log"
     lines = [record.getMessage() for record in caplog.records]
     assert [line for line in lines if line.startswith("Application: ")] == [
         f"Application: {program['application']} | {program['assessment']} | "
-        f"{program['artifact_types']['mft']['detail']} | Not found: Event Log | "
-        "Not examined: Prefetch, Registry"
+        f"{program['artifact_types']['mft']['detail']} | {other_types}"
         for program in programs
     ]
     assert f"Applications: {len(programs)} program name(s)." in lines
     assert lines[-2:] == [MATCHING_NOTE, DISCLAIMER]
 
 
+@_needs_the_log
 def test_no_program_names_is_said_too(public_case, caplog):
     with caplog.at_level("INFO"):
         assert _run(public_case, "--analyze", "--applications", "--artifact", "evtx") == 0
@@ -199,5 +217,8 @@ def test_the_gui_shows_the_same(public_case, tmp_path, monkeypatch):
         for program in programs
     ]
     for row, program in zip(rows, programs, strict=True):
-        assert int(row.text(1)) == round(100 * program["found_in"] / program["examined"])
+        if program["examined"] < 2:
+            assert row.text(1) == f"{program['found_in']} of {program['examined']} examined"
+        else:
+            assert int(row.text(1)) == round(100 * program["found_in"] / program["examined"])
     window.close()

@@ -50,5 +50,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,images]"
 
+      # A public $MFT (MIT license) from a fixed version of DFIRArtifactMuseum.
+      # Tests that need other public files are skipped and listed.
+      - name: Get a public test file and check its SHA-256
+        shell: bash
+        env:
+          SOURCE: https://raw.githubusercontent.com/AndrewRathbun/DFIRArtifactMuseum/038d439ae1eb3bac226fe6f04ff00bdd92c1b2cf/Windows/NTFSArtifacts/MFT/Unknown/xw/%24MFT
+          SHA256: 2811d925d87be7e90cdc7943432a32b8c22f141c4eeb13ca708e0a67f12cfe08
+        run: |
+          mkdir public-test-files
+          cd public-test-files
+          curl --fail --silent --show-error --location --retry 5 --max-time 60 --output Unknown_xw_MFT "$SOURCE"
+          echo "$SHA256  Unknown_xw_MFT" | shasum -a 256 -c -
+
       - name: Run pytest
-        run: pytest -q
+        env:
+          CORROBORA_TEST_IMAGES: ${{ github.workspace }}/public-test-files
+        run: pytest -q -rs

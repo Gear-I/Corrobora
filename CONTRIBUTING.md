@@ -150,9 +150,10 @@ macOS, and Linux with Python 3.11-3.13.
   not synthetic data. The synthetic tests that already exist stay.
 - Name the image by link and SHA-256, and check the hash before the test uses it.
 - Never commit an image, files from it, or output that shows its contents.
-- The test gets the image's path from a setting. Where the image is missing, as in CI, the
-  test must be reported as skipped. Say in the pull request where it was run and with what
-  result.
+- The test gets the image's path from a setting. Where the image is missing, the test must
+  be reported as skipped. CI has only the small public `$MFT` that
+  `.github/workflows/pytest.yml` downloads. Say in the pull request where the test was run
+  and with what result.
 
 ### The reference case
 
