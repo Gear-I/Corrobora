@@ -375,6 +375,7 @@ def test_only_the_file_with_the_record_has_its_position(window, tmp_path):
         object.__setattr__(finding, "source_paths", (*finding.source_paths, str(other)))
         page.refresh()
         view = _opened(window, page)
+        _until(window, page.files.winfo_ismapped)  # Nobody can choose before.
         assert view.at == 92 * 1024 and view.to_value.instate(["!disabled"])
         for number, name, state in ((1, other.name, "disabled"), (0, "$MFT", "!disabled")):
             page.files.current(number)
