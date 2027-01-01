@@ -106,6 +106,8 @@ class _Seen:
         for function, result, arguments in (
             (self.user32.GetDC, handle, [handle]),
             (self.user32.ReleaseDC, number, [handle, handle]),
+            (self.user32.GetMenu, handle, [handle]),
+            (self.user32.ClientToScreen, number, [handle, ctypes.POINTER(wintypes.POINT)]),
             (self.user32.PrintWindow, number, [handle, handle, ctypes.c_uint]),
             (self.gdi32.CreateCompatibleDC, handle, [handle]),
             (self.gdi32.CreateCompatibleBitmap, handle, [handle, number, number]),
@@ -123,6 +125,8 @@ class _Seen:
         """
         window, frame = int(self.root.wm_frame(), 16), wintypes.RECT()
         self.user32.GetWindowRect(wintypes.HWND(window), ctypes.byref(frame))
+        content = wintypes.POINT()  # Tk may not know yet that the menu bar moved it.
+        self.user32.ClientToScreen(window, ctypes.byref(content))
         screen = self.user32.GetDC(None)
         memory = self.gdi32.CreateCompatibleDC(screen)
         picture = self.gdi32.CreateCompatibleBitmap(
@@ -131,10 +135,10 @@ class _Seen:
         before = self.gdi32.SelectObject(memory, picture)
         whole_window = 2  # PW_RENDERFULLCONTENT
         self.user32.PrintWindow(window, memory, whole_window)
-        across = self.root.winfo_rootx() + self.root.winfo_width() - 40 - frame.left
+        across = content.x + self.root.winfo_width() - 40 - frame.left
         colours = [
             "#" + self.gdi32.GetPixel(memory, across, y).to_bytes(4, "little")[:3].hex().upper()
-            for y in range(self.root.winfo_rooty() - frame.top)
+            for y in range(content.y - frame.top)
         ]
         self.gdi32.SelectObject(memory, before)
         self.gdi32.DeleteObject(picture)
@@ -149,7 +153,11 @@ class _Seen:
             self.root.update()
             time.sleep(0.02)
         colours = self.column()
-        assert right(colours), f"from the title bar down to the content: {colours}"
+        menu = self.user32.GetMenu(int(self.root.wm_frame(), 16))
+        assert right(colours), (
+            f"from the title bar down to the content: {colours}, menu {menu},"
+            f" state {self.root.state()}, place {self.root.geometry()}"
+        )
 
 
 def _dark(column):
