@@ -12,6 +12,7 @@ from ctypes import wintypes
 
 import pytest
 
+from corrobora.window import menu_bar
 from corrobora.window.menu_bar import colour_number, edges
 
 tk = pytest.importorskip("tkinter")
@@ -107,15 +108,17 @@ class _Seen:
             self.root.winfo_rooty() - above - frame.top,
         )
         self.user32.ReleaseDC(window, dc)
-        return number
+        if number == 0xFFFFFFFF:
+            return "not readable"
+        return "#" + number.to_bytes(4, "little")[:3].hex().upper()
 
-    def becomes(self, above, colour):
-        """Waits up to three seconds, because Windows paints when it has time."""
+    def after_painting(self, above, colour):
+        """Waits up to three seconds for a colour, because Windows paints when it has time."""
         end = time.monotonic() + 3
-        while self(above) != colour_number(colour) and time.monotonic() < end:
+        while self(above) != colour and time.monotonic() < end:
             self.root.update()
             time.sleep(0.02)
-        return self(above) == colour_number(colour)
+        return self(above)
 
 
 @windows_only
@@ -123,18 +126,18 @@ def test_menu_bar_is_dark_and_changes_with_the_theme(root):
     """The bar and the light line below it, in both directions."""
     theme, _ = _with_menu(root, "dark")
     seen = _Seen(root)
-    assert seen.becomes(8, theme_module.DARK["bg2"])
-    assert seen.becomes(1, theme_module.DARK["line"])
+    dark, line = theme_module.DARK["bg2"], theme_module.DARK["line"]
+    assert seen.after_painting(8, dark) == dark
+    assert seen.after_painting(1, line) == line
 
     theme.apply("light")
     end = time.monotonic() + 3
-    while seen(8) == colour_number(theme_module.DARK["bg2"]) and time.monotonic() < end:
+    while seen(8) == dark and time.monotonic() < end:
         root.update()
-    light = seen(8)
-    assert min(light.to_bytes(4, "little")[:3]) > 200
+    assert _brightness(seen(8)) > 0.6
 
     theme.apply("dark")
-    assert seen.becomes(8, theme_module.DARK["bg2"])
+    assert seen.after_painting(8, dark) == dark
 
 
 @windows_only
@@ -143,11 +146,31 @@ def test_menu_bar_is_dark_after_the_window_was_hidden(root):
     root.withdraw()
     _with_menu(root, "dark")
     root.deiconify()
-    assert _Seen(root).becomes(8, theme_module.DARK["bg2"])
+    dark = theme_module.DARK["bg2"]
+    assert _Seen(root).after_painting(8, dark) == dark
     root.withdraw()
     root.update()
     root.deiconify()
-    assert _Seen(root).becomes(8, theme_module.DARK["bg2"])
+    assert _Seen(root).after_painting(8, dark) == dark
+
+
+@windows_only
+@pytest.mark.parametrize("from_title, painted", [(0, 1), (1, 0)])
+def test_menu_of_the_title_bar_is_left_to_windows(root, monkeypatch, from_title, painted):
+    """Windows paints that menu light, so a dark edge would not fit."""
+    _with_menu(root, "dark")
+    edges_of = []
+    monkeypatch.setattr(
+        menu_bar._PAINTERS[0], "_paint_edge",  # pylint: disable=protected-access
+        lambda window, colours: edges_of.append(window),
+    )
+    send = ctypes.WinDLL("user32").SendMessageW
+    send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    frame = int(root.wm_frame(), 16)
+    send(frame, 0x0117, 0, from_title << 16)  # WM_INITMENUPOPUP
+    send(frame, 0x0121, 2, frame)  # WM_ENTERIDLE, a menu is open
+
+    assert len(edges_of) == painted
 
 
 def test_opened_menus_are_dark_and_get_the_usual_colours_back(root):

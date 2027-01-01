@@ -104,7 +104,7 @@ def edges(size: tuple[int, int], inside: Box) -> list[Box]:
     ]
 
 
-class _Painter:  # pylint: disable=too-few-public-methods
+class _Painter:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     """Paints the menu bars of this program's dark windows."""
 
     def __init__(self) -> None:
@@ -115,6 +115,7 @@ class _Painter:  # pylint: disable=too-few-public-methods
         self.colours: dict[int, MenuColours | None] = {}
         self.brushes: dict[str, int] = {}  # of open menus, which Windows goes on using
         self.opened = False
+        self.from_title = False  # the menu that is open belongs to the title bar
         self._declare()
 
     def _declare(self) -> None:
@@ -180,10 +181,12 @@ class _Painter:  # pylint: disable=too-few-public-methods
             self._paint_item(_MenuItem.from_address(second), colours)
             return 1
         result = self.comctl32.DefSubclassProc(window, message, first, second)
-        if message == _WM_INITMENUPOPUP and not second >> 16:  # not the title bar's own menu
-            self._prepare_menu(first, colours)
-            self.opened = True
-        elif message == _WM_ENTERIDLE and first == _MSGF_MENU:
+        if message == _WM_INITMENUPOPUP:
+            self.from_title = bool(second >> 16)
+            if not self.from_title:
+                self._prepare_menu(first, colours)
+                self.opened = True
+        elif message == _WM_ENTERIDLE and first == _MSGF_MENU and not self.from_title:
             if self.opened:
                 # Windows 11 was seen to draw only the chosen entry of a menu that Tk draws,
                 # and to leave the others empty. So each menu is drawn once more.

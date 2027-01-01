@@ -133,6 +133,8 @@ class Theme:
         if sys.platform != "win32":
             return
         window = int(self.root.wm_frame(), 16)
+        if window == self.root.winfo_id():
+            return  # Not shown yet. _shown follows.
         dark = ctypes.c_int(self.dark)
         use_dark_title = 20  # DWMWA_USE_IMMERSIVE_DARK_MODE. Older Windows refuses it.
         ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
