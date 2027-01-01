@@ -1,6 +1,6 @@
 """The main window: steps, a page, and a bar that says what is missing.
 
-``corrobora-gui-tk`` opens it. ``corrobora-gui`` still opens the PyQt5 window.
+``corrobora-gui`` opens it.
 """
 
 from __future__ import annotations

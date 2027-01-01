@@ -108,7 +108,7 @@ def test_sample_mft_bytes_are_unchanged() -> None:
 
 
 def test_report_and_sample_need_no_gui_framework() -> None:
-    # In a new process, since other tests have already loaded PyQt5 here.
+    # In a new process, since other tests have already loaded Tkinter here.
     code = (
         "import sys\n"
         "for name in ('PyQt5', 'PySide6', 'tkinter'):\n"

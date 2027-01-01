@@ -1,10 +1,4 @@
-"""Unit tests for the GUI's analysis run and its helper functions.
-
-The PyQt5 widgets themselves are out of scope here (fragile and
-low-value to test headlessly). ``run_analysis`` has no Qt dependency,
-so it's tested the same way as any other pure function in this
-project: hand-built or real synthetic inputs, no mocking.
-"""
+"""Tests of ``run_analysis``, which the window uses. It needs no window toolkit."""
 
 # pylint: disable=missing-function-docstring
 # Test function names are self-descriptive; per-test docstrings would
@@ -15,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from corrobora.parsers.analysis import run_analysis
-from corrobora.parsers.corrobora_gui import _share_cell
 from corrobora.parsers.sample_mft import generate_sample_mft_bytes
 from corrobora.rules.rule_registry import RENAMED_RULES, RULE_REGISTRY
 
@@ -67,17 +60,6 @@ class TestRunAnalysis:
         assert outcome.error is None
         applications = {app.application for app in outcome.app_corroboration}
         assert "svchost_updater.exe" in applications
-
-    def test_a_name_found_in_the_only_type_examined_is_not_shown_as_zero(
-        self, tmp_path: Path
-    ) -> None:
-        mft_file = tmp_path / "MFT"
-        mft_file.write_bytes(generate_sample_mft_bytes())
-
-        app = run_analysis([], [], [], [str(mft_file)]).app_corroboration[0]
-
-        assert app.score == 0
-        assert _share_cell(app) == "1 of 1 examined"
 
     def test_nonexistent_path_is_skipped_not_raised(self, tmp_path: Path) -> None:
         # build_context's per-file loaders catch and log file-level

@@ -12,9 +12,9 @@ A profile is one JSON object::
     }
 
 What a profile doesn't name is included, as when the GUI loads it right
-after starting. Unlike the GUI, which ignores a name it doesn't know, this
-module refuses the profile: otherwise a rule could be on or off without the
-examiner noticing.
+after starting. A name that isn't known is refused, which the GUI did not do
+up to version 0.7.1: otherwise a rule could be on or off without the examiner
+noticing.
 """
 
 from __future__ import annotations

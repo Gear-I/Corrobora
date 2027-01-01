@@ -202,7 +202,7 @@ def test_relative_paths_hide_the_folder_of_the_case(flow, case):
 
 
 def test_profiles_are_taken_over_as_a_whole_or_not_at_all(flow, tmp_path):
-    """The format is that of the PyQt5 window and of corrobora-case."""
+    """The format is that of corrobora-case and of earlier versions."""
     flow.types.remove("mft")
     flow.rules.remove("mft_si_older_than_fn")
     chosen = (set(flow.types), set(flow.rules))

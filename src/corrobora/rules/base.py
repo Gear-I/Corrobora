@@ -6,7 +6,7 @@ rules-layer refactor: this module now owns ``Severity``,
 and the per-artifact-type entry wrapper dataclasses, while
 ``correlation_engine.py`` keeps only the ``CorrelationEngine`` class,
 context-building, and the CLI -- and re-exports everything defined
-here so existing importers (``case_ingest.py``, ``corrobora_gui.py``)
+here so existing importers (``case_ingest.py``, the window)
 require no changes.
 """
 

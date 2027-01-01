@@ -28,6 +28,9 @@ import pytest
 from corrobora.parsers import case_ingest
 from corrobora.parsers.source_files import INCOMPLETE_EXIT_CODE
 from corrobora.rules.app_corroboration import DISCLAIMER, MATCHING_NOTE
+from corrobora.rules.selection import Selection
+from corrobora.window.result_rows import application_rows
+from corrobora.window.session import Session
 
 _PUBLIC_FILES = {
     "Unknown_xw_MFT": "2811d925d87be7e90cdc7943432a32b8c22f141c4eeb13ca708e0a67f12cfe08",
@@ -187,38 +190,23 @@ def test_without_the_option_the_text_has_no_applications(public_case, caplog):
     assert "Application" not in caplog.text
 
 
-def test_the_gui_shows_the_same(public_case, tmp_path, monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    widgets = pytest.importorskip("PyQt5.QtWidgets")
-    gui = pytest.importorskip("corrobora.parsers.corrobora_gui")
-    _application = widgets.QApplication.instance() or widgets.QApplication([])
+def test_the_window_shows_the_same(public_case, tmp_path):
     programs = json.loads(_text(public_case, tmp_path / "a.json", "--applications"))[
         "applications"
     ]["programs"]
-    window = gui.CorroboraMainWindow()
-    found = case_ingest.load_case(public_case)
-    window._handle_analysis_result(
-        gui.run_analysis(
-            *(list(getattr(found, field)) for field, _ in case_ingest.ARTIFACT_TYPES.values())
-        )
-    )
+    session = Session()
+    session.load(public_case)
+    rows = application_rows(session.analyze(Selection()))
+    session.close()
 
-    tree = window._corroboration_tree
-    rows = [tree.topLevelItem(index) for index in range(tree.topLevelItemCount())]
-    status = {"found": "✓ Found", "not_found": "✗ Not Found", "not_examined": "– Not Examined"}
-    assert [
-        (row.text(0), [row.child(index).text(1) for index in range(row.childCount())])
-        for row in rows
-    ] == [
+    status = {"found": "Found", "not_found": "Not Found", "not_examined": "Not Examined"}
+    assert [(row[0], list(row[2:-1])) for row in rows] == [
         (
             program["application"],
             [status[place["status"]] for place in program["artifact_types"].values()],
         )
         for program in programs
     ]
-    for row, program in zip(rows, programs, strict=True):
-        if program["examined"] < 2:
-            assert row.text(1) == f"{program['found_in']} of {program['examined']} examined"
-        else:
-            assert int(row.text(1)) == round(100 * program["found_in"] / program["examined"])
-    window.close()
+    assert [row[1] for row in rows] == [
+        f"{program['found_in']} of {program['examined']}" for program in programs
+    ]

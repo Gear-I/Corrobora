@@ -1,4 +1,4 @@
-"""Entry point for ``corrobora-gui-tk``, the new window.
+"""Entry point for ``corrobora-gui``.
 
 Tkinter comes with Python, but on some Linux systems as a package of its own.
 """

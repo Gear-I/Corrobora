@@ -390,7 +390,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
         return {name: value.strip() for name, value in self.case_data.items()}
 
     def load_profile(self, path: str | Path) -> None:
-        """Take over a saved selection, also one of the PyQt5 window.
+        """Take over a saved selection, also one of an earlier version.
 
         Raises:
             OSError: If the file can't be read.

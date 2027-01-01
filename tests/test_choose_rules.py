@@ -1,4 +1,4 @@
-"""``corrobora-case``: choosing rules and artifact types, and the GUI's profiles.
+"""``corrobora-case``: choosing rules and artifact types, and the window's profiles.
 
 Wrong options and profiles are refused before anything is read, so those
 tests need no evidence. Results are tested with public files, checked by
@@ -33,6 +33,8 @@ from corrobora.rules.selection import (
     read_profile,
     select,
 )
+from corrobora.window.session import Session
+from corrobora.window.workflow import Workflow
 
 _PUBLIC_FILES = {
     "Unknown_NIST_DFR-16_MFT": "9d42474a778c6c5c817c8b0ec59607df637eff24917e6266602d78fbd97b95f6",
@@ -238,41 +240,20 @@ def test_the_hash_note_names_no_file_that_was_left_out():
 
 
 # --------------------------------------------------------------------------
-# Profiles and the GUI
+# Profiles and the window
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture
-def window(monkeypatch):
-    """The GUI's window, not shown."""
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    corrobora_gui = pytest.importorskip("corrobora.parsers.corrobora_gui")
-    widgets = pytest.importorskip("PyQt5.QtWidgets")
-    app = widgets.QApplication.instance() or widgets.QApplication([])
-    shown = corrobora_gui.CorroboraMainWindow()
-    yield shown
-    shown.close()
-    shown.deleteLater()
-    app.processEvents()
-
-
-def test_the_names_are_those_of_the_gui():
-    corrobora_gui = pytest.importorskip("corrobora.parsers.corrobora_gui")
-    assert tuple(case_ingest.ARTIFACT_TYPES.values()) == corrobora_gui._ARTIFACT_CATEGORIES
-
-
-def test_the_gui_loads_a_profile_and_saves_the_same_one(window, tmp_path, monkeypatch):
-    dialogs = pytest.importorskip("PyQt5.QtWidgets").QFileDialog
+def test_the_window_loads_a_profile_and_saves_the_same_one(tmp_path):
     chosen = select([_GAP_RULE, _MFT_RULE], ["evtx", "registry"])
     ours, theirs = tmp_path / "ours.json", tmp_path / "theirs.json"
     case_ingest._save_profile(chosen, ours, False)
-    monkeypatch.setattr(dialogs, "getOpenFileName", lambda *_a, **_k: (str(ours), ""))
-    monkeypatch.setattr(dialogs, "getSaveFileName", lambda *_a, **_k: (str(theirs), ""))
+    flow = Workflow(Session())
 
-    window._load_profile()
-    window._save_profile()
+    flow.load_profile(ours)
+    flow.save_profile(theirs)
 
-    assert {rule.rule_name for rule in window._selected_rules()} == chosen.rule_names
+    assert flow.selection == chosen
     assert theirs.read_text(encoding="utf-8") == ours.read_text(encoding="utf-8")
     assert read_profile(theirs) == chosen
 
@@ -372,14 +353,12 @@ def test_a_choice_that_leaves_no_file_is_a_warning(public_case, caplog):
 
 
 @pytest.mark.parametrize("kind", ["evtx", "mft"])
-def test_the_gui_finds_the_same_with_the_same_profile(public_case, kind):
-    corrobora_gui = pytest.importorskip("corrobora.parsers.corrobora_gui")
+def test_the_window_finds_the_same_with_the_same_profile(public_case, kind):
     chosen = select(artifact_types=[kind])
-    found = case_ingest.load_case(public_case)
-    paths = [list(getattr(chosen.chosen(found), field)) for field, _ in
-             case_ingest.ARTIFACT_TYPES.values()]
-
-    outcome = corrobora_gui.run_analysis(*paths, chosen.rules())
+    session = Session()
+    session.load(public_case)
+    outcome = session.analyze(chosen)
+    session.close()
 
     run = json_report.run_case(str(public_case), selection=chosen)
     assert run.findings == outcome.findings
