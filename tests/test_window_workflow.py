@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -217,6 +218,42 @@ def test_profiles_are_taken_over_as_a_whole_or_not_at_all(flow, tmp_path):
     assert (flow.types, flow.rules) == ({"mft"}, set(RULE_REGISTRY))
     flow.load_profile(tmp_path / "p.json")
     assert (flow.types, flow.rules) == chosen
+
+
+@pytest.mark.parametrize("name", ["Disk.E01", "Disk.E02", "Disk.E04"])
+def test_nothing_is_saved_as_a_part_of_a_split_image(ready, tmp_path, monkeypatch, name):
+    """The check goes by names and folders, so this needs no real image."""
+    ready.outcome = ready.prepare_run()()
+    image = tmp_path / "image" / "Disk.E01"
+    image.parent.mkdir()
+    image.write_bytes(b"")
+    monkeypatch.setattr(
+        ready.session, "case", replace(ready.session.case, source=image), raising=False
+    )
+    target = image.with_name(name)
+    for save in (ready.save_profile, ready.save_sample, lambda path: ready.save_log(path, [])):
+        with pytest.raises(SessionError, match="must not write into the evidence"):
+            save(target)
+    assert [path.name for path in image.parent.iterdir()] == ["Disk.E01"]
+    ready.save_sample(image.with_name("other"))
+
+
+def test_an_incomplete_sample_does_not_stay(flow, tmp_path, monkeypatch):
+    """So the same name can be used again."""
+    full = mock.MagicMock()
+    full.__enter__.return_value.write.side_effect = OSError("disk full")
+
+    def opened(path, mode):
+        Path(path).touch()
+        assert mode == "xb"
+        return full
+
+    monkeypatch.setattr("builtins.open", opened)
+    with pytest.raises(OSError, match="disk full"):
+        flow.save_sample(tmp_path / "sample_MFT")
+    monkeypatch.undo()
+    flow.save_sample(tmp_path / "sample_MFT")
+    assert (tmp_path / "sample_MFT").stat().st_size
 
 
 def test_profiles_overwrite_nothing_and_stay_out_of_the_evidence(flow, case, tmp_path):

@@ -243,3 +243,22 @@ def test_table_follows_text_size_and_colours(table, findings):
 
     table.frame.destroy()
     table.theme.apply("light")  # A table that is gone must not stop the others.
+
+
+def test_rows_can_be_added(root):
+    """As in a log: the chosen row stays, and the end stays in sight if it was."""
+    shown = table_module.Table(root, theme_module.Theme(root, "light"), [Column("Line", 100)])
+    shown.frame.pack(fill="both", expand=True)
+    root.update()
+    shown.grow([(number,) for number in range(50)])
+    shown.to_end()
+    shown.grow([(50,)])
+    values = [shown.tree.item(item, "values")[0] for item in shown.tree.get_children()]
+    assert str(values[-1]) == "50"
+
+    shown.select(10)
+    shown.sort(0)
+    shown.sort(0)
+    shown.grow([(51,), (52,)])
+    assert shown.chosen == (10,) and shown.sorted_by == (0, True)
+    assert shown.spoken().endswith("row 43 of 53")

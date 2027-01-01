@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from corrobora.parsers.extracted_files import remove_folders
+from corrobora.parsers.sample_mft import generate_sample_mft_bytes
+from corrobora.window.session import finding_details
 
 pytest.importorskip("tkinter")
 main_window = pytest.importorskip("corrobora.window.main_window")
@@ -67,8 +70,10 @@ def test_from_the_evidence_to_the_report(window, case, tmp_path):
     [report] = (tmp_path / "reports").rglob("*.html")
     text = report.read_text(encoding="utf-8")
     assert "2027-1" in text and "Second line" in text and "MFT record #92" in text
-    assert str(report) in window.hint.cget("text")
-    assert not window.problems and not window.next.instate(["disabled"])
+    assert window.step == "results" and not window.problems
+    results = window.pages["results"]
+    assert str(report) in results.notices.shown[0].text
+    assert results.lists["findings"].count.cget("text") == "32 of 32"
 
 
 def test_source_that_cannot_be_loaded_leaves_the_one_before(window, case, tmp_path):
@@ -90,6 +95,153 @@ def test_unexpected_errors_reach_the_examiner(window, monkeypatch, tmp_path):
     _load(window, tmp_path)
     assert window.problems == [("The source was not loaded", "RuntimeError: broken")]
     assert not window.pages["evidence"].first.instate(["disabled"])
+
+
+@pytest.fixture(name="finished")
+def _finished(window, case, tmp_path):
+    """A window with results and a saved report."""
+    _load(window, case)
+    (tmp_path / "reports").mkdir()
+    window.workflow.output_parent = str(tmp_path / "reports")
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
+    window.root.update()
+    return window
+
+
+def test_findings_are_searched_and_shown_in_full(finished):
+    """The details are those that the PyQt5 window shows."""
+    page = finished.pages["results"]
+    findings = page.lists["findings"]
+    findings.table.select(0)
+    first = finished.workflow.outcome.results.findings[0]
+    assert findings.table.chosen[-1] is first
+    shown = page.detail.get("1.0", "end-1c")
+    assert shown == finding_details(first) and "MFT record #92" in shown
+
+    findings.needle.set("RECORD #92 ")
+    _until(finished, lambda: len(findings.table.rows) == 1)
+    assert findings.count.cget("text") == "1 of 32" and not page.detail.get("1.0", "end-1c")
+    findings.needle.set("")
+    _until(finished, lambda: len(findings.table.rows) == 32)
+    severity = findings.boxes[0][1]
+    for name, value in findings.boxes[0][2].items():
+        severity.set(name)
+        findings.search()
+        assert {row[0] for row in findings.table.rows} == {value}
+        assert name == f"{value} ({len(findings.table.rows)})"
+
+
+def test_what_was_not_read_stands_above_the_results(finished):
+    """This public $MFT has damaged records."""
+    page = finished.pages["results"]
+    assert "not everything could be read" in page.notices.shown[0].text
+    assert "listed under “Files”" in page.notices.shown[1].text
+    page.tabs.select(3)
+    finished.root.update()
+    page.lists["files"].table.select(0)
+    [file] = finished.workflow.outcome.results.coverage.source_files
+    shown = page.detail.get("1.0", "end-1c")
+    assert file.sha256 in shown and file.path in shown and file.reason in shown
+
+
+def test_programs_and_applications(finished):
+    """Without a time window, it is said that programs were not compared."""
+    page = finished.pages["results"]
+    assert "Not run" in page.lists["programs"].note.cget("text")
+    applications = page.lists["applications"]
+    assert len(applications.rows) == 10
+    assert [column.name for column in applications.table.columns[2:]] == [
+        "Prefetch", "Registry", "Event Log", "MFT"
+    ]
+    assert applications.rows[0][1:-1] == (
+        "1 of 1", "Not Examined", "Not Examined", "Not Examined", "Found"
+    )
+
+
+def test_relative_paths_reach_results_and_log(finished, case):
+    """And the chosen row stays if only the page was left."""
+    page = finished.pages["results"]
+    page.lists["findings"].table.select(3)
+    finished.go("evidence")
+    finished.go("results")
+    assert page.lists["findings"].table.chosen is page.lists["findings"].rows[3]
+
+    finished.log.handle(logging.makeLogRecord(
+        {"msg": f"Read '{case / '$MFT'}'", "levelno": logging.WARNING, "levelname": "WARNING"}
+    ))
+    for relative in (False, True):
+        finished.workflow.relative_paths = relative
+        finished.go("log")
+        finished.go("results")
+        page.lists["findings"].table.select(0)
+        texts = (
+            page.detail.get("1.0", "end-1c") + str(page.lists["files"].rows[0][0])
+            + str(finished.pages["log"].table.rows)
+        )
+        assert ("$MFT" in texts) and (str(case.parent) in texts) is not relative
+
+
+def test_report_buttons(finished, case, tmp_path, monkeypatch):
+    """A copy can be saved, also over and over, but replaces nothing."""
+    opened = []
+    monkeypatch.setattr(main_window, "open_with_system", opened.append)
+    page, report = finished.pages["results"], finished.workflow.outcome.report
+    page.open_report.invoke()
+    page.open_folder.invoke()
+    assert opened == [report, report.parent]
+
+    before = report.read_bytes()
+    for target in (report, case / "copy.html", tmp_path / "copy.exe"):
+        monkeypatch.setattr(
+            pages.filedialog, "asksaveasfilename", lambda target=target, **_: str(target)
+        )
+        page.export.invoke()
+        _until(finished, lambda: not finished.working)
+        assert finished.problems.pop()[0] == "The report was not saved"
+    assert report.read_bytes() == before and not finished.problems
+    assert [path.name for path in case.iterdir()] == ["$MFT"]
+    assert not (tmp_path / "copy.exe").exists()
+
+    finished.workflow.case_data["Examiner"] = "entered later"
+    monkeypatch.setattr(
+        pages.filedialog, "asksaveasfilename", lambda **_: str(tmp_path / "copy.html")
+    )
+    page.export.invoke()
+    _until(finished, lambda: not finished.working)
+    assert "entered later" in (tmp_path / "copy.html").read_text(encoding="utf-8")
+    finished.root.update()
+    assert finished.hint.cget("text").endswith("copy.html")
+    page.open_report.invoke()
+    assert opened[-1] == tmp_path / "copy.html"
+
+
+def test_without_a_saved_report_only_the_export_works(window, case):
+    """Nothing can be opened yet."""
+    _load(window, case)
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
+    page = window.pages["results"]
+    assert page.open_report.instate(["disabled"]) and page.open_folder.instate(["disabled"])
+    assert not page.export.instate(["disabled"])
+
+
+def test_sample_is_saved_outside_the_evidence(window, case, tmp_path, monkeypatch):
+    """The same invented file as in the PyQt5 window."""
+    _load(window, case)
+    told = []
+    monkeypatch.setattr(main_window.messagebox, "showinfo", lambda *text, **_: told.append(text))
+    for target in (case / "sample_MFT", tmp_path / "sample_MFT", tmp_path / "sample_MFT"):
+        monkeypatch.setattr(
+            main_window.filedialog, "asksaveasfilename", lambda target=target, **_: str(target)
+        )
+        window.pick_sample()
+    assert (tmp_path / "sample_MFT").read_bytes() == generate_sample_mft_bytes()
+    assert len(told) == 1 and "invented" in told[0][1]
+    assert [title for title, _ in window.problems] == ["The sample was not saved"] * 2
+    assert not (case / "sample_MFT").exists()
 
 
 @pytest.fixture(name="held")
@@ -122,6 +274,8 @@ def test_nothing_can_be_changed_while_the_analysis_runs(window, held):
     assert window.next.instate(["disabled"]) and window.back.instate(["disabled"])
     for page in window.pages.values():
         for control in _below(page.frame):
+            if page is window.pages["log"] or page is window.pages["results"]:
+                continue  # They change nothing that the analysis uses.
             if control.winfo_class() in ("TButton", "TCheckbutton", "TEntry"):
                 assert control.instate(["disabled"]) or control.instate(["readonly"])
     window.pages["choice"].list.switch(["mft"], False)
@@ -130,6 +284,54 @@ def test_nothing_can_be_changed_while_the_analysis_runs(window, held):
     go_on.set()
     _until(window, lambda: not window.working)
     assert len(started) == 1 and window.pages["choice"].list.locked is False
+
+
+def test_log_can_be_read_during_the_analysis(window, held):
+    """Afterwards, it leads to the results."""
+    go_on, started = held
+    window.run()
+    _until(window, lambda: started)
+    assert window.go("log") and not window.go("evidence")
+    assert window.go("log")  # Twice must not lead back to the log.
+    window.next.invoke()
+    assert window.step == "run"
+    window.go("log")
+    go_on.set()
+    _until(window, lambda: not window.working)
+    assert window.step == "log"
+    window.next.invoke()
+    assert window.step == "results"
+
+
+def test_log_page(window, tmp_path, monkeypatch):
+    """New lines appear by themselves, and the chosen one stays."""
+    def write(level, text):
+        window.log.handle(logging.makeLogRecord(
+            {"msg": text, "levelno": level, "levelname": logging.getLevelName(level)}
+        ))
+
+    write(logging.INFO, "first")
+    write(logging.WARNING, "second\nwith two lines")
+    window.go("log")
+    page = window.pages["log"]
+    page.table.select(1)
+    assert page.detail.get("1.0", "end-1c") == "second\nwith two lines"
+    write(logging.ERROR, "third")
+    _until(window, lambda: len(page.table.rows) == 3)
+    assert page.table.chosen[2].startswith("second")
+    assert window.to_log.cget("text") == "Log (2 warnings)"
+    page.only_warnings.set(True)
+    page.refresh()
+    assert [row[1] for row in page.table.rows] == ["Warning", "Error"]
+
+    target = tmp_path / "log.txt"
+    monkeypatch.setattr(pages.filedialog, "asksaveasfilename", lambda **_: str(target))
+    page.pick_target()
+    assert [line.split("] ")[-1] for line in target.read_text("utf-8").splitlines()] == [
+        "first", "second", "with two lines", "third"
+    ]
+    page.pick_target()
+    assert window.problems[-1][0] == "The log was not saved"
 
 
 def test_closing_waits_for_the_analysis(window, held):
@@ -186,8 +388,9 @@ def test_old_result_is_not_shown_for_another_source(window, case, tmp_path):
     window.run()
     _until(window, lambda: not window.working)
     assert window.workflow.outcome
+    window.go("run")
     window.run()
-    assert window.workflow.outcome is None
+    assert window.workflow.outcome is None and not window.pages["results"].lists["findings"].rows
     _until(window, lambda: not window.working)
     _load(window, tmp_path / "missing")
     assert window.workflow.outcome  # The source before is still loaded.
@@ -287,13 +490,17 @@ def test_dialogs_pass_on_what_was_chosen(window, case, tmp_path, monkeypatch):
 def test_every_control_has_a_name_for_screen_readers(window, case):
     """On all pages."""
     _load(window, case)
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
     for step in window.pages:
         assert window.go(step)
         window.root.update()
         for control in _below(window.root):
             kind = control.winfo_class()
             if control.winfo_ismapped() and kind in (
-                "TButton", "TEntry", "TCheckbutton", "Text", "Treeview"
+                "TButton", "TEntry", "TCheckbutton", "Text", "Treeview", "TCombobox",
+                "TNotebook",
             ):
                 assert window.speech.name_of(control), (step, control)
 
@@ -313,6 +520,9 @@ def _press_tab(root, control):
 def test_everything_can_be_reached_in_a_small_window(window, case, size):
     """With the Tab key, and always in sight."""
     _load(window, case)
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
     window.theme.set_text_size(size)
     window.root.geometry(f"{window.theme.px(640)}x{window.theme.px(420)}")
     root = window.root
@@ -321,7 +531,7 @@ def test_everything_can_be_reached_in_a_small_window(window, case, size):
         root.update()
         root.update()
         bottom = root.winfo_rooty() + root.winfo_height()
-        assert window.next.winfo_rooty() + window.next.winfo_height() <= bottom
+        assert window.back.winfo_rooty() + window.back.winfo_height() <= bottom
         page.first.focus_force()
         seen = []
         while (control := root.focus_get()) not in seen:
@@ -333,4 +543,4 @@ def test_everything_can_be_reached_in_a_small_window(window, case, size):
                 room = range(canvas.winfo_rooty() - 1, bottom)
                 assert top in room and top < canvas.winfo_rooty() + canvas.winfo_height()
             _press_tab(root, control)
-        assert window.next in seen or window.next.instate(["disabled"])
+        assert window.back in seen or window.next in seen

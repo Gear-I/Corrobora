@@ -127,7 +127,7 @@ class Facts:  # pylint: disable=too-few-public-methods
             )
 
 
-class Scrolled:  # pylint: disable=too-few-public-methods
+class Scrolled:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     """Shows one page at a time. It scrolls only if the page needs more room than there is."""
 
     def __init__(self, parent: tk.Misc, theme: Theme) -> None:
@@ -138,6 +138,7 @@ class Scrolled:  # pylint: disable=too-few-public-methods
         self.canvas.pack(side="left", fill="both", expand=True)
         self._theme, self._page, self._item = theme, None, 0
         self._waiting = False
+        self._last_fit = (0, 0)
         self.canvas.bind("<Configure>", lambda _: self._fit())
         window = self.frame.winfo_toplevel()
         window.bind("<Configure>", self._changed, add="+")
@@ -168,6 +169,7 @@ class Scrolled:  # pylint: disable=too-few-public-methods
         if self._page is None or not self.canvas.winfo_exists():
             return
         room, needed = self.canvas.winfo_height(), self._page.winfo_reqheight()
+        changed, self._last_fit = self._last_fit != (room, needed), (room, needed)
         height = max(needed, room)
         self.canvas.itemconfigure(self._item, width=self.canvas.winfo_width(), height=height)
         self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), height))
@@ -175,6 +177,8 @@ class Scrolled:  # pylint: disable=too-few-public-methods
             self._bar.pack(side="right", fill="y", before=self.canvas)
         elif needed <= room + 1 and self._bar.winfo_manager():
             self._bar.pack_forget()
+        if changed:  # Who scrolled away from the focus is not taken back without a reason.
+            self._reveal()
 
     def _inside(self, control: object) -> bool:
         return self._page is not None and str(control).startswith(f"{self._page}.")
@@ -185,14 +189,18 @@ class Scrolled:  # pylint: disable=too-few-public-methods
         ):
             self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
-    def _reveal(self, event: tk.Event) -> None:
+    def _reveal(self, _event: object = None) -> None:
         """Who uses the keyboard must always see where the focus is."""
-        if not self._bar.winfo_manager() or not self._inside(event.widget):
+        try:
+            control = self.canvas.focus_get()
+        except KeyError:  # the open list of a combo box
             return
-        top = event.widget.winfo_rooty() - self._page.winfo_rooty()
+        if control is None or not self._bar.winfo_manager() or not self._inside(control):
+            return
+        top = control.winfo_rooty() - self._page.winfo_rooty()
         height = self._page.winfo_height()
         first, last = (part * height for part in self.canvas.yview())
-        if top < first or top + event.widget.winfo_height() > last:
+        if top < first or top + control.winfo_height() > last:
             self.canvas.yview_moveto(max(0, top - self._theme.px(30)) / height)
 
 
