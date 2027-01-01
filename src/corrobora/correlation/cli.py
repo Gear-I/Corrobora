@@ -21,8 +21,9 @@ Reproducible output:
     folder with ``/`` separators, and files are processed in that order,
     so the same case gives the same output wherever it is unpacked and on
     any operating system. ``--output FILE`` writes UTF-8 with ``\n`` line
-    endings, so two runs can be compared byte for byte (redirecting stdout
-    on Windows would write ``\r\n`` instead).
+    endings, so two runs can be compared byte for byte. JSON is the same
+    without it, unless it goes to a console window. Text sent to another
+    program or a file has the system's encoding and line endings instead.
 
 What is examined, and why:
 
@@ -60,7 +61,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -106,6 +106,8 @@ from corrobora.parsers.output_file import (
     add_force_option,
     check_output_file,
     open_output,
+    write_json_to_stdout,
+    write_text_to_stdout,
 )
 from corrobora.parsers.prefetch import PrefetchParser
 from corrobora.parsers.registry import (
@@ -917,8 +919,10 @@ def _run_command(args: argparse.Namespace, output: Path | None) -> int:
         except OutputFileError as exc:
             logger.error("%s", exc)
             return 1
+    elif args.format == "json":
+        write_json_to_stdout(text)
     else:
-        sys.stdout.write(text)
+        write_text_to_stdout(text)
     if not case.collection.complete:
         logger.warning("Not everything could be read; the output lists what could not.")
         return INCOMPLETE_EXIT_CODE

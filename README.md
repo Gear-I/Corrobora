@@ -380,6 +380,25 @@ save dialog, and protects the case folder or the file opened, but not the
 further parts of a split image. `corrobora-ez-run` does not check its
 `--output` folder.
 
+### JSON for another program
+
+`Corrobora-case --analyze --format json` and `Corrobora-corroborate --format json`
+write to the screen without `--output`. If you pass that on to another program or
+into a file, it gets the same bytes as with `--output`: UTF-8 with `\n` line endings.
+
+**PowerShell can misread names when it passes them on.** With `|`, PowerShell 7
+expects the older encoding of the console by default, so letters such as `ä` arrive
+wrong, without an error. Set UTF-8 first, or use `--output`:
+
+```powershell
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Corrobora-case "C:\triage\case001" --analyze --format json | ConvertFrom-Json
+```
+
+The text report of `Corrobora-corroborate` keeps the encoding of the system. A
+character that it lacks is shown as a code, such as `\u4e2d`. With `--output`, every
+character is written as it is.
+
 ### Choosing rules and artifact types
 
 `Corrobora-case --analyze` reads every artifact type and runs every rule. To

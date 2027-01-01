@@ -4,16 +4,22 @@ A file gets its name only when it is complete. Until then it is written
 under another name in the same folder, so a run that fails or is stopped
 leaves an existing file as it was. An existing file is only replaced with
 ``--force``, and ``--force`` never allows writing into the evidence.
+
+Without an output file, the output goes to stdout. On Windows, that often
+can't hold every character of a file name, so it has functions here too.
 """
 
 from __future__ import annotations
 
 import argparse
+import codecs
 import errno
+import json
 import logging
 import os
 import secrets
 import shutil
+import sys
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -102,6 +108,49 @@ def _problem(  # pylint: disable=too-many-return-statements
     elif not next((p for p in path.parents if p.exists()), path.parent).is_dir():
         return "is below a file, or on a drive that does not exist"
     return None
+
+
+def _json_escape(error: UnicodeError) -> tuple[str, int]:
+    """Replace what an encoding lacks with JSON's own codes, so it stays valid JSON."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    return json.dumps(error.object[error.start : error.end])[1:-1], error.end
+
+
+codecs.register_error("corrobora.json", _json_escape)
+
+
+def write_json_to_stdout(text: str) -> None:
+    """Write JSON to stdout: to another program or a file, the bytes ``--output`` writes.
+
+    That is UTF-8 with ``\\n`` line endings on every system. A console
+    window gets text, as it has its own encoding. A character that it lacks is
+    written as a JSON code, which stands for the same character.
+
+    Args:
+        text: The JSON document.
+    """
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None or sys.stdout.isatty():
+        write_text_to_stdout(text, "corrobora.json")
+        return
+    sys.stdout.flush()
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
+
+
+def write_text_to_stdout(text: str, errors: str = "backslashreplace") -> None:
+    """Write text to stdout, in the encoding it has.
+
+    A character that the encoding lacks is written as a code such as
+    ``\\u4e2d``, so that it neither stops the command nor gets lost.
+
+    Args:
+        text: The text.
+        errors: How to write such a character, as for :meth:`str.encode`.
+    """
+    encoding = sys.stdout.encoding or "utf-8"
+    sys.stdout.write(text.encode(encoding, errors).decode(encoding))
 
 
 @contextmanager
