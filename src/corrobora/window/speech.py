@@ -44,7 +44,7 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         self.problem = ""  # why it does not work
         self._names: dict[tk.Misc, str] = {}
         self._contents: dict[tk.Misc, Callable[[], str]] = {}
-        self._last: dict[tk.Misc, tuple[str, str | None, bool]] = {}
+        self._last: dict[tk.Misc, tuple[str, str | None, bool, bool]] = {}
         self._message = ""
         root.bind_all("<Destroy>", self._forget, add="+")
         if sys.platform != "win32":
@@ -85,6 +85,14 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         self._message = text
         if self.works:
             self.root.after(700, self._announce, text)
+
+    def changed(self, control: tk.Misc) -> None:
+        """To be called after the program itself changed a control, such as its state.
+
+        ttk reports only what the user does.
+        """
+        if self.works:
+            self._tell(control, False)
 
     # -- inside -----------------------------------------------------------------------------
 
@@ -142,8 +150,8 @@ class Speech:  # pylint: disable=too-many-instance-attributes
             if kind in _SILENT:
                 return
             ticked = hasattr(control, "instate") and control.instate(["selected"])
-            now = (self.name_of(control), self.content_of(control), ticked)
             usable = not hasattr(control, "instate") or control.instate(["!disabled"])
+            now = (self.name_of(control), self.content_of(control), ticked, usable)
             tree = kind == "Treeview" and "tree" in str(control["show"])
             window = control.winfo_id()
         except tk.TclError:  # gone in the meantime
@@ -152,19 +160,19 @@ class Speech:  # pylint: disable=too-many-instance-attributes
         self._last[control] = now
         if not focus and before == now:
             return
-        self._describe(window, kind, now, usable, tree)
+        self._describe(window, kind, now, tree)
         if focus:
             self._write(self._notes.report, facts.EVENT_FOCUS, window)
             return
-        if before is None or before[2] != now[2]:
+        if before is None or before[2:] != now[2:]:
             self._write(self._notes.report, facts.EVENT_STATE, window)
         if before is None or before[1] != now[1]:
             self._write(self._notes.report, facts.EVENT_VALUE, window)
 
-    def _describe(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, window: int, kind: str, now: tuple[str, str | None, bool], usable: bool, tree: bool
+    def _describe(
+        self, window: int, kind: str, now: tuple[str, str | None, bool, bool], tree: bool
     ) -> None:
-        name, content, ticked = now
+        name, content, ticked, usable = now
         if kind in _ROLES:
             self._write(self._notes.number, window, facts.ROLE, _TREE if tree else _ROLES[kind])
         self._write(self._notes.text, window, facts.NAME, name)

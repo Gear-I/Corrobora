@@ -165,8 +165,7 @@ def test_moving_in_a_table_says_the_row(root, theme, speech, listener):
 
     for number in range(20):
         listener.events.clear()
-        for event in ("<KeyPress-Down>", "<KeyRelease-Down>"):
-            table.tree.event_generate(event)
+        table.tree.event_generate("<KeyPress-Down>")  # also while the key is held
         _wait(table.tree, 0.02)
         assert listener.read(table.tree)[1] == f"Number {number}; row {number + 1} of 40"
         assert (0x800E, table.tree.winfo_id()) in listener.events
@@ -247,11 +246,13 @@ def test_disabled_controls_are_said_to_be_unavailable(root, speech, listener):
     button.pack()
     root.update()
     _focus(button)
-    button.state(["disabled"])
-    button.event_generate("<ButtonRelease-1>")
-    button.event_generate("<FocusIn>")
-    _wait(button, 0.05)
-    assert listener.read(button)[3] & _UNAVAILABLE
+    for state, unavailable in (("disabled", _UNAVAILABLE), ("!disabled", 0)):
+        listener.events.clear()
+        button.state([state])
+        speech.changed(button)
+        root.update()
+        assert listener.read(button)[3] & _UNAVAILABLE == unavailable
+        assert (0x800A, button.winfo_id()) in listener.events
     assert speech.name_of(button) == "Save report"
 
 

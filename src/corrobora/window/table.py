@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from tkinter import ttk
 from typing import Any, NamedTuple
 
-from .text import visible
+from .text import copyable, visible
 from .theme import CHANGED, Theme
 
 Row = Sequence[Any]
@@ -79,8 +79,6 @@ class Table:  # pylint: disable=too-many-instance-attributes
         self.frame.rowconfigure(0, weight=1)
         self.frame.columnconfigure(0, weight=1)
         for keys, action in (
-            ("<Configure>", self._refresh),
-            ("<<TreeviewSelect>>", self._clicked),
             ("<Up>", lambda: self._move(-1)),
             ("<Down>", lambda: self._move(1)),
             ("<Prior>", lambda: self._move(-self.visible_rows())),
@@ -92,6 +90,8 @@ class Table:  # pylint: disable=too-many-instance-attributes
             ("<Button-5>", lambda: self._turn(3)),
         ):
             tree.bind(keys, lambda _, action=action: (action(), "break")[1])
+        tree.bind("<Configure>", lambda _: self._refresh())
+        tree.bind("<<TreeviewSelect>>", lambda _: self._clicked())
         tree.bind("<MouseWheel>", lambda event: self._turn(-3 if event.delta > 0 else 3))
         return tree
 
@@ -117,6 +117,8 @@ class Table:  # pylint: disable=too-many-instance-attributes
         self._scroll_to_chosen()
         self._refresh()
         self._tell()
+        # Tk reports nothing if the table scrolls below a selection that stays in its place.
+        self.tree.event_generate("<<TreeviewSelect>>")
 
     def sort(self, column: int) -> None:
         """Sorts by the stored values: first upwards, then downwards, then as passed in."""
@@ -137,11 +139,14 @@ class Table:  # pylint: disable=too-many-instance-attributes
         self._refresh()
 
     def copy(self) -> None:
-        """Copies the original values of the chosen row, separated by tabs."""
+        """Copies the original values of the chosen row, separated by tabs.
+
+        Only halves of characters are written out, see :func:`.copyable`.
+        """
         if self.chosen is not None:
             self.tree.clipboard_clear()
             self.tree.clipboard_append(
-                "\t".join("" if v is None else str(v) for v in self.chosen[:len(self.columns)])
+                "\t".join(copyable(value) for value in self.chosen[:len(self.columns)])
             )
 
     def spoken(self) -> str:

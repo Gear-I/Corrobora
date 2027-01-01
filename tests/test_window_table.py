@@ -21,7 +21,7 @@ Column = table_module.Column
 _SHA256 = "2811d925d87be7e90cdc7943432a32b8c22f141c4eeb13ca708e0a67f12cfe08"
 _COLUMNS = (Column("Severity", 90), Column("Weight", 70), Column("Description", 300))
 # Characters that turn text around, break lines or are invisible.
-_MISLEADING = "\u202e\u2066\u200f\n\r\t\x00\x1b\u2028\ud800"
+_MISLEADING = "\u200b\u2060\ufeff\u00ad\u202e\u2066\u200f\n\r\t\x00\x1b\u2028\ud800"
 # Characters with a meaning in Tcl, the language inside Tk.
 _TCL = ('a b', '{', '}', '\\', '"', '[exit]', '$x', '#1', '', '0012', '1e3', '{a} b', 'c:\\new\\{x')
 
@@ -145,6 +145,14 @@ def test_copy_gives_the_original_values(table, findings):
     table.select(3)
     _press(table, "<Control-c>")
     assert table.tree.clipboard_get() == "\t".join(str(value) for value in findings[3])
+
+
+def test_copy_writes_out_what_tk_would_change(table):
+    """Hidden characters are copied as they are, halves of characters as their number."""
+    table.set_rows([("a\u200b\u202eb", 7, "x\ud800y\U0001f600")])
+    table.select(0)
+    table.copy()
+    assert table.tree.clipboard_get() == "a\u200b\u202eb\t7\tx<U+D800>y\U0001f600"
 
 
 @pytest.mark.parametrize("value", _TCL)
