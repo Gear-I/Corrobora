@@ -74,6 +74,9 @@ interpretation to the examiner.
   number for that kind of finding, not a probability.
   Enter a time window to also compare the sources of program execution;
   selecting a program shows its full report and every evidence record.
+  On the page "Manual check", you write down what you see in the source with
+  another tool, then compare it with one value of a finding, and save your own
+  result. See [Check a finding by hand](#check-a-finding-by-hand).
   It needs no extra package, only Tkinter, which comes with Python (on Debian
   and Ubuntu: `sudo apt install python3-tk`). **This window is new and was not
   yet checked by hand.** It replaces the PyQt5 window.
@@ -544,6 +547,31 @@ for finding in document["findings"]:
 Python data. Paths are relative to the case by default. It doesn't print,
 write files, exit, or configure logging. The window is required, as on
 the command line. Pass `hindsight=[path]` for the download results.
+
+## Check a finding by hand
+
+In the window of `corrobora-gui`:
+
+1. Before the run, you can switch on **Cover the values of findings** on the page
+   "Review and run". The list of findings then shows only what each finding is
+   about. The report always contains the values.
+2. Choose a finding under "Results", and **Check this finding**. The page shows
+   the file, its SHA-256 and, for a record of the `$MFT`, where the record starts.
+3. Open the file in another tool, and enter what you see. Only when you lock this
+   does Corrobora show its own value.
+4. Choose your result, give a reason and your name, and save.
+
+With the first check, you choose a new file for all checks of this analysis. It
+has one JSON object per line, with both values, the files with their hashes, and
+whether the window had shown the value before. It can't be in the evidence. Lines
+are only added: a second check of the same value names the one that it replaces.
+A file is not continued after another analysis, or after the window was closed.
+Files from a ZIP or a disk image can be opened as long as the window is open.
+
+Corrobora never fills in a result, and a check changes no finding. Your answers
+are not verified: the file can be edited with other programs, and someone who saw
+the report may know a value that the window had covered. A saved check is about
+one value in one case. It does not validate Corrobora or a rule.
 
 ## Linking browser downloads to execution (Hindsight)
 

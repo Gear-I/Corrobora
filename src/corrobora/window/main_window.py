@@ -13,12 +13,14 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 from ..parsers.case_ingest import InvalidCasePathError
+from ..rules.base import CorrelationFinding
+from .check_page import CheckPage
 from .job import Job
 from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
-from .result_pages import LogPage, ResultsPage
+from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
 from .speech import Speech
 from .theme import MODES, TEXT_SIZES, Theme
@@ -27,12 +29,15 @@ from .workflow import STEPS, Outcome, Workflow
 _TITLE = "Corrobora"
 _NEXT = {
     "case": "Next: evidence", "evidence": "Next: artifacts and rules", "choice": "Next: review",
-    "run": "Run analysis", "log": "Close log",
+    "run": "Run analysis", "results": "Next: manual check", "log": "Close log",
+    "status": "Close",
 }
 _HINTS = {
     "case": "Case data is optional.", "evidence": "", "choice": "", "run": "Ready to run.",
-    "results": "Findings are leads for review.", "log": "",
+    "results": "Findings are leads for review.", "log": "", "status": "",
+    "check": "A check counts for one value. It changes no finding.",
 }
+_ASIDE = ("log", "status")  # can be opened from every step, and lead back to it
 _ORDER = [key for key, _ in STEPS]
 _POLL = 50  # milliseconds
 _FOLLOW_SYSTEM = 2000
@@ -56,7 +61,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self.working = ""  # what the program does at the moment
         self.closing = False
         self.log = log or LogLines()
-        self._before_log = "case"  # where "Close log" leads
+        self._before_log = "case"  # where closing the log or the status leads
         self._analyzing = False
         self._ended = False
         self._job: Job | None = None
@@ -70,7 +75,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self.scrolled.frame.pack(fill="both", expand=True, padx=self.theme.px(14))
         kinds: dict[str, type[Page]] = {
             "case": CasePage, "evidence": EvidencePage, "choice": ChoicePage, "run": RunPage,
-            "results": ResultsPage,
+            "results": ResultsPage, "check": CheckPage, "status": StatusPage,
         }
         self.pages = {key: kind(self.scrolled.canvas, self) for key, kind in kinds.items()}
         self.pages["log"] = LogPage(self.scrolled.canvas, self, self.log)
@@ -159,6 +164,9 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         view.add_cascade(label="Colours", menu=colours)
         menus.add_cascade(label="File", menu=file, underline=0)
         menus.add_cascade(label="View", menu=view, underline=0)
+        about = self.theme.menu(menus)
+        self._entry(about, "What is validated?", "", lambda: self.go("status"))
+        menus.add_cascade(label="Help", menu=about, underline=0)
         self.root.configure(menu=menus)
 
     def _entry(
@@ -195,17 +203,17 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self._say(self.working or self.workflow.problem_before(step), problem=True)
             return False
         self._visited.add(self.step)
-        if step == "log" and self.step != "log":
+        if step in _ASIDE and self.step not in _ASIDE:
             self._before_log = self.step
         self._show(step)
         self.pages[step].first.focus_set()
         return True
 
     def _usable(self, step: str) -> bool:
-        if step == "log":
+        if step in _ASIDE:
             return True
         if self.working:  # Only back to where the work was started.
-            return self.step == "log" and step == self._before_log
+            return self.step in _ASIDE and step == self._before_log
         return not self.workflow.problem_before(step)
 
     def _show(self, step: str) -> None:
@@ -220,7 +228,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
     def _next(self) -> None:
         if self.step == "run":
             self.run()
-        elif self.step == "log":
+        elif self.step in _ASIDE:
             if not self.go(self._before_log):  # Something before it is missing now.
                 self.go("evidence")
         else:
@@ -233,19 +241,20 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         problem = {
             "case": "", "evidence": self.workflow.evidence_problem(),
             "choice": self.workflow.choice_problem(),
-            "run": self.workflow.problem_before("run"), "results": "", "log": "",
+            "run": self.workflow.problem_before("run"), "results": "", "check": "", "log": "",
+            "status": "",
         }[self.step]
-        in_log = self.step == "log"
+        aside = self.step in _ASIDE
         if self.step in _NEXT:
             self.next.configure(text=_NEXT[self.step])
             self.next.grid()
         else:
             self.next.grid_remove()
-        waits = bool(self.working) and not in_log
+        waits = bool(self.working) and not aside
         self.next.state(["disabled" if problem or waits else "!disabled"])
-        no_way = in_log or self.step == _ORDER[0]
+        no_way = aside or self.step == _ORDER[0]
         self.back.state(["disabled" if no_way or waits else "!disabled"])
-        self.to_log.state(["disabled" if in_log else "!disabled"])
+        self.to_log.state(["disabled" if self.step == "log" else "!disabled"])
         if self.working:
             self._say(self.working)
         elif self.step == "results" and self.workflow.outcome_notice().kind == "problem":
@@ -319,18 +328,35 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         """Shows a problem, and waits until it was read."""
         messagebox.showerror(title, text, parent=self.root)
 
+    def ask(self, title: str, text: str) -> bool:
+        """Asks before something is lost. Without a clear yes, nothing is."""
+        return messagebox.askokcancel(
+            title, text, icon="warning", default="cancel", parent=self.root
+        )
+
+    def check(self, finding: CorrelationFinding) -> None:
+        """Opens the page for manual checks with a finding."""
+        if not self.working and self._checking().choose(finding):
+            self.go("check")
+
+    def _checking(self) -> CheckPage:
+        page = self.pages["check"]
+        assert isinstance(page, CheckPage)
+        return page
+
     # -- work that takes long ---------------------------------------------------------------
 
     def load(self, source: Path) -> None:
         """Searches a source for artifacts. If that fails, the one before stays."""
-        if self.working:
+        if self.working or not self._checking().may_leave():
             return
         session, earlier = self.workflow.session, self.workflow.case
 
         def loaded(_case: Any) -> None:
             self.workflow.forget_run()
-            self.pages["results"].refresh()
-            if self.step == "log" and self.workflow.problem_before(self._before_log):
+            for step in ("results", "check"):
+                self.pages[step].refresh()
+            if self.step in _ASIDE and self.workflow.problem_before(self._before_log):
                 self._before_log = "evidence"
             self._tell_left(earlier)
 
@@ -348,8 +374,10 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         except SessionError as error:
             self._say(str(error), problem=True)
             return
+        if not self._checking().may_leave():
+            return
         self.workflow.forget_run()
-        for step in ("run", "results"):
+        for step in ("run", "results", "check"):
             self.pages[step].refresh()
         self._analyzing = True
         self._begin(
@@ -360,7 +388,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self.workflow.finish_run(outcome)
         if self.closing:
             return
-        if self.step == "log":
+        if self.step in _ASIDE:
             self._before_log = "results"
         elif self.step == "run":
             self._show("results")
@@ -449,6 +477,8 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         Extracted files can't be deleted while they are read. Closing a second time does not
         wait, and then they can stay in the folder for temporary files.
         """
+        if not self.closing and not self._checking().may_leave():
+            return
         if self._job and not self.closing:
             self.closing = True
             self.working = (

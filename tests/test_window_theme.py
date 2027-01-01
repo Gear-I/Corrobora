@@ -232,6 +232,19 @@ def test_opened_menus_are_dark_and_get_the_usual_colours_back(root):
     assert str(file.cget("background")) == usual
 
 
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_fields_can_be_read_in_every_state(root, mode):
+    """A box to choose from looked empty in the light mode when it had the focus."""
+    look = theme_module.Theme(root, mode).style.lookup
+    for name in ("TEntry", "TCombobox"):
+        for state in ((), ("focus",), ("readonly",), ("readonly", "focus"), ("disabled",)):
+            for text, ground in (
+                ("foreground", "fieldbackground"), ("selectforeground", "selectbackground")
+            ):
+                colours = [str(look(name, option, state)) for option in (text, ground)]
+                assert _contrast(*colours) >= 4.5, (name, state, colours)
+
+
 def test_contrast_theme_of_windows_wins(root, monkeypatch):
     """Also if it is switched on while the window is open."""
     theme, file = _with_menu(root, "dark")

@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Protocol
 
+from ..rules.base import CorrelationFinding
 from .check_list import CheckList
 from .layout import Facts, Notices, Row, wrapped
 from .session import SessionError
@@ -47,6 +48,12 @@ class Window(Protocol):
     def problem(self, title: str, text: str) -> None:
         """Shows a problem, and waits until it was read."""
 
+    def ask(self, title: str, text: str) -> bool:
+        """Asks before something is lost. Without a clear yes, nothing is."""
+
+    def check(self, finding: CorrelationFinding) -> None:
+        """Opens the page for manual checks with a finding."""
+
 
 class Page:
     """One step. ``first`` gets the focus when the page opens."""
@@ -56,14 +63,14 @@ class Page:
     def __init__(self, parent: tk.Misc, window: Window) -> None:
         self.frame = ttk.Frame(parent)
         self.window, self.workflow, self.px = window, window.workflow, window.theme.px
-        self._controls: list[ttk.Widget] = []
+        self.controls: list[ttk.Widget] = []
 
     def refresh(self) -> None:
         """Shows the present state of the workflow."""
 
     def lock(self, locked: bool) -> None:
         """While the program works, nothing can be changed."""
-        for control in self._controls:
+        for control in self.controls:
             control.state(["disabled" if locked else "!disabled"])
 
     def _card(self, title: str) -> ttk.Labelframe:
@@ -71,7 +78,7 @@ class Page:
 
     def _button(self, parent: tk.Misc, text: str, command: Callable[[], None]) -> ttk.Button:
         button = ttk.Button(parent, text=text, command=command)
-        self._controls.append(button)
+        self.controls.append(button)
         return button
 
     def _field(
@@ -82,8 +89,28 @@ class Page:
         field = ttk.Entry(parent, textvariable=variable, width=width)
         variable.trace_add("write", lambda *_: changed())
         self.window.speech.name(field, name)
-        self._controls.append(field)
+        self.controls.append(field)
         return field, variable
+
+
+class CoverBox:  # pylint: disable=too-few-public-methods
+    """The choice to cover the values of findings. It is on two pages."""
+
+    def __init__(self, page: Page, parent: tk.Misc) -> None:
+        self._page = page
+        self._on = tk.BooleanVar(parent)
+        self.box = ttk.Checkbutton(
+            parent, text="Cover the values of findings", variable=self._on, command=self._changed
+        )
+        page.controls.append(self.box)
+
+    def refresh(self) -> None:
+        """Shows the present choice."""
+        self._on.set(self._page.workflow.checks.cover)
+
+    def _changed(self) -> None:
+        self._page.workflow.checks.cover = self._on.get()
+        self._page.refresh()
 
 
 class CasePage(Page):
@@ -158,7 +185,7 @@ class EvidencePage(Page):
         box = ttk.Checkbutton(
             row.frame, text="Relative paths", variable=self.relative, command=self._relative
         )
-        self._controls.append(box)
+        self.controls.append(box)
         row.add(box)
         wrapped(
             card, "Relative paths hide the folder of the source in this window only. "
@@ -370,10 +397,18 @@ class RunPage(Page):
         card.pack(fill="x", pady=(self.px(12), 0))
         self.notices = Notices(card, window.theme)
         self.notices.frame.pack(fill="x")
+        self.cover = CoverBox(self, card)
+        self.cover.box.pack(anchor="w", pady=(self.px(8), 0))
+        wrapped(
+            card, "For manual checks: the page “Results” then shows what a finding is about, but "
+            "not its values, until you uncover them. The report always contains them.",
+            "Quiet.TLabel",
+        ).pack(fill="x")
         self.outcome = Notices(self.frame, window.theme)
         self.outcome.frame.pack(fill="x", pady=(self.px(12), 0))
 
     def refresh(self) -> None:
+        self.cover.refresh()
         self.facts.show(self.workflow.review())
         self.notices.show(self.workflow.review_notices())
         last = self.workflow.outcome_notice()

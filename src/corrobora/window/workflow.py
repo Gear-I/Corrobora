@@ -16,13 +16,14 @@ from ..parsers.output_file import open_output
 from ..parsers.sample_mft import generate_sample_mft_bytes
 from ..rules.rule_registry import RULE_REGISTRY
 from ..rules.selection import RULE_DESCRIPTIONS, Selection, read_profile
+from .checks import Checks
 from .log_lines import LogLine
 from .session import LoadedCase, Results, Session, SessionError
 
 STEPS = (
     ("case", "Case"), ("evidence", "Evidence"), ("choice", "Artifacts and rules"),
     ("run", "Review and run"),
-    ("results", "Results"),
+    ("results", "Results"), ("check", "Manual check"),
 )
 CASE_FIELDS = ("Examiner", "Case Number", "Evidence Number", "Notes")  # as in the report
 _ORIGINS = {"folder": "Folder", "zip": "ZIP file", "disk_image": "Disk image"}
@@ -68,6 +69,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
         self.output_parent = ""
         self.output_name = new_folder_name()
         self.outcome: Outcome | None = None
+        self.checks = Checks(self._check_new_file)
 
     @property
     def case(self) -> LoadedCase | None:
@@ -143,7 +145,7 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
         """Why a step can't be opened yet, or an empty text."""
         if step in ("case", "evidence"):
             return ""
-        if step == "results":  # They stay open, whatever is chosen for the next run.
+        if step in ("results", "check"):  # They stay open, whatever is chosen for the next run.
             return "" if self.outcome else "Run the analysis first."
         return self.evidence_problem() or (self.choice_problem() if step == "run" else "")
 
@@ -319,10 +321,12 @@ class Workflow:  # pylint: disable=too-many-instance-attributes,too-many-public-
     def forget_run(self) -> None:
         """Forget the last outcome: it belongs to another source or to other choices."""
         self.outcome = None
+        self.checks.forget()
 
     def finish_run(self, outcome: Outcome) -> None:
         """Keep the outcome, and take a new folder name for the next run."""
         self.outcome = outcome
+        self.checks.start(outcome.results)
         parent = self.output_parent.strip()
         # A short run ends within the second that is in the name of its folder.
         self.output_name = _unused(Path(parent) / new_folder_name()).name

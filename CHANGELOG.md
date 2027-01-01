@@ -38,6 +38,10 @@ commands, output formats, and APIs may change between minor releases.
 
 ### Added
 
+- The window has a page for manual checks. You enter what you see in the source
+  with another tool, then Corrobora shows its value, and your own result is saved
+  as one line of a JSON Lines file. Values of findings can be covered before the
+  run. Help > "What is validated?" says what was checked about Corrobora itself.
 - `corrobora-case --analyze --format html --output FILE` writes the GUI's HTML
   report without the GUI. `--case-data FILE` adds the examiner, case number,
   evidence number and notes.

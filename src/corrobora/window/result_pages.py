@@ -7,14 +7,17 @@ from collections.abc import Callable, Iterable, Sequence
 from tkinter import filedialog, ttk
 from typing import Any, NamedTuple
 
+from ..rules.base import CorrelationFinding
 from ..rules.html_report import RULE_WEIGHT_NOTE
 from . import result_rows
+from .checks import places
 from .layout import Notices, Row, wrapped
 from .log_lines import LogLines
-from .pages import Page, Window
+from .pages import Page, Window, CoverBox
 from .session import Results, application_details, finding_details
 from .table import Column, Table
 from .text import visible
+from .validation_status import status_text
 from .workflow import Outcome
 
 _ALL = "All"
@@ -125,7 +128,7 @@ class _List:  # pylint: disable=too-many-instance-attributes
         self.page.explain()
 
 
-def _details_field(page: Page, parent: tk.Misc, name: str, height: int) -> tk.Text:
+def details_field(page: Page, parent: tk.Misc, name: str, height: int) -> tk.Text:
     """A text that can be read and copied, but not changed. Lines up columns."""
     text = page.window.theme.text(
         parent, same_width=True, height=height, wrap="word", state="disabled", takefocus=True
@@ -140,7 +143,8 @@ def _details_field(page: Page, parent: tk.Misc, name: str, height: int) -> tk.Te
     return text
 
 
-def _show_text(field: tk.Text, text: str) -> None:
+def show_text(field: tk.Text, text: str) -> None:
+    """Replaces the text of such a field."""
     field.configure(state="normal")
     field.delete("1.0", "end")
     # Line breaks are kept. All other invisible characters are written out.
@@ -154,7 +158,8 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
 
     def __init__(self, parent: tk.Misc, window: Window) -> None:
         super().__init__(parent, window)
-        self._loaded: tuple[Results, bool] | None = None
+        self._loaded: tuple[Results, bool, bool] | None = None
+        self._locked = False
         self.notices = Notices(self.frame, window.theme)
         self.notices.frame.pack(fill="x")
         row = Row(self.frame, window.theme)
@@ -164,9 +169,10 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         self.export = self._button(row.frame, "Export a copy…", self.pick_export)
         for button in (self.open_report, self.open_folder, self.export):
             row.add(button)
+        self._build_checking()
         below = ttk.Labelframe(self.frame, text="Details", padding=self.px(8))
         below.pack(side="bottom", fill="x", pady=(self.px(8), 0))
-        self.detail = _details_field(self, below, "Details", 9)
+        self.detail = details_field(self, below, "Details", 9)
         self.tabs = ttk.Notebook(self.frame)
         self.tabs.pack(fill="both", expand=True)
         self.tabs.enable_traversal()
@@ -177,6 +183,63 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         self.tabs.bind("<<NotebookTabChanged>>", lambda _: self.explain(), add="+")
         self.first = self.tabs
 
+    def _build_checking(self) -> None:
+        row = Row(self.frame, self.window.theme)
+        row.frame.pack(fill="x", pady=(0, self.px(8)))
+        self.cover = CoverBox(self, row.frame)
+        self.uncover = ttk.Button(
+            row.frame, text="Uncover this finding", command=self.uncover_finding
+        )
+        self.check = ttk.Button(
+            row.frame, text="Check this finding", command=self.check_finding
+        )
+        for control in (self.cover.box, self.uncover, self.check):
+            row.add(control)
+
+    def finding(self) -> CorrelationFinding | None:
+        """The chosen finding, if the tab with the findings is open."""
+        chosen = self.lists["findings"].table.chosen
+        return chosen[-1] if chosen and not self.tabs.index("current") else None
+
+    def uncover_finding(self) -> None:
+        """Shows the values of the chosen finding. This is remembered."""
+        finding = self.finding()
+        if finding:
+            self.workflow.checks.uncover(finding)
+            self.explain()
+
+    def check_finding(self) -> None:
+        """Opens the page for manual checks with the chosen finding."""
+        finding = self.finding()
+        if finding:
+            self.window.check(finding)
+
+    def _details(self, row: Sequence[Any]) -> str:
+        finding, checks = row[-1], self.workflow.checks
+        if checks.covered(finding):
+            text = "\n".join([
+                f"Rule: {finding.rule_name}", "", *places(finding), "",
+                "The description and the evidence are covered. Check the source first, or "
+                "use “Uncover this finding”.",
+                "\nSources:", *(f"  - {path}" for path in finding.source_paths),
+            ])
+        else:
+            text = finding_details(finding)
+        saved = checks.of(finding)
+        if saved:
+            text += "\n\nYour manual checks:"
+        for entry in saved:
+            text += f"\n  - {entry['number']}. {entry['value_name']}: {entry['outcome']}"
+            if entry["replaces"]:
+                text += f" (replaces {entry['replaces']})"
+        return self.workflow.shown(text)
+
+    def _searched(self, row: Sequence[Any]) -> Iterable[object]:
+        finding = row[-1]
+        if self.workflow.checks.covered(finding):  # A search could tell a value too.
+            return (row[3], row[4], *finding.source_paths)
+        return (row[3], finding.description, *finding.evidence, *finding.source_paths)
+
     def _kinds(self) -> dict[str, _Kind]:
         shown = self.workflow.shown
         return {
@@ -186,8 +249,7 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
                     Column("Severity", 90), Column("Rule weight", 100), Column("Group", 130),
                     Column("Rule", 230), Column("Description", 420),
                 ),
-                lambda row: shown(finding_details(row[-1])),
-                lambda row: (row[3], row[4], *row[-1].evidence, *row[-1].source_paths),
+                self._details, self._searched,
                 (("Severity", 0), ("Rule", 3)), marked=0,
             ),
             "programs": _Kind(
@@ -226,12 +288,16 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         ])
         for button in (self.open_report, self.open_folder):
             button.state(["!disabled" if outcome.report else "disabled"])
-        now = (results, self.workflow.relative_paths)
-        if self._loaded and self._loaded[0] is now[0] and self._loaded[1] == now[1]:
+        checks = self.workflow.checks
+        checks.shown()
+        self.cover.refresh()
+        now = (results, self.workflow.relative_paths, checks.cover)
+        if self._loaded and self._loaded[0] is now[0] and self._loaded[1:] == now[1:]:
+            self.explain()  # A check could have been saved.
             return  # What was chosen and searched for stays.
         self._loaded = now
         self.lists["findings"].fill(
-            result_rows.finding_rows(results, show), RULE_WEIGHT_NOTE
+            result_rows.finding_rows(results, show, checks.cover), RULE_WEIGHT_NOTE
         )
         self.lists["programs"].fill(
             result_rows.program_rows(results), result_rows.program_note(results)
@@ -250,6 +316,8 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
 
     def lock(self, locked: bool) -> None:
         super().lock(locked)
+        self._locked = locked
+        self._switch()
         if not locked:
             outcome = self.workflow.outcome
             for button in (self.open_report, self.open_folder):
@@ -260,7 +328,14 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         if not hasattr(self, "lists") or not self.tabs.select():
             return
         opened = list(self.lists.values())[self.tabs.index("current")]
-        _show_text(self.detail, opened.details())
+        show_text(self.detail, opened.details())
+        self._switch()
+
+    def _switch(self) -> None:
+        finding = None if self._locked else self.finding()
+        covered = finding is not None and self.workflow.checks.covered(finding)
+        self.uncover.state(["!disabled" if covered else "disabled"])
+        self.check.state(["!disabled" if finding else "disabled"])
 
     def pick_export(self) -> None:
         """Asks where to save another copy of the report."""
@@ -271,6 +346,18 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
         )
         if chosen:
             self.window.export(chosen)
+
+
+class StatusPage(Page):
+    """What was checked about Corrobora itself."""
+
+    def __init__(self, parent: tk.Misc, window: Window) -> None:
+        super().__init__(parent, window)
+        card = self._card("What is validated?")
+        card.pack(fill="both", expand=True)
+        self.text = details_field(self, card, "What is validated?", 20)
+        show_text(self.text, status_text())
+        self.first = self.text
 
 
 class LogPage(Page):
@@ -295,11 +382,11 @@ class LogPage(Page):
         row.add(self.count)
         below = ttk.Frame(card)
         below.pack(side="bottom", fill="x", pady=(self.px(8), 0))
-        self.detail = _details_field(self, below, "Message", 5)
+        self.detail = details_field(self, below, "Message", 5)
         self.table = Table(
             card, window.theme,
             (Column("Time", 160), Column("Kind", 90), Column("Message", 800)),
-            on_select=lambda line: _show_text(self.detail, line[2]),
+            on_select=lambda line: show_text(self.detail, line[2]),
             mark=lambda line: {"Info": "", "Warning": "check"}.get(line[1], "problem"),
         )
         self.table.frame.pack(fill="both", expand=True)
@@ -324,7 +411,7 @@ class LogPage(Page):
         else:
             self.table.set_rows(new)
             self.table.to_end()
-            _show_text(self.detail, "")
+            show_text(self.detail, "")
         self.count.configure(text=f"{len(self.table.rows):,} of {number:,} lines")
 
     def lock(self, locked: bool) -> None:
