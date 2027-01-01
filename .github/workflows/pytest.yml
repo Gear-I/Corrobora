@@ -61,7 +61,7 @@ jobs:
           mkdir public-test-files
           cd public-test-files
           curl --fail --silent --show-error --location --retry 5 --max-time 60 --output Unknown_xw_MFT "$SOURCE"
-          echo "$SHA256  Unknown_xw_MFT" | shasum -a 256 -c -
+          python -c "import hashlib, os, sys; same = hashlib.sha256(open('Unknown_xw_MFT', 'rb').read()).hexdigest() == os.environ['SHA256']; print('SHA-256 as expected:', same); sys.exit(not same)"
 
       - name: Run pytest
         env:
