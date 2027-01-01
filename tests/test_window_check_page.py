@@ -416,8 +416,9 @@ def test_a_slow_file_does_not_stop_the_window(window, monkeypatch):
     page.findings.event_generate("<<ComboboxSelected>>")
     assert time.monotonic() - begin < 1.5
     page.stop_reading()
-    assert time.monotonic() - begin < 10
+    assert time.monotonic() - begin < 1.5 and page.bytes.still_reading()
     goes_on.set()
+    _until(window, lambda: not page.bytes.still_reading())
 
 
 def test_the_record_can_have_another_number(window):
@@ -430,6 +431,10 @@ def test_the_record_can_have_another_number(window):
     with monkey:
         view.to_value.invoke()
     assert "says that it is number 7." in view.meaning.cget("text")
+    with mock.patch("corrobora.window.byte_view.own_number", return_value=0):
+        view.to_value.invoke()
+    assert "says that" not in view.meaning.cget("text")
+    assert "own number empty" in view.meaning.cget("text")
 
 
 def test_list_of_findings_follows_the_choice_of_paths(window):
@@ -458,6 +463,39 @@ def test_extracted_files_can_be_shown_and_are_still_deleted(window, zipped):
     window.load(zipped)  # While the file may still be read
     _until(window, lambda: not window.working)
     assert page.finding is None and view.shown() is None and not page.findings["values"]
+
+
+@pytest.mark.parametrize("leave", ["load", "close"])
+def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(window, zipped, monkeypatch, leave):
+    """The window goes on meanwhile. The file is held open, as by a drive that is slow."""
+    window.load(zipped)
+    _until(window, lambda: not window.working)
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
+    folders, goes_on = window.workflow.case.folders, threading.Event()
+    assert folders
+
+    def stuck(self):
+        with open(self.path, "rb"):
+            goes_on.wait(30)
+
+    monkeypatch.setattr(SourceBytes, "verify", stuck)
+    gone = []
+    monkeypatch.setattr(window.root, "destroy", lambda: gone.append(True))
+    page = _choose(window)
+    begin = time.monotonic()
+    if leave == "load":
+        window.load(zipped)
+    else:
+        window.close()
+    for _ in range(5):
+        window.root.update()
+    assert time.monotonic() - begin < 1.5
+    assert window.working and all(folder.exists() for folder in folders) and not gone
+    goes_on.set()
+    _until(window, lambda: gone or leave == "load" and not window.working)
+    assert not any(folder.exists() for folder in folders) and not page.bytes.still_reading()
 
 
 def test_the_selected_finding_is_taken_along(window):

@@ -186,10 +186,9 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         )
 
     def stop_reading(self) -> None:
-        """Closes the evidence file, such as before an extracted one is deleted."""
+        """Closes the evidence file. Reading can go on for a moment, see ``still_reading``."""
         self._opened = None
         self.bytes.close("")
-        self.bytes.wait()
 
     def _list_findings(self) -> None:
         """A name for each finding. It tells none of its values."""
@@ -229,8 +228,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             self.findings.set("")
             self.files.configure(values=[])
             self.file_row.pack_forget()
-            self._opened = None
-            self.bytes.close("")
+            self.stop_reading()
             self.box.configure(values=[])
             self.box.set("")
             self.position.configure(text="")

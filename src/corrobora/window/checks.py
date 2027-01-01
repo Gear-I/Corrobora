@@ -344,7 +344,7 @@ def describe(entry: dict[str, Any]) -> str:
         f"   Observed: {entry['observed']}",
         f"   Corrobora: {entry['reported']}",
         f"   With: {entry['checked_with']}. Knew the value before: "
-        f"{yes(entry['value_known_before'])}. This window had shown it before: "
+        f"{yes(entry['value_known_before'])}. Corrobora's value was shown before: "
         f"{yes(entry['value_visible_in_window_before'])}.",
         *([_told(entry["bytes_shown"])] if entry["bytes_shown"] else []),
         f"   Reason: {entry['reason']}",
@@ -363,7 +363,8 @@ def describe(entry: dict[str, Any]) -> str:
 
 def _told(shown: dict[str, Any]) -> str:
     how = "with “Go to this value”" if shown["went_to_value"] else "without “Go to this value”"
-    return f"   This window showed: {shown['bytes']} at {shown['position_hex']}, {how}"
+    time = f", read as {shown['read_as_time']}" if shown["read_as_time"] else ""
+    return f"   The byte view showed: {shown['bytes']} at {shown['position_hex']}{time}, {how}"
 
 
 def version() -> str:

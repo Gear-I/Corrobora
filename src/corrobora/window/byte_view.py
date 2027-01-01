@@ -18,7 +18,6 @@ from .source_bytes import (
 
 _LINES = 8
 _POLL = 50  # milliseconds
-_LONGEST_WAIT = 2.0  # seconds
 _HEX, _TEXT = 12, 62  # the columns where the bytes and their text begin
 _CAUTION = (
     "When it was opened here, the file had the same hash as in the analysis. The 8 bytes are read "
@@ -152,10 +151,9 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
         self._tell(reason)
         self._show()
 
-    def wait(self) -> None:
-        """Until no file is read: an extracted one can't be deleted before. Not for long."""
-        for job in self._ending:
-            job.wait(_LONGEST_WAIT)
+    def still_reading(self) -> list[Job]:
+        """What was told to stop and still has a file open. It can't be deleted before."""
+        return [job for job in self._ending if not job.ended]
 
     def switch(self, usable: bool) -> None:
         """While the program works, nothing can be changed."""
@@ -169,7 +167,8 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
             return None
         return {
             "file": str(self.source.path), "position": self.at, "position_hex": f"{self.at:X}",
-            "bytes": data.hex(" ").upper(), "moved": self._moved,
+            "bytes": data.hex(" ").upper(), "read_as_time": as_time(as_number(data)) or None,
+            "moved": self._moved,
             "went_to_value": self._went_to_value,
         }
 
@@ -379,7 +378,9 @@ class ByteView:  # pylint: disable=too-many-instance-attributes
                     f"{self._places[0].kind}."
                 )
             )
-        if place and self._says not in (None, self._record):
+        if place and self._record and self._says == 0:
+            told.append("The record leaves the field for its own number empty.")
+        elif place and self._says not in (None, self._record):
             told.append(
                 f"This is record {self._record:,} by its place in the file, as the analysis "
                 f"counts. The record itself says that it is number {self._says:,}."

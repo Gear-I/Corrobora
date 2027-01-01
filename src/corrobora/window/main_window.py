@@ -362,6 +362,12 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             return
         self._checking().stop_reading()
         session, earlier = self.workflow.session, self.workflow.case
+        readers = self._readers()
+
+        def search() -> Any:
+            for job in readers:  # An extracted file can't be deleted while it is read.
+                job.wait()
+            return session.load(source)
 
         def loaded(_case: Any) -> None:
             self.workflow.forget_run()
@@ -372,7 +378,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self._tell_left(earlier)
 
         self._begin(
-            "Searching the source for artifacts…", lambda: session.load(source), loaded,
+            "Searching the source for artifacts…", search, loaded,
             "The source was not loaded",
         )
 
@@ -491,16 +497,34 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         if not self.closing and not self._checking().may_leave():
             return
         if self._job and not self.closing:
-            self.closing = True
-            self.working = (
-                "The window closes when this has ended, and deletes extracted files. Close it "
-                "again to stop now; then extracted files can stay in your temporary folder."
-            )
-            self.root.title(f"{_TITLE} (closing)")
+            self._closes_later()
             self.refresh_bar()
             return
+        if not self._job:
+            self._checking().stop_reading()
+            readers = self._readers()
+            if readers:
+                self._closes_later()
+                self._begin(
+                    self.working, lambda: [job.wait() for job in readers], lambda _: None,
+                    "A file could not be closed",
+                )
+                return
         self.end()
         self.root.destroy()
+
+    def _closes_later(self) -> None:
+        self.closing = True
+        self.working = (
+            "The window closes when this has ended, and deletes extracted files. Close it "
+            "again to stop now; then extracted files can stay in your temporary folder."
+        )
+        self.root.title(f"{_TITLE} (closing)")
+
+    def _readers(self) -> list[Job]:
+        """What still reads files that were extracted, and have to be deleted."""
+        case = self.workflow.case
+        return self._checking().bytes.still_reading() if case and case.folders else []
 
     def end(self) -> None:
         """Deletes extracted files, if nothing reads them any more."""

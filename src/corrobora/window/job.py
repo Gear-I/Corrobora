@@ -26,9 +26,9 @@ class Job:
         """Whether :attr:`result` or :attr:`error` is set."""
         return self._ended.is_set()
 
-    def wait(self, seconds: float) -> None:
-        """Until it has ended, but not longer than this. Only for work that ends soon."""
-        self._ended.wait(seconds)
+    def wait(self) -> None:
+        """Until it has ended. Never on the thread of the window, which would stand still."""
+        self._ended.wait()
 
     def _run(self) -> None:
         try:

@@ -566,7 +566,7 @@ In the window of `corrobora-gui`:
 
 With the first check, you choose a new file for all checks of this analysis. It
 has one JSON object per line, with both values, the files with their hashes, and
-whether the window had shown the value before. It can't be in the evidence. Lines
+whether the window had shown Corrobora's value before. It can't be in the evidence. Lines
 are only added: a second check of the same value names the one that it replaces.
 A file is not continued after another analysis, or after the window was closed.
 Files from a ZIP or a disk image can be opened as long as the window is open.
@@ -579,8 +579,8 @@ code of its own, not with the parser of the analysis. In a damaged record, it fi
 none. If a record gives itself another number than its place in the file, the page
 says so. A record with several names
 has these times for each of them; the page says which one the analysis uses. Other
-values have no position yet. The saved check has the 8 bytes, their position, and
-whether "Go to this value" was used. Reading a time here does not count as having
+values have no position yet. The saved check has the 8 bytes, their position, the
+time they were read as, and whether "Go to this value" was used. Reading a time here does not count as having
 seen Corrobora's value. While the file is open, a change of its size, time or place
 is noticed, but on Windows not one that keeps the size and sets the time back. The byte view is part of Corrobora, so for a
 validation, use another tool.
