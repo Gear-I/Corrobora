@@ -31,6 +31,7 @@ OUTCOMES = {
 WHOLE = "Whole finding"
 
 _RECORD = re.compile(r"MFT record #(\d+) \('.*?'\)")
+_REGISTRY_VALUE = re.compile(r"Registry value '.*?'(?= is under a )", re.DOTALL)
 _RECORD_SIZE = 1024  # as the analysis reads them
 _PLACES = ("EVTX source", "Prefetch source", "Registry source", "Key path")
 _LONGEST_NAME = 90  # A longer text before a colon is a sentence, and can tell the value.
@@ -110,7 +111,8 @@ def _position(record: re.Match[str]) -> str:
 
 def places(finding: CorrelationFinding) -> list[str]:
     """What the finding is about, without any value that could be checked."""
-    subject = _RECORD.match(finding.description)
+    text = finding.description
+    subject = _RECORD.match(text) or _REGISTRY_VALUE.match(text)
     return ([subject[0]] if subject else []) + [
         line for line in finding.evidence if line.partition(": ")[0] in _PLACES
     ]

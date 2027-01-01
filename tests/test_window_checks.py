@@ -80,6 +80,17 @@ def test_names_and_places_tell_no_value():
     assert places(finding) == ["Prefetch source: C:\\case\\A.pf", "Key path: ROOT\\Run"]
 
 
+def test_a_registry_finding_names_its_value():
+    """Several values of one key can have findings."""
+    finding = CorrelationFinding("rule", Severity.LOW, (
+        "Registry value 'ROOT\\Run\\It's' is under a Run-type key, and the first .exe name "
+        "read from it is 'secret.exe'."
+    ), ("Registry source: SOFTWARE", "Key path: ROOT\\Run", "Value data: 'secret.exe'"), (), 10)
+    assert places(finding) == [
+        "Registry value 'ROOT\\Run\\It's'", "Registry source: SOFTWARE", "Key path: ROOT\\Run",
+    ]
+
+
 @pytest.mark.parametrize("change, asked", [
     ({"observed": " "}, "observation"), ({"checked_with": ""}, "tool"),
     ({"seen_before": None}, "knew"), ({"outcome": ""}, "result"),

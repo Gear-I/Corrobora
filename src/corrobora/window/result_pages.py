@@ -273,6 +273,12 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
 
     def _program_details(self, row: Sequence[Any]) -> str:
         assert self._loaded is not None
+        if self.workflow.checks.cover:
+            return (
+                f"Program: {row[0]}\nResult: {row[1]}\n\nThe records are covered: they can hold "
+                "the same times as a finding. Switch off “Cover the values of findings” to see "
+                "them. All values then count as seen."
+            )
         return self.workflow.shown(self._loaded[0].program_details(row[-1]))
 
     def refresh(self) -> None:

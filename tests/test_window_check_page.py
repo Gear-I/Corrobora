@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from unittest import mock
 
 import pytest
 
@@ -107,6 +108,18 @@ def test_covered_values_are_nowhere_in_the_window(window):
     shown.table.select(1)
     window.root.update()
     assert "covered" in _shown(results.detail) and results.uncover.instate(["!disabled"])
+
+
+def test_records_of_programs_are_covered_too(window):
+    """They can hold the run time that a finding is about."""
+    page = window.pages["results"]
+    results = mock.Mock()
+    results.program_details.return_value = "ran at 12:30"
+    page._loaded = (results, False, True)  # pylint: disable=protected-access
+    details, row = page.lists["programs"].kind.details, ("a.exe", "CORROBORATED", "-", None)
+    assert "12:30" not in details(row) and "a.exe" in details(row)
+    window.workflow.checks.cover = False
+    assert "12:30" in details(row)
 
 
 def test_value_appears_only_after_the_observation(window, tmp_path, monkeypatch):
