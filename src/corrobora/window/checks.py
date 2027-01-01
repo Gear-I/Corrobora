@@ -33,6 +33,8 @@ _ALL = ""  # instead of the name of one value
 
 _RECORD = re.compile(r"MFT record #(\d+) \('.*?'\)")
 _REGISTRY_VALUE = re.compile(r"Registry value '.*?'(?= is under a )", re.DOTALL)
+_GAP = re.compile(r"(\d+)-(\d+)(?: \(\d+ not read\))?$")
+_COUNT = re.compile(r"\d{1,7}")  # The hash of a Prefetch file has 8 characters.
 _RECORD_SIZE = 1024  # as the analysis reads them
 _PLACES = ("EVTX source", "Prefetch source", "Registry source", "Key path")
 _LONGEST_NAME = 90  # A longer text before a colon is a sentence, and can tell the value.
@@ -110,6 +112,17 @@ def _position(record: re.Match[str]) -> str:
     )
 
 
+def _tells(text: str, value: str) -> bool:
+    """Whether someone who read the text also knows the value."""
+    gap = _GAP.match(value)
+    if gap:  # The description names the records on both sides of it.
+        sides = (int(gap[1]) - 1, int(gap[2]) + 1)
+        return all(re.search(rf"#{side}(?!\d)", text) for side in sides)
+    if _COUNT.fullmatch(value):  # The same number can be a count of something else.
+        return False
+    return bool(re.search(rf"(?<![\w:.+/\\-]){re.escape(value)}(?![\w:+/\\-]|\.\w)", text))
+
+
 def places(finding: CorrelationFinding) -> list[str]:
     """What the finding is about, without any value that could be checked."""
     text = finding.description
@@ -165,7 +178,7 @@ class Checks:  # pylint: disable=too-many-instance-attributes
         # The description can tell some of the other values, such as a time.
         self._seen.update(
             (id(finding), one.name) for one in points(finding)
-            if one.name == point.name or one.value in point.value
+            if one.name == point.name or _tells(point.value, one.value)
         )
 
     def was_visible(self, finding: CorrelationFinding, name: str) -> bool:

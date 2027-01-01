@@ -226,6 +226,26 @@ def test_the_description_shows_only_what_it_says(flow):
     assert not checks.was_visible(finding, "Run timestamp (2)")
 
 
+@pytest.mark.parametrize("value, description, told", [
+    ("12", "12 execution(s) from 2024-12-01T10:00:00 on", False),
+    ("2024-12-01", "From 2024-12-01T10:00:00 on", False),
+    ("2024-12-01T10:00:00+00:00", "Ran at 2024-12-01T10:00:00+00:00, but", True),
+    ("2024-12-01T10:00:00+00:00", "Ran at 2024-12-01T10:00:00+00:00.", True),
+    ("a to b", "the period (a to b). More", True),
+    ("12345678", "its embedded hash (12345678), which", True),
+    ("30-51", "22 record number(s) between #29 and #52 are not", True),
+    ("30-51", "22 record number(s) between #29 and #521 are not", False),
+    ("16-20 (5 not read)", "2 small gap(s) totaling 9 record number(s)", False),
+    ("a.exe", "the file a.exe.bak", False),
+])
+def test_what_a_description_tells(flow, value, description, told):
+    """Neither too much nor too little counts as seen."""
+    finding = CorrelationFinding("rule", Severity.LOW, description, (f"Value: {value}",), (), 10)
+    flow.checks.cover = True
+    flow.checks.uncover(finding, points(finding)[-1])
+    assert flow.checks.was_visible(finding, "Value") is told
+
+
 def test_other_results_begin_with_no_checks(flow, finding, tmp_path):
     """A file belongs to one analysis."""
     flow.checks.cover = True
