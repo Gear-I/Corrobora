@@ -125,7 +125,14 @@ def test_one_artifact_type_can_not_corroborate(public_case, tmp_path):
     for program in programs:
         assert program["examined"] == 1
         assert "Cannot be corroborated" in program["assessment"]
-        assert program["artifact_types"]["evtx"]["status"] == "not_examined"
+        places = program["artifact_types"]
+        # The case has an event log that was left out, but no Prefetch file.
+        assert places["evtx"] == {
+            "status": "not_examined",
+            "detail": "Not examined, by choice: 1 Event Log file(s) in the case were left out "
+            "(see 'skipped').",
+        }
+        assert places["prefetch"]["detail"] == "Not examined -- no Prefetch data was loaded."
 
 
 def test_the_text_says_the_same_as_the_json(public_case, tmp_path, caplog):

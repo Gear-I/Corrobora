@@ -42,7 +42,8 @@ commands, output formats, and APIs may change between minor releases.
   output lists what was left out. Without these options, it is the same as before.
 - `corrobora-case --analyze --applications` shows for each program name which
   artifact types have it, as the GUI's **Application Corroboration** does. It gives
-  counts, not a score. Without the option, the output is the same as before.
+  counts, not a score. Without the option, the output is the same as before. In the
+  JSON, a type that was left out by choice says so.
 - `--force` for these three commands: replaces an existing output file. It
   never allows writing into the evidence.
 

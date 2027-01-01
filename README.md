@@ -453,7 +453,8 @@ Application: cmd.exe | Name found in 2 of 3 examined artifact types. This does n
   entries, are not searched. `Corrobora-corroborate` is more precise about
   execution.
 - "Not examined" means that no record of that type was loaded: the case has none,
-  it was left out with `--artifact`, or the file could not be read.
+  it was left out with `--artifact`, or the file could not be read. The JSON says
+  so if files of the case were left out.
 - In a large case, the search can take minutes: about 3 for 1,114 names in the public
   Lone Wolf disk image.
 - In the JSON, this is the entry `applications`. The rest of the output is the
