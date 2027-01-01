@@ -17,6 +17,7 @@ import hashlib
 import os
 import shutil
 import threading
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -247,3 +248,78 @@ def test_a_report_is_never_saved_in_the_evidence(session, case, tmp_path):
         with pytest.raises(SessionError, match="must not write into the evidence"):
             session.save_report(results, folder / "report.html")
         assert not (folder / "report.html").exists()
+
+
+def test_a_report_is_never_saved_in_a_case_that_is_being_loaded(
+    session, case, tmp_path, monkeypatch
+):
+    session.load(case)
+    results = session.analyze(Selection())
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copyfile(case / "$MFT", other / "$MFT")
+    started, go_on = threading.Event(), threading.Event()
+    real = session_module.load_case
+
+    def slow(source):
+        started.set()
+        assert go_on.wait(30)
+        return real(source)
+
+    monkeypatch.setattr(session_module, "load_case", slow)
+    loading = threading.Thread(target=session.load, args=(other,))
+    loading.start()
+    try:
+        assert started.wait(30)
+        with pytest.raises(SessionError, match="must not write into the evidence"):
+            session.save_report(results, other / "report.html")
+    finally:
+        go_on.set()
+        loading.join(60)
+
+    assert _hashes(other) == {"$MFT": _MFT_SHA256}
+
+
+def test_loading_waits_until_a_report_is_written(session, case, tmp_path, monkeypatch):
+    session.load(case)
+    results = session.analyze(Selection())
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copyfile(case / "$MFT", other / "$MFT")
+    started, go_on = threading.Event(), threading.Event()
+    real = session_module.open_output
+
+    def slow(*args, **kwargs):
+        started.set()
+        assert go_on.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(session_module, "open_output", slow)
+    target = tmp_path / "report.html"
+    saving = threading.Thread(target=session.save_report, args=(results, target))
+    loading = threading.Thread(target=session.load, args=(other,))
+    saving.start()
+    try:
+        assert started.wait(30)
+        loading.start()
+        loading.join(0.2)
+        assert session.case.source == case
+    finally:
+        go_on.set()
+        saving.join(60)
+        loading.join(60)
+
+    assert target.is_file()
+    assert session.case.source == other
+
+
+def test_an_unreadable_zip_only_matters_with_the_mft(session, case_with_log):
+    loaded = session.load(case_with_log)
+    other = ("vol_0:/Windows/other", "could not be read from the image")
+    damaged = ("vol_0:/a.zip", "could not be read as a ZIP file: File is not a zip file")
+    session.case = replace(
+        loaded, artifacts=replace(loaded.artifacts, unread=(damaged, other))
+    )
+
+    assert session.analyze(select(artifact_types=["evtx"])).coverage.unread == (other,)
+    assert session.analyze(Selection()).coverage.unread == (damaged, other)

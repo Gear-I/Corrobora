@@ -33,6 +33,9 @@ _PROGRAM_ORDER = (
     CorroborationStatus.CORROBORATED,
 )
 
+# How the reason begins if a ZIP file in a disk image could not be read.
+_UNREADABLE_ZIP = "could not be read as a ZIP file"
+
 
 class SessionError(Exception):
     """Something the examiner asked for was not done. The text says why."""
@@ -91,11 +94,17 @@ class Session:
     Loading and analyzing take long, so a window calls them on another
     thread. Only one runs at a time, and :meth:`close` waits for it, because
     extracted files can't be deleted while they are read.
+
+    A report can be saved meanwhile. It is never written into a case that is
+    loaded or being loaded: loading begins only after a save has finished, and
+    a save that begins later knows the new case.
     """
 
     def __init__(self) -> None:
         self.case: LoadedCase | None = None
         self._working = threading.Lock()
+        self._loading: Path | None = None
+        self._saving = threading.Lock()
 
     def load(self, source: str | Path) -> LoadedCase:
         """Search a case for artifacts. It replaces the one loaded before.
@@ -109,19 +118,27 @@ class Session:
             InvalidCasePathError: If the case can't be loaded.
         """
         with self._working:
-            with folders_recorded() as folders:
-                try:
-                    artifacts = load_case(source)
-                    loaded = LoadedCase(
-                        Path(source), artifacts, tuple(folders), CasePathDisplay(source, artifacts)
-                    )
-                except BaseException:
-                    remove_folders(folders)
-                    raise
-            earlier, self.case = self.case, loaded
-            if earlier:
-                remove_folders(earlier.folders)
-            return self.case
+            with self._saving:
+                self._loading = Path(source)
+            try:
+                return self._load(Path(source))
+            finally:
+                self._loading = None
+
+    def _load(self, source: Path) -> LoadedCase:
+        with folders_recorded() as folders:
+            try:
+                artifacts = load_case(source)
+                loaded = LoadedCase(
+                    source, artifacts, tuple(folders), CasePathDisplay(source, artifacts)
+                )
+            except BaseException:
+                remove_folders(folders)
+                raise
+        earlier, self.case = self.case, loaded
+        if earlier:
+            remove_folders(earlier.folders)
+        return loaded
 
     def analyze(self, selection: Selection, time_window: timedelta | None = None) -> Results:
         """Run the analysis on the loaded case.
@@ -154,11 +171,17 @@ class Session:
             )
             if outcome.error is not None or outcome.context is None:
                 raise SessionError(f"The analysis failed: {outcome.error or 'unknown error'}")
+            unread = found.unread
+            if "mft" not in selection.artifact_types:
+                # ZIP files only explain times in an $MFT, which was not asked for.
+                unread = tuple(
+                    entry for entry in unread if not entry[1].startswith(_UNREADABLE_ZIP)
+                )
             coverage = RunCoverage(
                 source_files=mark_partial_copies(
                     outcome.context.source_files, found.partial_copies
                 ),
-                unread=found.unread,
+                unread=unread,
                 rule_errors=outcome.rule_errors,
                 hash_note=chosen.hash_note,
             )
@@ -183,7 +206,9 @@ class Session:
             target: The file. It does not have to exist.
             results: Also protect the case that these are from.
         """
-        evidence = {self.case.source} if self.case else set()
+        loading = self._loading  # Before the case: when loading ends, it is the case.
+        case = self.case
+        evidence = {source for source in (case and case.source, loading) if source}
         if results:
             evidence.add(results.source)
         problem = evidence_problem("Corrobora", target, evidence)
@@ -205,14 +230,15 @@ class Session:
             SessionError: If the file is in the evidence or already exists.
             OutputFileError: If it can't be written.
         """
-        problem = self.output_problem(target, results)
-        if problem:
-            raise SessionError(problem)
         report = findings_to_html(
             list(results.findings), REPORT_TITLE, dict(case_data or {}), results.coverage
         )
-        with open_output(target, replace=False, make_folder=True) as handle:
-            handle.write(report)
+        with self._saving:
+            problem = self.output_problem(target, results)
+            if problem:
+                raise SessionError(problem)
+            with open_output(target, replace=False, make_folder=True) as handle:
+                handle.write(report)
 
     def close(self) -> None:
         """Forget the case and delete the files extracted from it."""
