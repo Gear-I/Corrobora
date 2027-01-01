@@ -315,7 +315,7 @@ class Checks:  # pylint: disable=too-many-instance-attributes
             "checked_with": seen.checked_with.strip(),
             "bytes_shown": seen.bytes_shown,
             "value_known_before": seen.seen_before,
-            "value_visible_in_window_before": visible,
+            "corrobora_value_shown_before": visible,
             "reported": point.value,
             "same_text": seen.observed.strip() == point.value,
             "same_time": same_time(seen.observed, point.value),
@@ -345,7 +345,7 @@ def describe(entry: dict[str, Any]) -> str:
         f"   Corrobora: {entry['reported']}",
         f"   With: {entry['checked_with']}. Knew the value before: "
         f"{yes(entry['value_known_before'])}. Corrobora's value was shown before: "
-        f"{yes(entry['value_visible_in_window_before'])}.",
+        f"{yes(entry['corrobora_value_shown_before'])}.",
         *([_told(entry["bytes_shown"])] if entry["bytes_shown"] else []),
         f"   Reason: {entry['reason']}",
         f"   By: {entry['examiner']}",

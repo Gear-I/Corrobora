@@ -364,11 +364,6 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         session, earlier = self.workflow.session, self.workflow.case
         readers = self._readers()
 
-        def search() -> Any:
-            for job in readers:  # An extracted file can't be deleted while it is read.
-                job.wait()
-            return session.load(source)
-
         def loaded(_case: Any) -> None:
             self.workflow.forget_run()
             for step in ("results", "check"):
@@ -378,7 +373,8 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self._tell_left(earlier)
 
         self._begin(
-            "Searching the source for artifacts…", search, loaded,
+            "Searching the source for artifacts…", 
+            lambda: session.load(source, lambda: [job.wait() for job in readers]), loaded,
             "The source was not loaded",
         )
 

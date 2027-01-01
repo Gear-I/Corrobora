@@ -161,7 +161,7 @@ def test_value_appears_only_after_the_observation(window, tmp_path, monkeypatch)
     page.save_button.invoke()
     [saved] = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
     assert saved["observed"] == "2001" and saved["reported"] == point.value
-    assert saved["value_visible_in_window_before"] is False
+    assert saved["corrobora_value_shown_before"] is False
     assert "D-1 is open" in page.message.cget("text") and "D-1, open" in _shown(page.saved)
     assert not page.unsaved() and page.examiner[1].get() == "A. Examiner"
 
@@ -170,7 +170,7 @@ def test_value_appears_only_after_the_observation(window, tmp_path, monkeypatch)
     _result(page)
     page.save_button.invoke()
     saved = json.loads(target.read_text(encoding="utf-8").splitlines()[1])
-    assert saved["replaces"] == 1 and saved["value_visible_in_window_before"] is True
+    assert saved["replaces"] == 1 and saved["corrobora_value_shown_before"] is True
     window.go("results")
     assert "2. $FILE_NAME creation_time: Validated (replaces 1)" in _shown(
         window.pages["results"].detail
@@ -307,6 +307,17 @@ def test_bytes_can_be_reached_with_large_text(window):
         column = 12 + position % 16 * 3 + (position % 16 > 7)
         row = (position >> 4) - int(_shown(view.text)[:9], 16) + 1
         assert view.text.bbox(f"{row}.{column}") and view.text.bbox(f"{row}.{column + 1}")
+
+
+def test_a_finding_can_be_chosen_without_one_from_the_results(window):
+    """The page is opened with nothing selected there."""
+    assert window.pages["results"].finding() is None
+    window.go("check")
+    page = window.pages["check"]
+    assert page.finding is None and page.findings.instate(["!disabled"])
+    page.findings.current(2)
+    page.findings.event_generate("<<ComboboxSelected>>")
+    assert page.finding is window.workflow.outcome.results.findings[2]
 
 
 def test_a_finding_can_be_chosen_on_the_page(window):
@@ -466,7 +477,9 @@ def test_extracted_files_can_be_shown_and_are_still_deleted(window, zipped):
 
 
 @pytest.mark.parametrize("leave", ["load", "close"])
-def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(window, zipped, monkeypatch, leave):
+def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    window, case, zipped, monkeypatch, leave
+):
     """The window goes on meanwhile. The file is held open, as by a drive that is slow."""
     window.load(zipped)
     _until(window, lambda: not window.working)
@@ -486,12 +499,15 @@ def test_a_stuck_file_is_deleted_as_soon_as_it_is_closed(window, zipped, monkeyp
     page = _choose(window)
     begin = time.monotonic()
     if leave == "load":
-        window.load(zipped)
+        window.load(case)
+        assert window.workflow.session.output_problem(case / "new.txt")  # from the beginning
     else:
         window.close()
     for _ in range(5):
         window.root.update()
     assert time.monotonic() - begin < 1.5
+    if leave == "load":
+        assert window.workflow.session.output_problem(case / "new.txt")
     assert window.working and all(folder.exists() for folder in folders) and not gone
     goes_on.set()
     _until(window, lambda: gone or leave == "load" and not window.working)

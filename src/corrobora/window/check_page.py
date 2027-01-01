@@ -157,6 +157,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self._list_findings()
         self._show_finding()
         self._show_saved()
+        self._switch()
 
     def choose(self, finding: CorrelationFinding) -> bool:
         """Begins with a finding. Returns whether it is the chosen one afterwards."""
