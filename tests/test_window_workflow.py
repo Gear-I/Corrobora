@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,10 @@ def test_relative_paths_hide_the_folder_of_the_case(flow, case):
     assert flow.source_text() == "case"
     shown = str(flow.review()) + str(flow.evidence_notices())
     assert str(case.parent) not in shown
+
+    drive = Path(case.anchor)  # Its name is empty.
+    flow.session.case = replace(flow.case, source=drive)
+    assert flow.source_text() == str(drive)
 
 
 def test_profiles_are_taken_over_as_a_whole_or_not_at_all(flow, tmp_path):

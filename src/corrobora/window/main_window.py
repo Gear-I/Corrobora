@@ -17,7 +17,7 @@ from ..parsers.case_ingest import InvalidCasePathError
 from .job import Job
 from .layout import Scrolled, StepBar, wrapped
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
-from .session import Session, SessionError
+from .session import LoadedCase, Session, SessionError
 from .speech import Speech
 from .theme import MODES, TEXT_SIZES, Theme
 from .workflow import STEPS, Workflow
@@ -226,10 +226,15 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         """Searches a source for artifacts. If that fails, the one before stays."""
         if self.working:
             return
-        session = self.workflow.session
+        session, earlier = self.workflow.session, self.workflow.case
+
+        def loaded(_case: Any) -> None:
+            self.workflow.forget_run()
+            self._tell_left(earlier)
+
         self._begin(
-            "Searching the source for artifacts…", lambda: session.load(source),
-            lambda _: None, "The source was not loaded",
+            "Searching the source for artifacts…", lambda: session.load(source), loaded,
+            "The source was not loaded",
         )
 
     def run(self) -> None:
@@ -241,6 +246,8 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         except SessionError as error:
             self._say(str(error), problem=True)
             return
+        self.workflow.forget_run()
+        self.pages["run"].refresh()
         self._begin(
             "The analysis is running…", analysis, self.workflow.finish_run,
             "The analysis failed",
@@ -271,25 +278,33 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self.root.after(_POLL, self._poll, done, failed)
             return
         self._job, self.working = None, ""
+        if job.error is None:
+            done(job.result)
         if self.closing:
+            self._last_words(job, failed)
             self.close()
             return
         self.progress.stop()
         self.progress.grid_remove()
         for page in self.pages.values():
             page.lock(False)
-        if job.error is None:
-            done(job.result)
         self.pages[self.step].refresh()
         self.refresh_bar()
         if job.error is not None:
-            known = isinstance(job.error, (SessionError, InvalidCasePathError))
-            text = str(job.error) if known else f"{type(job.error).__name__}: {job.error}"
             self._say(failed + ".", problem=True)
-            self.problem(failed, text)
+            self.problem(failed, _reason(job.error))
         elif self.step == "run" and self.workflow.outcome:
             notice = self.workflow.outcome_notice()
             self._say(notice.text, notice.kind == "problem")
+
+    def _last_words(self, job: Job, failed: str) -> None:
+        """What went wrong in the work that the closing window waited for."""
+        if job.error is not None:
+            self.problem(failed, _reason(job.error))
+        elif self.step == "run":
+            notice = self.workflow.outcome_notice()
+            if notice.kind == "problem":
+                self.problem("The analysis has problems", notice.text)
 
     def close(self) -> None:
         """Closes the window, after the present work.
@@ -307,5 +322,23 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self.refresh_bar()
             return
         if not self._job:
+            case = self.workflow.case
             self.workflow.session.close()
+            self._tell_left(case)
         self.root.destroy()
+
+    def _tell_left(self, case: LoadedCase | None) -> None:
+        """Extracted files are copies of evidence, so it must be known if some are left."""
+        left = [str(folder) for folder in (case.folders if case else ()) if folder.exists()]
+        if left:
+            self.problem(
+                "Extracted files could not be deleted",
+                "These folders still hold copies of evidence. Delete them yourself:\n"
+                + "\n".join(left),
+            )
+
+
+def _reason(error: BaseException) -> str:
+    """The text for the examiner. An unexpected error is named."""
+    known = isinstance(error, (SessionError, InvalidCasePathError))
+    return str(error) if known else f"{type(error).__name__}: {error}"

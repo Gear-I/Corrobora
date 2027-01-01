@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from corrobora.parsers.extracted_files import remove_folders
+
 pytest.importorskip("tkinter")
 main_window = pytest.importorskip("corrobora.window.main_window")
 pages = pytest.importorskip("corrobora.window.pages")
@@ -160,6 +162,63 @@ def test_closing_twice_does_not_wait(window, held):
     assert closed and window.working
     window.closing = False
     go_on.set()
+
+
+def test_problems_are_shown_before_a_closing_window_goes(window, held, monkeypatch):
+    """This public $MFT has damaged records, so the analysis is not complete."""
+    go_on, started = held
+    window.run()
+    _until(window, lambda: started)
+    closed = []
+    monkeypatch.setattr(
+        window.root, "destroy", lambda: closed.append(list(window.problems)), raising=False
+    )
+    window.close()
+    go_on.set()
+    _until(window, lambda: closed)
+    assert len(closed) == 1 and "not everything could be read" in str(closed[0])
+
+
+def test_old_result_is_not_shown_for_another_source(window, case, tmp_path):
+    """Or while the next analysis runs."""
+    _load(window, case)
+    window.go("run")
+    window.run()
+    _until(window, lambda: not window.working)
+    assert window.workflow.outcome
+    window.run()
+    assert window.workflow.outcome is None
+    _until(window, lambda: not window.working)
+    _load(window, tmp_path / "missing")
+    assert window.workflow.outcome  # The source before is still loaded.
+    (tmp_path / "other").mkdir()
+    _load(window, tmp_path / "other")
+    assert window.workflow.outcome is None
+
+
+def test_ctrl_o_in_the_notes_only_asks_for_the_evidence(window, monkeypatch):
+    """Tk's own Ctrl+O adds a line."""
+    asked = []
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: asked.append(1) or "")
+    notes = window.pages["case"].notes
+    notes.focus_force()
+    window.root.update()
+    notes.event_generate("<Control-o>")
+    window.root.update()
+    assert asked == [1] and window.step == "evidence"
+    assert notes.get("1.0", "end-1c") == ""
+
+
+def test_extracted_files_that_stay_are_reported(window, zipped, case, monkeypatch):
+    """They are copies of evidence. Here, something else holds them."""
+    _load(window, zipped)
+    [folder] = window.workflow.case.folders
+    with monkeypatch.context() as held_files:
+        held_files.setattr("corrobora.parsers.extracted_files._remove", lambda _: None)
+        _load(window, case)
+    [(title, text)] = window.problems
+    assert title == "Extracted files could not be deleted" and str(folder) in text
+    remove_folders([folder])
 
 
 def test_f5_only_runs_on_the_review_page(window, case):

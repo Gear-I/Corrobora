@@ -96,6 +96,10 @@ class CasePage(Page):
                     ("<Tab>", self.notes.tk_focusNext), ("<Shift-Tab>", self.notes.tk_focusPrev)
                 ):
                     self.notes.bind(keys, lambda _, way=way: (way().focus_set(), "break")[1])
+                # Tk would insert a line break at Ctrl+O, which is a key of the window here.
+                # So the window comes first, and it ends the event.
+                own, kind, *rest = self.notes.bindtags()
+                self.notes.bindtags((own, *rest, kind))
                 window.speech.name(self.notes, name)
                 card.rowconfigure(row, weight=1)
                 continue
@@ -145,8 +149,12 @@ class EvidencePage(Page):
         )
         self._controls.append(box)
         row.add(box)
+        wrapped(
+            card, "Relative paths hide the folder of the source in this window only. "
+            "A saved report contains the full paths.", "Quiet.TLabel",
+        ).grid(row=2, column=0, sticky="ew", pady=(0, self.px(6)))
         self.notices = Notices(card, window.theme)
-        self.notices.frame.grid(row=2, column=0, sticky="ew")
+        self.notices.frame.grid(row=3, column=0, sticky="ew")
         self._build_output()
 
     def _build_output(self) -> None:

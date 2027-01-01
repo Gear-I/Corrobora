@@ -135,7 +135,9 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
         """The evidence source, without its folder if paths are shown relative to the case."""
         if self.case is None:
             return ""
-        return self.case.source.name if self.relative_paths else str(self.case.source)
+        source = self.case.source
+        # The root of a drive has no name.
+        return (self.relative_paths and source.name) or str(source)
 
     def choices(self) -> list[Choice]:
         """All artifact types and rules."""
@@ -286,6 +288,10 @@ class Workflow:  # pylint: disable=too-many-instance-attributes
             return Outcome(results, target, "")
 
         return run
+
+    def forget_run(self) -> None:
+        """Forget the last outcome: it belongs to another source or to other choices."""
+        self.outcome = None
 
     def finish_run(self, outcome: Outcome) -> None:
         """Keep the outcome, and take a new folder name for the next run."""
