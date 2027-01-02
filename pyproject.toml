@@ -57,6 +57,7 @@ chronoscope = [
 ]
 dev = [
     "pytest>=8.0.0",
+    "PyYAML>=6.0",  # reads the workflows in tests/test_signing_test.py
     "chronoscope-forensics[archives] @ https://github.com/Gear-I/Chronoscope/releases/download/v0.1.0a1/chronoscope_forensics-0.1.0a1-py3-none-any.whl",
     "ruff>=0.5.0",
     "mypy>=1.10.0",
