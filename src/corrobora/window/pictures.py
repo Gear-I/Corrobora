@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
+import sys
 import tkinter as tk
 from pathlib import Path
 
@@ -13,6 +15,21 @@ EMBLEM_SIZES = (48, 60, 72, 96)
 _FOLDER = Path(__file__).with_name("pictures")
 
 logger = logging.getLogger(__name__)
+
+
+def own_taskbar_button() -> None:
+    """Keeps the taskbar of Windows from showing the icon of Python, which runs the window.
+
+    Must be called before the first window is made.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        name_it = ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID
+        name_it.argtypes, name_it.restype = [ctypes.c_wchar_p], ctypes.HRESULT
+        name_it("Corrobora.Window")
+    except (OSError, AttributeError) as error:
+        logger.warning("The taskbar can't show the icon of Corrobora: %s", error)
 
 
 def _read(root: tk.Tk, name: str) -> tk.PhotoImage:

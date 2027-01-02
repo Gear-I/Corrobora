@@ -19,7 +19,7 @@ _NO_DISPLAY = "The Corrobora window could not be opened: {error}\n"
 logger = logging.getLogger(__name__)
 
 
-def main() -> int:
+def main() -> int:  # pylint: disable=too-many-locals
     """Open the window, and wait until it is closed.
 
     Returns:
@@ -35,11 +35,13 @@ def main() -> int:
     # pylint: disable=import-outside-toplevel
     from .log_lines import LogLines
     from .main_window import MainWindow
+    from .pictures import own_taskbar_button
     from .saved_look import SavedLook, look_file
     from .session import Session
     from .theme import sharp_text
 
     sharp_text()
+    own_taskbar_button()
     try:
         root = tk.Tk()
     except tk.TclError as error:
