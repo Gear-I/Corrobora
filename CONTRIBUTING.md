@@ -324,11 +324,8 @@ how far apart related timestamps can be (see `TimestampSemantics` in
 
 ## Security
 
-If you discover a security issue within Corrobora itself (for example, a crafted artifact
-that makes a parser write outside its folder or run code), please don't open a public
-Issue with the details.
-
-Instead, contact the project maintainer privately through their GitHub profile.
+Please don't open a public issue for a vulnerability in Corrobora. [SECURITY.md](SECURITY.md)
+says how to report it privately.
 
 ---
 

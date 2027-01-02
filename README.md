@@ -868,6 +868,10 @@ Scope:
   therefore disagree about the same program; **Program execution**
   reads structured fields and is the more precise of the two.
 
+## Security
+
+Please report vulnerabilities privately, and never with case data: see [SECURITY.md](SECURITY.md).
+
 ## Project History
 
  Corrobora was originally developed under the name **VeriTrace** as part of my master's capstone research. On August 7, 2026, the project was renamed to **Corrobora** to better reflect its mission of corroborating evidence across multiple Windows forensic artifacts and to establish a more distinctive identity within the open-source DFIR community.
