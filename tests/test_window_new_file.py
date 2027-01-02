@@ -31,11 +31,12 @@ def test_only_the_folder_is_asked_for(tmp_path, monkeypatch):
         return str(tmp_path)
 
     monkeypatch.setattr(new_file.filedialog, "askdirectory", answer)
-    target = new_file.ask_for_new_file(None, "Folder for the log", new_file.LOG, tmp_path / "out")
+    target = new_file.ask_for_new_file(None, "Folder for the log", new_file.LOG, f" {tmp_path} ")
     assert target == str(tmp_path / "corrobora_log.txt") and not list(tmp_path.iterdir())
-    assert asked[0]["mustexist"] and asked[0]["initialdir"] == str(tmp_path / "out")
-    new_file.ask_for_new_file(None, "", new_file.LOG, "")
-    assert asked[1]["initialdir"] == str(Path.home())
+    assert asked[0]["mustexist"] and asked[0]["initialdir"] == str(tmp_path)
+    for start in ("", None, tmp_path / "missing"):
+        new_file.ask_for_new_file(None, "", new_file.LOG, start)
+        assert asked[-1]["initialdir"] == str(Path.home())
     monkeypatch.setattr(new_file.filedialog, "askdirectory", lambda **_: "")
     assert new_file.ask_for_new_file(None, "", new_file.LOG) == ""
 

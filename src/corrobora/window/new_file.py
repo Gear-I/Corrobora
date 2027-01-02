@@ -31,11 +31,13 @@ def ask_for_new_file(
         parent: The dialog belongs to this window.
         title: What the folder is for.
         name: One of the names above. ``{}`` stays empty, or becomes ``_2``, ``_3`` and so on.
-        start: The folder that is shown first. Without it, the home folder: otherwise, Windows
+        start: The folder that is shown first. If there is none, the home folder: otherwise, Windows
             shows the last one that was used, which can be the evidence.
     """
+    first = str(start or "").strip()
     chosen = filedialog.askdirectory(
-        parent=parent, title=title, mustexist=True, initialdir=str(start or Path.home())
+        parent=parent, title=title, mustexist=True,
+        initialdir=first if os.path.isdir(first) else str(Path.home()),
     )
     return str(unused_file(Path(chosen), name)) if chosen else ""
 
