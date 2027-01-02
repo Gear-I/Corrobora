@@ -76,16 +76,18 @@ def test_a_change_waits_while_a_case_is_loaded(  # pylint: disable=too-many-argu
     goes_on, load = threading.Event(), session.load
 
     def slow(*values):
-        goes_on.wait(30)  # before the session knows the new evidence
+        goes_on.wait()  # before the session knows the new evidence, however slow the computer is
         return load(*values)
 
     monkeypatch.setattr(session, "load", slow)
     window.load(case)
-    window.settings.modes[2].invoke()
-    root.update()
-    assert window.theme.dark and not file.exists()
-    assert "when this has ended" in window.settings.note.cget("text")
-    goes_on.set()
+    try:
+        window.settings.modes[2].invoke()
+        root.update()
+        assert window.theme.dark and not file.exists()
+        assert "when this has ended" in window.settings.note.cget("text")
+    finally:
+        goes_on.set()
     end = time.monotonic() + 30
     while window.working and time.monotonic() < end:
         root.update()
