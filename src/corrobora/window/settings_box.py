@@ -74,8 +74,10 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
     def close(self) -> None:
         """Hides it, and gives the focus back."""
         self.box.withdraw()
-        if self._back and self._back.winfo_exists():
-            self._back.focus_set()
+        back = self._back
+        if back and back.winfo_exists():
+            # With large text, the button that opened this window is hidden.
+            (back if back.winfo_viewable() else back.tk_focusNext()).focus_set()
 
     def _card(self, frame: ttk.Frame, title: str) -> ttk.Labelframe:
         card = ttk.Labelframe(frame, text=title, padding=self.theme.px(12))

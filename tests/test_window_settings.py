@@ -55,6 +55,25 @@ def test_opened_again_it_is_the_same_window(window):
     assert first.box.state() == "withdrawn"
 
 
+def test_the_focus_goes_to_something_visible(window):
+    """The head, with the button that opened the settings, is hidden with large text."""
+    box, root = window.settings, window.root
+    box.close()
+    window.other_look.focus_force()
+    root.update()
+    for size, same in ((0, True), (4, False)):
+        window.open_settings()
+        box.sizes[size].invoke()
+        root.update()
+        if not same:
+            window.head.pack_forget()
+            root.update()
+        box.close()
+        root.update()
+        assert root.focus_get().winfo_viewable()
+        assert (root.focus_get() is window.other_look) is same
+
+
 def test_it_stays_on_the_screen(window):
     """The button to close it is at the lower edge."""
     box = window.settings.box
