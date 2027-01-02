@@ -42,6 +42,30 @@ def test_missing_screen_is_explained(monkeypatch, capsys):
     assert "no display name" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has this name")
+def test_the_taskbar_knows_corrobora_before_the_window(monkeypatch):
+    """Otherwise it shows the icon of Python. A new process, as the name stays."""
+    pytest.importorskip("tkinter")
+    code = """
+import ctypes, tkinter
+from corrobora.window import launcher
+
+def look():
+    name = ctypes.c_wchar_p()
+    ctypes.WinDLL("shell32").GetCurrentProcessExplicitAppUserModelID(ctypes.byref(name))
+    print(name.value)
+    raise tkinter.TclError("seen enough")
+
+tkinter.Tk = look
+launcher.main()
+"""
+    monkeypatch.setenv("PYTHONPATH", str(Path(launcher.__file__).parents[2]))
+    done = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
+    )
+    assert done.stdout.strip() == "Corrobora.Window"
+
+
 @pytest.mark.usefixtures("tidy")
 def test_window_opens_logs_and_closes(root, monkeypatch, tmp_path):
     """An unexpected error is shown and logged, and the window goes on."""
