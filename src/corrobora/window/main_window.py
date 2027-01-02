@@ -20,7 +20,7 @@ from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
-from .pictures import set_icon
+from .pictures import emblem, set_icon
 from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
 from .speech import Speech
@@ -70,6 +70,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         root.title(_TITLE)
         set_icon(root)
         self._size()
+        self._build_head()
         self._build_bar()
         self.steps = StepBar(root, self.theme, STEPS, self.go)
         self.steps.frame.pack(fill="x", padx=self.theme.px(14), pady=self.theme.px(8))
@@ -108,6 +109,48 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
 
         after_theme(root, self.theme, smallest)
         smallest()
+
+    def _build_head(self) -> None:
+        px, root = self.theme.px, self.root
+        self.head = ttk.Frame(root)
+        place = ttk.Frame(root)  # keeps the place of the head while it is hidden
+        place.pack(fill="x")
+        band = ttk.Frame(self.head, style="Head.TFrame", padding=(px(14), px(8)))
+        band.pack(fill="x")
+        self._emblem = emblem(self.theme)
+        if self._emblem:
+            ttk.Label(band, image=self._emblem, style="Head.TLabel").pack(
+                side="left", padx=(0, px(12))
+            )
+        words = ttk.Frame(band, style="Head.TFrame")
+        words.pack(side="left")
+        for text, style in (
+            (_TITLE, "Title.Head.TLabel"), ("Digital forensics framework", "Head.TLabel")
+        ):
+            ttk.Label(words, text=text, style=style).pack(anchor="w")
+        self.other_look = ttk.Button(band, command=self._change_look)
+        self.other_look.pack(side="right")
+        ttk.Frame(self.head, style="Gold.TFrame", height=px(3)).pack(fill="x")
+
+        def refresh() -> None:
+            self.other_look.configure(text="Light" if self.theme.dark else "Dark")
+            # A contrast theme of Windows always wins.
+            self.other_look.state(["disabled" if self.theme.contrast else "!disabled"])
+            # In a low window or with large text, the page needs the room more.
+            if root.winfo_height() >= px(2.8 * (100 + self.theme.text_size)):
+                self.head.pack(fill="x", before=place)
+            else:
+                self.head.pack_forget()
+
+        root.bind(
+            "<Configure>", lambda event: refresh() if event.widget is root else None, add="+"
+        )
+        after_theme(root, self.theme, refresh)
+        refresh()
+
+    def _change_look(self) -> None:
+        self.mode.set("light" if self.theme.dark else "dark")
+        self.theme.apply(self.mode.get())
 
     def _build_bar(self) -> None:
         px = self.theme.px

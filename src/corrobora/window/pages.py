@@ -10,8 +10,7 @@ from typing import Protocol
 
 from ..rules.base import CorrelationFinding
 from .check_list import CheckList
-from .layout import Facts, Notices, Row, after_theme, wrapped
-from .pictures import logo
+from .layout import Facts, Notices, Row, wrapped
 from .session import SessionError
 from .speech import Speech
 from .theme import Theme
@@ -123,17 +122,7 @@ class CasePage(Page):
     def __init__(self, parent: tk.Misc, window: Window) -> None:
         super().__init__(parent, window)
         card = self._card("Case data (optional)")
-        card.grid(row=0, column=0, sticky="nsew")
-        self.frame.columnconfigure(0, weight=1)
-        self.frame.rowconfigure(0, weight=1)
-        self._picture = logo(window.theme)
-        # The logo is made for a white background.
-        self.logo = tk.Label(
-            self.frame, image=self._picture or "", background="white", padx=self.px(8),
-            pady=self.px(8),
-        )
-        self.frame.bind("<Configure>", lambda _: self._place_logo())
-        after_theme(self.frame, window.theme, self._place_logo)
+        card.pack(fill="both", expand=True)
         card.columnconfigure(1, weight=1)
         self.fields: dict[str, tk.StringVar] = {}
         for row, name in enumerate(CASE_FIELDS):
@@ -163,14 +152,6 @@ class CasePage(Page):
             card, "These texts appear at the top of the report. They don't change the analysis.",
             "Quiet.TLabel",
         ).grid(row=len(CASE_FIELDS), column=0, columnspan=2, sticky="ew")
-
-    def _place_logo(self) -> None:
-        """Beside the fields, if they keep enough room."""
-        needed = self.px(7.2 * self.window.theme.text_size)
-        if self._picture and self.frame.winfo_width() >= needed:
-            self.logo.grid(row=0, column=1, sticky="n", padx=(self.px(14), 0), pady=self.px(8))
-        else:
-            self.logo.grid_remove()
 
     def lock(self, locked: bool) -> None:
         super().lock(locked)

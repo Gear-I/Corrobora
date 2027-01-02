@@ -18,11 +18,13 @@ LIGHT = MappingProxyType({
     "bg": "#FFFFFF", "bg2": "#F4F6F8", "text": "#1B1F24", "quiet": "#57606A",
     "accent": "#1F5F99", "on": "#FFFFFF", "line": "#D5DAE0", "hover": "#E3E9EF",
     "border": "#6E7781", "ok": "#1E6B34", "check": "#8A4B00", "problem": "#A32020",
+    "head": "#0B2343", "onhead": "#FFFFFF", "gold": "#F2B632",
 })
 DARK = MappingProxyType({
     "bg": "#14181D", "bg2": "#1F252C", "text": "#E6EDF3", "quiet": "#A3ADB8",
     "accent": "#7DB7EE", "on": "#14181D", "line": "#333B44", "hover": "#2C343D",
     "border": "#8B949E", "ok": "#7CCB8D", "check": "#F0B55A", "problem": "#FF9C94",
+    "head": "#0B2343", "onhead": "#FFFFFF", "gold": "#F2B632",
 })
 MODES = ("system", "light", "dark")
 TEXT_SIZES = (100, 125, 150, 175, 200)  # percent
@@ -76,6 +78,7 @@ def contrast_colours() -> dict[str, str] | None:
         "bg": back, "bg2": back, "text": text, "quiet": colour(17),
         "accent": chosen, "on": colour(14), "line": text, "hover": back,
         "border": text, "ok": text, "check": text, "problem": text,
+        "head": back, "onhead": text, "gold": text,
     }
 
 
