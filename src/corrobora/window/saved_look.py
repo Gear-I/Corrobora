@@ -69,11 +69,11 @@ class SavedLook:
 
     def note(self) -> str:
         """What the examiner should know about the file."""
-        if self._busy():
-            return "Corrobora is working. Changes are saved when this has ended."
         problem = self._refusal() or self._failed
         if problem:
             return f"Changes are not saved, and end when Corrobora is closed: {problem}"
+        if self._busy():
+            return "Corrobora is working. Changes are saved when this has ended."
         return f"Changes are saved for the next time, in {self.file}"
 
     def _refusal(self) -> str:

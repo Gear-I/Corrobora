@@ -105,6 +105,11 @@ def test_a_user_without_a_folder(root, session, monkeypatch):
     window.settings.modes[2].invoke()
     root.update()
     assert window.theme.dark and "no folder" in window.settings.note.cget("text")
+    window.working = "Something is done"  # It can't be saved after that either.
+    root.event_generate(saved_look.WORK)
+    root.update()
+    assert "no folder" in window.settings.note.cget("text")
+    window.working = ""
 
 
 def test_a_folder_that_cannot_be_made_is_no_reason_to_stop(root, session, tmp_path, caplog):
