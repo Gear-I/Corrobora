@@ -23,7 +23,16 @@ here.
 
 ## Before the first run
 
-Compare these settings in the Azure portal. The workflow can't read them.
+The workflow can't read these settings, so compare them by eye.
+
+**In GitHub: Settings > Environments > release-signing.** A new environment has none of these, and
+Azure can't tell, because the identity names only the environment:
+
+- **Required reviewers** is on, with at least one person.
+- **Allow administrators to bypass configured protection rules** is off.
+- **Deployment branches and tags** is "Selected branches and tags", with only the branch `main`.
+
+**In the Azure portal:**
 
 1. **Microsoft Entra ID > App registrations >** the application for signing **> Certificates &
    secrets > Federated credentials.** There should be one credential with:

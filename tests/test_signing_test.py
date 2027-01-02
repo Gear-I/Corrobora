@@ -131,6 +131,13 @@ def test_the_document_names_the_same_identity():
     assert SUBJECT in text and SUBJECT in TEXT
 
 
+def test_the_results_are_kept_also_if_the_signature_is_bad():
+    """But if the run ended before there were any, that is the only error."""
+    step = _steps("verify")[-1]
+    assert step["with"]["name"] == "verification"
+    assert step["if"] == "always() && hashFiles('results/**') != ''"
+
+
 # -- the check of the identity -----------------------------------------------------------------
 
 
