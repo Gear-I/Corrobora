@@ -23,8 +23,9 @@ from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
 from .pictures import emblem, set_icon
 from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
+from .settings_box import MODE_NAMES, SettingsBox
 from .speech import Speech
-from .theme import MODES, TEXT_SIZES, Theme
+from .theme import TEXT_SIZES, Theme
 from .workflow import STEPS, Outcome, Workflow
 
 _TITLE = "Corrobora"
@@ -56,6 +57,8 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         sys.setswitchinterval(0.0005)
         self.root = root
         self.theme = Theme(root, mode)
+        self.mode = tk.StringVar(root, mode)
+        self.settings: SettingsBox | None = None
         self.speech = Speech(root)
         self.workflow = Workflow(session)
         self.step = "case"
@@ -129,7 +132,9 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         ):
             ttk.Label(words, text=text, style=style).pack(anchor="w")
         self.other_look = ttk.Button(band, command=self._change_look)
-        self.other_look.pack(side="right")
+        to_settings = ttk.Button(band, text="Settings", command=self.open_settings)
+        to_settings.pack(side="right")
+        self.other_look.pack(side="right", padx=px(8))
         ttk.Frame(self.head, style="Gold.TFrame", height=px(3)).pack(fill="x")
 
         def refresh() -> None:
@@ -147,6 +152,11 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         )
         after_theme(root, self.theme, refresh)
         refresh()
+
+    def open_settings(self) -> None:
+        """Opens the small window for colours and text size."""
+        self.settings = self.settings or SettingsBox(self.theme, self.mode)
+        self.settings.open()
 
     def _change_look(self) -> None:
         self.mode.set("light" if self.theme.dark else "dark")
@@ -200,13 +210,13 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             ("<Control-equal>", 1), ("<Control-KP_Add>", 1), ("<Control-KP_Subtract>", -1)
         ):
             self.root.bind(keys, lambda _, step=step: self._size_text(step))
-        self.mode = tk.StringVar(self.root, self.theme.mode)
-        for mode, label in zip(MODES, ("As in Windows", "Light", "Dark")):
+        for mode, label in MODE_NAMES.items():
             colours.add_radiobutton(
                 label=label, value=mode, variable=self.mode,
                 command=lambda: self.theme.apply(self.mode.get()),
             )
         view.add_cascade(label="Colours", menu=colours)
+        self._entry(view, "Settings…", "Ctrl+Comma", self.open_settings, "<Control-comma>")
         menus.add_cascade(label="File", menu=file, underline=0)
         menus.add_cascade(label="View", menu=view, underline=0)
         about = self.theme.menu(menus)

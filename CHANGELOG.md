@@ -36,8 +36,8 @@ commands, output formats, and APIs may change between minor releases.
     percentage.
   - No file is ever replaced, and no longer with a question either.
   - A profile with an unknown name is refused, as by `corrobora-case`.
-  - The top of the window has the emblem of the logo, the name, and a button for light or
-    dark colours. The window has a new icon.
+  - The top of the window has the emblem of the logo, the name, and buttons for light or
+    dark colours and for the settings (colours and text size). The window has a new icon.
 - The logo shows `PF` for Prefetch in its first box, no longer the symbol of
   Windows.
 

@@ -253,6 +253,17 @@ class Theme:  # pylint: disable=too-many-instance-attributes
         if event.widget is self.root:
             self._paint_frame()
 
+    def paint_title(self, window: tk.Tk | tk.Toplevel) -> None:
+        """Makes the title bar dark or light, which belongs to Windows."""
+        if sys.platform != "win32":
+            return
+        dark = ctypes.c_int(self.dark)
+        use_dark_title = 20  # DWMWA_USE_IMMERSIVE_DARK_MODE. Older Windows refuses it.
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
+            ctypes.c_void_p(int(window.wm_frame(), 16)), use_dark_title, ctypes.byref(dark),
+            ctypes.sizeof(dark),
+        )
+
     def _paint_frame(self) -> None:
         """The title bar and the menu bar, which belong to Windows."""
         if sys.platform != "win32":
@@ -260,11 +271,7 @@ class Theme:  # pylint: disable=too-many-instance-attributes
         window = int(self.root.wm_frame(), 16)
         if window == self.root.winfo_id():
             return  # Not shown yet. _shown follows.
-        dark = ctypes.c_int(self.dark)
-        use_dark_title = 20  # DWMWA_USE_IMMERSIVE_DARK_MODE. Older Windows refuses it.
-        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
-            ctypes.c_void_p(window), use_dark_title, ctypes.byref(dark), ctypes.sizeof(dark)
-        )
+        self.paint_title(self.root)
         names = ("bg2", "text", "quiet", "hover", "line")
         paint_menu_bar(
             window, MenuColours(*(self.colours[n] for n in names)) if self.dark else None
