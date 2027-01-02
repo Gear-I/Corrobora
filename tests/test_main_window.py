@@ -193,11 +193,12 @@ def test_report_buttons(finished, case, tmp_path, monkeypatch):
     assert opened == [report, report.parent]
 
     before = report.read_bytes()
-    for target in (report, case / "copy.html", tmp_path / "copy.exe"):
-        monkeypatch.setattr(
-            pages.filedialog, "asksaveasfilename", lambda target=target, **_: str(target)
-        )
-        page.export.invoke()
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(case))
+    for export in (
+        page.export.invoke, lambda: finished.export(str(report)),
+        lambda: finished.export(str(tmp_path / "copy.exe")),
+    ):
+        export()
         _until(finished, lambda: not finished.working)
         assert finished.problems.pop()[0] == "The report was not saved"
     assert report.read_bytes() == before and not finished.problems
@@ -205,16 +206,14 @@ def test_report_buttons(finished, case, tmp_path, monkeypatch):
     assert not (tmp_path / "copy.exe").exists()
 
     finished.workflow.case_data["Examiner"] = "entered later"
-    monkeypatch.setattr(
-        pages.filedialog, "asksaveasfilename", lambda **_: str(tmp_path / "copy.html")
-    )
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(tmp_path))
     page.export.invoke()
     _until(finished, lambda: not finished.working)
-    assert "entered later" in (tmp_path / "copy.html").read_text(encoding="utf-8")
+    assert "entered later" in (tmp_path / "corrobora_report.html").read_text(encoding="utf-8")
     finished.root.update()
-    assert finished.hint.cget("text").endswith("copy.html")
+    assert finished.hint.cget("text").endswith("corrobora_report.html")
     page.open_report.invoke()
-    assert opened[-1] == tmp_path / "copy.html"
+    assert opened[-1] == tmp_path / "corrobora_report.html"
 
 
 def test_without_a_saved_report_only_the_export_works(window, case):
@@ -233,14 +232,15 @@ def test_sample_is_saved_outside_the_evidence(window, case, tmp_path, monkeypatc
     _load(window, case)
     told = []
     monkeypatch.setattr(main_window.messagebox, "showinfo", lambda *text, **_: told.append(text))
-    for target in (case / "sample_MFT", tmp_path / "sample_MFT", tmp_path / "sample_MFT"):
+    for folder in (case, tmp_path, tmp_path):
         monkeypatch.setattr(
-            main_window.filedialog, "asksaveasfilename", lambda target=target, **_: str(target)
+            pages.filedialog, "askdirectory", lambda folder=folder, **_: str(folder)
         )
         window.pick_sample()
-    assert (tmp_path / "sample_MFT").read_bytes() == generate_sample_mft_bytes()
-    assert len(told) == 1 and "invented" in told[0][1]
-    assert [title for title, _ in window.problems] == ["The sample was not saved"] * 2
+    for name, (_, text) in zip(("sample_MFT", "sample_2_MFT"), told, strict=True):
+        assert (tmp_path / name).read_bytes() == generate_sample_mft_bytes()
+        assert str(tmp_path / name) in text and "invented" in text
+    assert [title for title, _ in window.problems] == ["The sample was not saved"]
     assert not (case / "sample_MFT").exists()
 
 
@@ -324,13 +324,15 @@ def test_log_page(window, tmp_path, monkeypatch):
     page.refresh()
     assert [row[1] for row in page.table.rows] == ["Warning", "Error"]
 
-    target = tmp_path / "log.txt"
-    monkeypatch.setattr(pages.filedialog, "asksaveasfilename", lambda **_: str(target))
+    target = tmp_path / "corrobora_log.txt"
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(tmp_path))
     page.pick_target()
     assert [line.split("] ")[-1] for line in target.read_text("utf-8").splitlines()] == [
         "first", "second", "with two lines", "third"
     ]
     page.pick_target()
+    assert (tmp_path / "corrobora_log_2.txt").is_file() and not window.problems
+    window.save_log(str(target))
     assert window.problems[-1][0] == "The log was not saved"
 
 
@@ -475,12 +477,15 @@ def test_dialogs_pass_on_what_was_chosen(window, case, tmp_path, monkeypatch):
     assert window.workflow.case.source == Path(case)
     assert window.workflow.output_parent == str(tmp_path)
 
-    choice, target = window.pages["choice"], tmp_path / "p.json"
-    monkeypatch.setattr(pages.filedialog, "asksaveasfilename", lambda **_: str(target))
+    choice, target = window.pages["choice"], tmp_path / "corrobora_profile.json"
+    answers += ["", str(tmp_path), str(case)]
+    choice.save_profile()
+    assert not target.exists()
     choice.save_profile()
     assert target.is_file() and not window.problems
+    assert window.hint.cget("text") == f"The profile was saved: {target}"
     choice.save_profile()
-    assert "already exists" in window.problems[0][1]
+    assert "must not write into the evidence" in window.problems[0][1]
     target.write_text("[]", encoding="utf-8")
     monkeypatch.setattr(pages.filedialog, "askopenfilename", lambda **_: str(target))
     choice.load_profile()

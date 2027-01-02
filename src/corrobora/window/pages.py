@@ -11,6 +11,7 @@ from typing import Protocol
 from ..rules.base import CorrelationFinding
 from .check_list import CheckList
 from .layout import Facts, Notices, Row, wrapped
+from .new_file import PROFILE, ask_for_new_file
 from .session import SessionError
 from .speech import Speech
 from .theme import Theme
@@ -41,6 +42,9 @@ class Window(Protocol):
 
     def save_log(self, target: str) -> None:
         """Saves the whole log."""
+
+    def saved(self, what: str, path: str) -> None:
+        """Says where a new file is."""
 
     def open_report(self) -> None:
         """Opens the last report."""
@@ -340,9 +344,8 @@ class ChoicePage(Page):  # pylint: disable=too-many-instance-attributes
 
     def save_profile(self) -> None:
         """Asks where to save the present selection."""
-        chosen = filedialog.asksaveasfilename(
-            parent=self.frame, title="Save profile", initialfile="corrobora_profile.json",
-            defaultextension=".json", filetypes=_PROFILES, confirmoverwrite=False,
+        chosen = ask_for_new_file(
+            self.frame, "Folder for the profile", PROFILE, self.workflow.output_parent
         )
         if not chosen:
             return
@@ -350,6 +353,8 @@ class ChoicePage(Page):  # pylint: disable=too-many-instance-attributes
             self.workflow.save_profile(chosen)
         except (SessionError, OSError) as error:
             self.window.problem("The profile was not saved", str(error))
+        else:
+            self.window.saved("profile", chosen)
 
     def _search(self) -> None:
         self.list.show(self.workflow.choices(), self.wanted.get())

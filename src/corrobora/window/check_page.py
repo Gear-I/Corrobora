@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 from typing import Any
 
 from ..rules.base import CorrelationFinding
@@ -12,6 +12,7 @@ from .checks import (
     DISCREPANCY, OUTCOMES, VALIDATED, Observation, Point, describe, places, points, same_time,
 )
 from .layout import Facts, Row, wrapped
+from .new_file import CHECKS, ask_for_new_file
 from .pages import Page, Window
 from .result_pages import details_field, show_text
 from .session import Results, SessionError
@@ -371,7 +372,7 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
         self.outcome.focus_set()
 
     def save(self) -> None:
-        """Adds the check to the file. For the first one, asks for a new file."""
+        """Adds the check to the file. For the first one, asks where to make it."""
         if self.finding is None or self.point is None or not self.locked:
             return
         seen, target = self._entered(), ""
@@ -390,11 +391,9 @@ class CheckPage(Page):  # pylint: disable=too-many-instance-attributes
             return
         report = self.workflow.outcome.report if self.workflow.outcome else None
         if self.checks.path is None:
-            target = filedialog.asksaveasfilename(
-                parent=self.frame, title="New file for your checks",
-                initialfile="corrobora_checks.jsonl", defaultextension=".jsonl",
-                initialdir=str(report.parent) if report else None,
-                filetypes=[("JSON Lines", "*.jsonl")], confirmoverwrite=False,
+            target = ask_for_new_file(
+                self.frame, "Folder for the file with your checks", CHECKS,
+                report.parent if report else None,
             )
             if not target:
                 return
