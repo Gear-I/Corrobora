@@ -9,7 +9,7 @@ import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 from typing import Any
 
 from ..parsers.case_ingest import InvalidCasePathError
@@ -18,6 +18,7 @@ from .check_page import CheckPage
 from .job import Job
 from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
+from .new_file import SAMPLE, ask_for_new_file
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
 from .pictures import emblem, set_icon
@@ -354,14 +355,15 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         except (SessionError, OSError) as error:
             self.problem("The log was not saved", str(error))
         else:
-            self._say(f"The log was saved: {target}")
+            self.saved("log", target)
+
+    def saved(self, what: str, path: str) -> None:
+        """Says where a new file is."""
+        self._say(f"The {what} was saved: {path}")
 
     def pick_sample(self) -> None:
         """Asks where to save a small invented $MFT, to try the program without evidence."""
-        target = filedialog.asksaveasfilename(
-            parent=self.root, title="Save the sample $MFT as", initialfile="sample_MFT",
-            initialdir=str(Path.home()), confirmoverwrite=False,
-        )
+        target = ask_for_new_file(self.root, "Folder for the sample $MFT", SAMPLE)
         if not target:
             return
         try:
@@ -371,6 +373,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             return
         messagebox.showinfo(
             "The sample was saved",
+            f"{target}\n\n"
             "It is an invented $MFT with one ordinary file, one folder, and one file with "
             "changed times. To try it, choose the folder it is in as the evidence source.",
             parent=self.root,
@@ -481,7 +484,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
     def _exported(self, report: Path) -> None:
         self.workflow.finish_export(report)
         if not self.closing:
-            self.root.after_idle(self._say, f"The report was saved: {report}")
+            self.root.after_idle(self.saved, "report", str(report))
 
     def _run_key(self) -> None:
         if self.step == "run":

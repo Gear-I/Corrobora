@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable, Iterable, Sequence
-from tkinter import filedialog, ttk
+from tkinter import ttk
 from typing import Any, NamedTuple
 
 from ..rules.base import CorrelationFinding
@@ -13,6 +13,7 @@ from . import result_rows
 from .checks import places
 from .layout import Notices, Row, wrapped
 from .log_lines import LogLines
+from .new_file import LOG, REPORT, ask_for_new_file
 from .pages import Page, Window, CoverBox
 from .session import Results, application_details, finding_details
 from .table import Column, Table
@@ -354,10 +355,8 @@ class ResultsPage(Page):  # pylint: disable=too-many-instance-attributes
 
     def pick_export(self) -> None:
         """Asks where to save another copy of the report."""
-        chosen = filedialog.asksaveasfilename(
-            parent=self.frame, title="Export a copy of the report",
-            initialfile="corrobora_report.html", defaultextension=".html",
-            filetypes=[("HTML files", "*.html")], confirmoverwrite=False,
+        chosen = ask_for_new_file(
+            self.frame, "Folder for a copy of the report", REPORT, self.workflow.output_parent
         )
         if chosen:
             self.window.export(chosen)
@@ -434,9 +433,8 @@ class LogPage(Page):
 
     def pick_target(self) -> None:
         """Asks where to save the whole log."""
-        chosen = filedialog.asksaveasfilename(
-            parent=self.frame, title="Save the log", initialfile="corrobora_log.txt",
-            defaultextension=".txt", filetypes=[("Text files", "*.txt")], confirmoverwrite=False,
+        chosen = ask_for_new_file(
+            self.frame, "Folder for the log", LOG, self.workflow.output_parent
         )
         if chosen:
             self.window.save_log(chosen)

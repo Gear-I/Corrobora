@@ -35,6 +35,9 @@ commands, output formats, and APIs may change between minor releases.
   - Applications show in how many artifact types a name was found, no longer a
     percentage.
   - No file is ever replaced, and no longer with a question either.
+  - Where you save something, you choose only the folder. Corrobora gives the file a new name.
+    The save dialog of Windows creates an empty file in the chosen folder and deletes it again,
+    before Corrobora can protect the evidence. So it is not used.
   - A profile with an unknown name is refused, as by `corrobora-case`.
   - The top of the window has the emblem of the logo, the name, and buttons for light or
     dark colours and for the settings (colours and text size). The window has a new icon,

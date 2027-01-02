@@ -18,6 +18,7 @@ from corrobora.window.source_bytes import SourceBytes
 pytest.importorskip("tkinter")
 main_window = pytest.importorskip("corrobora.window.main_window")
 check_page = pytest.importorskip("corrobora.window.check_page")
+pages = pytest.importorskip("corrobora.window.pages")
 
 _HELD = 30  # seconds for which a file does not answer. Less than half: nobody waited for it.
 
@@ -153,10 +154,8 @@ def test_value_appears_only_after_the_observation(window, tmp_path, monkeypatch)
     page.save_button.invoke()
     assert "Choose your result" in page.message.cget("text")
 
-    target = tmp_path / "checks.jsonl"
-    monkeypatch.setattr(
-        check_page.filedialog, "asksaveasfilename", lambda **_: str(target)
-    )
+    target = tmp_path / "corrobora_checks.jsonl"
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(tmp_path))
     _result(page, DISCREPANCY)
     assert page.how_to_repeat[0].instate(["!disabled"])
     page.how_to_repeat[1].set("Open the file")
@@ -226,8 +225,8 @@ def _go(view, position):
 
 def test_bytes_lead_to_the_value_and_are_saved_with_the_check(window, tmp_path, monkeypatch):
     """The window shows the bytes, but never enters anything."""
-    target = tmp_path / "checks.jsonl"
-    monkeypatch.setattr(check_page.filedialog, "asksaveasfilename", lambda **_: str(target))
+    target = tmp_path / "corrobora_checks.jsonl"
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(tmp_path))
     page = _choose(window)
     view = _opened(window, page)
     start = page.point.record * 1024
@@ -544,10 +543,8 @@ def test_the_selected_finding_is_taken_along(window):
 
 def test_different_times_are_not_validated_by_mistake(window, tmp_path, monkeypatch):
     """The examiner is asked, and still decides."""
-    target = tmp_path / "checks.jsonl"
-    monkeypatch.setattr(
-        check_page.filedialog, "asksaveasfilename", lambda **_: str(target)
-    )
+    target = tmp_path / "corrobora_checks.jsonl"
+    monkeypatch.setattr(pages.filedialog, "askdirectory", lambda **_: str(tmp_path))
     page = _choose(window)
     _observe(page, "1604-07-27T02:59:50.6843067")
     page.compare_button.invoke()
@@ -587,14 +584,12 @@ def test_a_check_that_cannot_be_saved_stays(window, case, monkeypatch):
     _observe(page)
     page.compare_button.invoke()
     _result(page)
-    for target in ("", str(case / "checks.jsonl")):
-        monkeypatch.setattr(
-            check_page.filedialog, "asksaveasfilename", lambda target=target, **_: target
-        )
+    for folder in ("", str(case)):
+        monkeypatch.setattr(pages.filedialog, "askdirectory", lambda folder=folder, **_: folder)
         page.save_button.invoke()
         assert page.locked and page.observed[1].get() == "2001"
     assert "Not saved" in page.message.cget("text")
-    assert not (case / "checks.jsonl").exists()
+    assert [path.name for path in case.iterdir()] == ["$MFT"]
 
 
 def test_status_page_leads_back(window):
