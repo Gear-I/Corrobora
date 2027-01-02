@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/Logo_Icon/Corrobora_logo.png" alt="Corrobora logo" width="360"></p>
 
 # Corrobora
-
+ 
 Corrobora is a Python-based digital forensics framework that checks
 whether independent Windows artifacts corroborate each other.
 
