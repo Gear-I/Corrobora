@@ -49,7 +49,8 @@ Azure can't tell, because the identity names only the environment:
    `repo:Gear-I/Corrobora:environment:release-signing`, the sign-in fails.
 2. On the same page, there should be **no client secret and no certificate**.
 3. **The signing account > Certificate profiles > the profile > Access control (IAM):** the
-   application should have only the role *Artifact Signing Certificate Profile Signer*.
+   application should have only the role *Artifact Signing Certificate Profile Signer*. If it has the role on the
+   whole signing account, signing works too, but the role then covers every profile in the account.
 
 ## Run it
 
@@ -82,7 +83,7 @@ Extract `unsigned` and `signed` into folders with these names, and open PowerShe
 4. Under **View Certificate > Details**, write down **Valid from**, **Valid to**, **Subject** and
    **Enhanced Key Usage**.
 5. Look at the properties of the **unsigned** file. Write down whether there is a tab "Digital
-   Signatures".
+   Signatures", and what its lists contain.
 6. Change one byte of a copy, and ask Windows about it:
 
    ```powershell
@@ -113,7 +114,7 @@ Extract `unsigned` and `signed` into folders with these names, and open PowerShe
 | 2 | `Corrobora Technologies LLC`, `sha256`, and the time of the run |
 | 3 | "This digital signature is OK." The path begins with *Microsoft Identity Verification Root Certificate Authority 2020* and ends with *Corrobora Technologies LLC* |
 | 4 | Valid for about three days. The subject has the name as `CN` and as `O`. The usages include Code Signing (`1.3.6.1.5.5.7.3.3`) and `1.3.6.1.4.1.311.97.1.0` |
-| 5 | No such tab |
+| 5 | No such tab, or a tab with empty lists. Windows 11 can show the tab for an unsigned file too |
 | 6 | `HashMismatch` |
 | 7 | `Corrobora signing test. This program does nothing else.` |
 | 8 | "Number of errors: 0" and "Number of warnings: 0" |
@@ -132,8 +133,9 @@ well known a file and its publisher are. That is not a fault of the signature.
 
 ## Limits
 
-- Until somebody has started it from `main`, this workflow is tested only as far as that is possible
-  without Azure: its settings, the check of the identity against an imitated server, and the check
-  of signatures on an unsigned, a self-signed and another publisher's program.
+- The automated tests can't sign. They cover the settings of the workflow, the check of the identity
+  against an imitated server, and the check of signatures on an unsigned, a self-signed and another
+  publisher's program. Only a run on `main` shows that signing works. The
+  [first one](https://github.com/Gear-I/Corrobora/actions/runs/53318684134), on 2027-01-02, passed.
 - The workflow reads the identity that GitHub gives it, not the credential in Azure.
 - Whether a certificate was revoked is asked at the time of the check.
