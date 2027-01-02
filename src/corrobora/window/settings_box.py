@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
 
 from .layout import after_theme
+from .text import visible
 from .theme import MODES, TEXT_SIZES, Theme
 
 MODE_NAMES = dict(zip(MODES, ("As in Windows", "Light", "Dark")))
-_NOTE = "These settings are not saved. They end when Corrobora is closed."
 _CONTRAST = "A contrast theme of Windows is on. It sets the colours."
 
 
 class SettingsBox:  # pylint: disable=too-many-instance-attributes
     """Made once, and hidden while it is closed. ``mode`` is shared with the menu."""
 
-    def __init__(self, theme: Theme, mode: tk.StringVar) -> None:
+    def __init__(self, theme: Theme, mode: tk.StringVar, note: Callable[[], str]) -> None:
+        """``note`` says whether the settings are saved."""
         self.theme = theme
         self.box = tk.Toplevel(theme.root)
         self.box.withdraw()
@@ -44,7 +46,9 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
         ]
         for button in (*self.modes, *self.sizes):
             button.pack(anchor="w")
-        ttk.Label(frame, text=_NOTE, style="Quiet.TLabel").pack(anchor="w", pady=(0, px(12)))
+        self._note = note
+        self.note = ttk.Label(frame, style="Quiet.TLabel", justify="left", wraplength=px(380))
+        self.note.pack(anchor="w", pady=(0, px(12)))
         self.close_button = ttk.Button(frame, text="Close", command=self.close)
         self.close_button.pack(anchor="e")
         self.box.protocol("WM_DELETE_WINDOW", self.close)
@@ -57,11 +61,13 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
         root, px = self.theme.root, self.theme.px
         if self.box.state() == "withdrawn":
             self._back = root.focus_get()
+            self._refresh()
             self.box.geometry(f"+{root.winfo_rootx() + px(60)}+{root.winfo_rooty() + px(60)}")
             self.box.deiconify()
         self.box.lift()
         self.box.update_idletasks()
         self.theme.paint_title(self.box)
+        self._keep_on_screen()
         buttons = self.sizes if self.theme.contrast else self.modes
         next(button for button in buttons if button.instate(["selected"])).focus_force()
 
@@ -79,6 +85,7 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
     def _refresh(self) -> None:
         """The look can also be changed in the menu, by a key, or in Windows."""
         self.size.set(self.theme.text_size)
+        self.note.configure(text=visible(self._note()))
         self.box.configure(background=self.theme.colours["bg"])
         for button in self.modes:
             button.state(["disabled" if self.theme.contrast else "!disabled"])
@@ -88,3 +95,14 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
             self.contrast.pack_forget()
         if self.box.state() != "withdrawn":
             self.theme.paint_title(self.box)
+            self._keep_on_screen()
+
+    def _keep_on_screen(self) -> None:
+        """Large text makes it taller. Its lower edge, with the button, must stay visible."""
+        box = self.box
+        box.update_idletasks()
+        end = box.winfo_vrooty() + (box.winfo_vrootheight() or box.winfo_screenheight())
+        # Room for the title bar of this window and for the taskbar
+        highest = end - box.winfo_reqheight() - self.theme.px(90)
+        if box.winfo_y() > highest:
+            box.geometry(f"+{box.winfo_x()}+{max(0, highest)}")

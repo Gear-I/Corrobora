@@ -43,9 +43,13 @@ def test_missing_screen_is_explained(monkeypatch, capsys):
 
 
 @pytest.mark.usefixtures("tidy")
-def test_window_opens_logs_and_closes(root, monkeypatch):
+def test_window_opens_logs_and_closes(root, monkeypatch, tmp_path):
     """An unexpected error is shown and logged, and the window goes on."""
     main_window = pytest.importorskip("corrobora.window.main_window")
+    saved_look = pytest.importorskip("corrobora.window.saved_look")
+    look = tmp_path / "window.json"
+    look.write_text('{"colours": "dark", "text_size": 125}', encoding="utf-8")
+    monkeypatch.setattr(saved_look, "look_file", lambda: look)
     made, problems = [], []
 
     class Window(main_window.MainWindow):
@@ -72,6 +76,8 @@ def test_window_opens_logs_and_closes(root, monkeypatch):
         root.report_callback_exception = callback
         logging.getLogger().setLevel(level)
     assert logging.getLogger().handlers == before
+    assert made[0].theme.dark and made[0].mode.get() == "dark"
+    assert made[0].theme.text_size == 125
     assert len(problems) == 1
     title, text = problems[0]
     assert title == "Unexpected error" and "ZeroDivisionError" in text

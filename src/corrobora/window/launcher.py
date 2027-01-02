@@ -35,6 +35,7 @@ def main() -> int:
     # pylint: disable=import-outside-toplevel
     from .log_lines import LogLines
     from .main_window import MainWindow
+    from .saved_look import SavedLook, look_file
     from .session import Session
     from .theme import sharp_text
 
@@ -48,7 +49,11 @@ def main() -> int:
     main_logger.addHandler(log)
     if main_logger.getEffectiveLevel() > logging.INFO:
         main_logger.setLevel(logging.INFO)
-    window = MainWindow(root, Session(), log=log)
+    session = Session()
+    look = SavedLook(look_file(), session.in_evidence)
+    window = MainWindow(root, session, look.mode, log)
+    window.settings_note = look.note
+    look.follow(window.theme)
 
     def unexpected(
         kind: type[BaseException], error: BaseException, trace: TracebackType | None

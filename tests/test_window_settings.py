@@ -55,6 +55,19 @@ def test_opened_again_it_is_the_same_window(window):
     assert first.box.state() == "withdrawn"
 
 
+def test_it_stays_on_the_screen(window):
+    """The button to close it is at the lower edge."""
+    box = window.settings.box
+    box.geometry(f"+40+{box.winfo_screenheight() - 200}")
+    window.root.update()
+    window.settings.sizes[2].invoke()
+    window.root.update()
+    button = window.settings.close_button
+    assert button.winfo_rooty() + button.winfo_height() <= max(
+        box.winfo_screenheight(), box.winfo_vrooty() + box.winfo_vrootheight()
+    )
+
+
 def test_a_contrast_theme_sets_the_colours(window, monkeypatch):
     """The text size can still be changed."""
     box = window.settings

@@ -59,6 +59,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self.theme = Theme(root, mode)
         self.mode = tk.StringVar(root, mode)
         self.settings: SettingsBox | None = None
+        self.settings_note = lambda: "These settings end when Corrobora is closed."
         self.speech = Speech(root)
         self.workflow = Workflow(session)
         self.step = "case"
@@ -155,7 +156,9 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
 
     def open_settings(self) -> None:
         """Opens the small window for colours and text size."""
-        self.settings = self.settings or SettingsBox(self.theme, self.mode)
+        self.settings = self.settings or SettingsBox(
+            self.theme, self.mode, self.settings_note
+        )
         self.settings.open()
 
     def _change_look(self) -> None:
