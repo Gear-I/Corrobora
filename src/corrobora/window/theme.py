@@ -18,16 +18,20 @@ LIGHT = MappingProxyType({
     "bg": "#FFFFFF", "bg2": "#F4F6F8", "text": "#1B1F24", "quiet": "#57606A",
     "accent": "#1F5F99", "on": "#FFFFFF", "line": "#D5DAE0", "hover": "#E3E9EF",
     "border": "#6E7781", "ok": "#1E6B34", "check": "#8A4B00", "problem": "#A32020",
+    "head": "#0B2343", "onhead": "#FFFFFF", "gold": "#F2B632",
 })
 DARK = MappingProxyType({
     "bg": "#14181D", "bg2": "#1F252C", "text": "#E6EDF3", "quiet": "#A3ADB8",
     "accent": "#7DB7EE", "on": "#14181D", "line": "#333B44", "hover": "#2C343D",
     "border": "#8B949E", "ok": "#7CCB8D", "check": "#F0B55A", "problem": "#FF9C94",
+    "head": "#0B2343", "onhead": "#FFFFFF", "gold": "#F2B632",
 })
 MODES = ("system", "light", "dark")
 TEXT_SIZES = (100, 125, 150, 175, 200)  # percent
 # Sent to the window after every change of colours or of the text size.
 CHANGED = "<<CorroboraTheme>>"
+# Sent to the window when it has begun or ended a work in the background.
+WORK = "<<CorroboraWork>>"
 
 _MENU_OPTIONS = MappingProxyType({
     "background": "bg2", "foreground": "text", "activebackground": "accent",
@@ -76,6 +80,7 @@ def contrast_colours() -> dict[str, str] | None:
         "bg": back, "bg2": back, "text": text, "quiet": colour(17),
         "accent": chosen, "on": colour(14), "line": text, "hover": back,
         "border": text, "ok": text, "check": text, "problem": text,
+        "head": back, "onhead": text, "gold": text,
     }
 
 
@@ -250,6 +255,17 @@ class Theme:  # pylint: disable=too-many-instance-attributes
         if event.widget is self.root:
             self._paint_frame()
 
+    def paint_title(self, window: tk.Tk | tk.Toplevel) -> None:
+        """Makes the title bar dark or light, which belongs to Windows."""
+        if sys.platform != "win32":
+            return
+        dark = ctypes.c_int(self.dark)
+        use_dark_title = 20  # DWMWA_USE_IMMERSIVE_DARK_MODE. Older Windows refuses it.
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
+            ctypes.c_void_p(int(window.wm_frame(), 16)), use_dark_title, ctypes.byref(dark),
+            ctypes.sizeof(dark),
+        )
+
     def _paint_frame(self) -> None:
         """The title bar and the menu bar, which belong to Windows."""
         if sys.platform != "win32":
@@ -257,11 +273,7 @@ class Theme:  # pylint: disable=too-many-instance-attributes
         window = int(self.root.wm_frame(), 16)
         if window == self.root.winfo_id():
             return  # Not shown yet. _shown follows.
-        dark = ctypes.c_int(self.dark)
-        use_dark_title = 20  # DWMWA_USE_IMMERSIVE_DARK_MODE. Older Windows refuses it.
-        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
-            ctypes.c_void_p(window), use_dark_title, ctypes.byref(dark), ctypes.sizeof(dark)
-        )
+        self.paint_title(self.root)
         names = ("bg2", "text", "quiet", "hover", "line")
         paint_menu_bar(
             window, MenuColours(*(self.colours[n] for n in names)) if self.dark else None

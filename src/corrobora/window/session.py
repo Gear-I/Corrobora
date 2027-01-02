@@ -207,6 +207,15 @@ class Session:
                 coverage=selection.note_in(coverage, found),
             )
 
+    def in_evidence(self, target: str | Path, results: Results | None = None) -> str | None:
+        """Say why a file must not be written or replaced there, or return ``None``."""
+        loading = self._loading  # Before the case: when loading ends, it is the case.
+        case = self.case
+        evidence = {source for source in (case and case.source, loading) if source}
+        if results:
+            evidence.add(results.source)
+        return evidence_problem("Corrobora", target, evidence)
+
     def output_problem(self, target: str | Path, results: Results | None = None) -> str | None:
         """Say why a file must not be written, or return ``None``.
 
@@ -214,12 +223,7 @@ class Session:
             target: The file. It does not have to exist.
             results: Also protect the case that these are from.
         """
-        loading = self._loading  # Before the case: when loading ends, it is the case.
-        case = self.case
-        evidence = {source for source in (case and case.source, loading) if source}
-        if results:
-            evidence.add(results.source)
-        problem = evidence_problem("Corrobora", target, evidence)
+        problem = self.in_evidence(target, results)
         if problem is None and Path(target).exists():
             return f"'{target}' already exists. Nothing is overwritten."
         return problem

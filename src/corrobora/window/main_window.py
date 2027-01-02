@@ -20,10 +20,12 @@ from .layout import Scrolled, StepBar, after_theme, wrapped
 from .log_lines import LogLines
 from .opening import open_with_system
 from .pages import CasePage, ChoicePage, EvidencePage, Page, RunPage
+from .pictures import emblem, set_icon
 from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
+from .settings_box import MODE_NAMES, SettingsBox
 from .speech import Speech
-from .theme import MODES, TEXT_SIZES, Theme
+from .theme import TEXT_SIZES, WORK, Theme
 from .workflow import STEPS, Outcome, Workflow
 
 _TITLE = "Corrobora"
@@ -55,6 +57,9 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         sys.setswitchinterval(0.0005)
         self.root = root
         self.theme = Theme(root, mode)
+        self.mode = tk.StringVar(root, mode)
+        self.settings: SettingsBox | None = None
+        self.settings_note = lambda: "These settings end when Corrobora is closed."
         self.speech = Speech(root)
         self.workflow = Workflow(session)
         self.step = "case"
@@ -67,7 +72,9 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         self._job: Job | None = None
         self._visited: set[str] = set()
         root.title(_TITLE)
+        set_icon(root)
         self._size()
+        self._build_head()
         self._build_bar()
         self.steps = StepBar(root, self.theme, STEPS, self.go)
         self.steps.frame.pack(fill="x", padx=self.theme.px(14), pady=self.theme.px(8))
@@ -106,6 +113,57 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
 
         after_theme(root, self.theme, smallest)
         smallest()
+
+    def _build_head(self) -> None:
+        px, root = self.theme.px, self.root
+        self.head = ttk.Frame(root)
+        place = ttk.Frame(root)  # keeps the place of the head while it is hidden
+        place.pack(fill="x")
+        band = ttk.Frame(self.head, style="Head.TFrame", padding=(px(14), px(8)))
+        band.pack(fill="x")
+        self._emblem = emblem(self.theme)
+        if self._emblem:
+            ttk.Label(band, image=self._emblem, style="Head.TLabel").pack(
+                side="left", padx=(0, px(12))
+            )
+        words = ttk.Frame(band, style="Head.TFrame")
+        words.pack(side="left")
+        for text, style in (
+            (_TITLE, "Title.Head.TLabel"), ("Digital forensics framework", "Head.TLabel")
+        ):
+            ttk.Label(words, text=text, style=style).pack(anchor="w")
+        self.other_look = ttk.Button(band, command=self._change_look)
+        to_settings = ttk.Button(band, text="Settings", command=self.open_settings)
+        to_settings.pack(side="right")
+        self.other_look.pack(side="right", padx=px(8))
+        ttk.Frame(self.head, style="Gold.TFrame", height=px(3)).pack(fill="x")
+
+        def refresh() -> None:
+            self.other_look.configure(text="Light" if self.theme.dark else "Dark")
+            # A contrast theme of Windows always wins.
+            self.other_look.state(["disabled" if self.theme.contrast else "!disabled"])
+            # In a low window or with large text, the page needs the room more.
+            if root.winfo_height() >= px(2.8 * (100 + self.theme.text_size)):
+                self.head.pack(fill="x", before=place)
+            else:
+                self.head.pack_forget()
+
+        root.bind(
+            "<Configure>", lambda event: refresh() if event.widget is root else None, add="+"
+        )
+        after_theme(root, self.theme, refresh)
+        refresh()
+
+    def open_settings(self) -> None:
+        """Opens the small window for colours and text size."""
+        self.settings = self.settings or SettingsBox(
+            self.theme, self.mode, self.settings_note
+        )
+        self.settings.open()
+
+    def _change_look(self) -> None:
+        self.mode.set("light" if self.theme.dark else "dark")
+        self.theme.apply(self.mode.get())
 
     def _build_bar(self) -> None:
         px = self.theme.px
@@ -155,13 +213,13 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             ("<Control-equal>", 1), ("<Control-KP_Add>", 1), ("<Control-KP_Subtract>", -1)
         ):
             self.root.bind(keys, lambda _, step=step: self._size_text(step))
-        self.mode = tk.StringVar(self.root, self.theme.mode)
-        for mode, label in zip(MODES, ("As in Windows", "Light", "Dark")):
+        for mode, label in MODE_NAMES.items():
             colours.add_radiobutton(
                 label=label, value=mode, variable=self.mode,
                 command=lambda: self.theme.apply(self.mode.get()),
             )
         view.add_cascade(label="Colours", menu=colours)
+        self._entry(view, "Settings…", "Ctrl+Comma", self.open_settings, "<Control-comma>")
         menus.add_cascade(label="File", menu=file, underline=0)
         menus.add_cascade(label="View", menu=view, underline=0)
         about = self.theme.menu(menus)
@@ -440,6 +498,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         for page in self.pages.values():
             page.lock(True)
         self.refresh_bar()
+        self.root.event_generate(WORK)
         self._job = Job(work)
         self.root.after(_POLL, self._poll, done, failed)
 
@@ -450,6 +509,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self.root.after(_POLL, self._poll, done, failed)
             return
         self._job, self.working = None, ""
+        self.root.event_generate(WORK)
         analyzed, self._analyzing = self._analyzing, False
         if job.error is None:
             done(job.result)

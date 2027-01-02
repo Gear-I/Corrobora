@@ -102,6 +102,9 @@ registry = "corrobora.chronoscope_plugin:RegistryTimelineParser"
 # under the `corrobora` namespace.
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"corrobora.window" = ["pictures/*.png"]
  
 # --- Tooling configuration (matches what's been used throughout dev) -----
 [tool.ruff]
