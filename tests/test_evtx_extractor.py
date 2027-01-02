@@ -8,9 +8,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from corrobora.extractors.evtx import (
+    EVENTLOG_PROVIDER,
     SECURITY_AUDITING_PROVIDER,
     SYSMON_PROVIDER,
     extract_evtx_evidence,
+    parse_user_data,
 )
 from corrobora.models.evidence import EvidenceType, TimestampSemantics
 from corrobora.parsers.Base import ArtifactType
@@ -160,3 +162,33 @@ class TestIgnoredRecords:
     def test_unparseable_xml(self):
         record = _record(4688, SECURITY_AUDITING_PROVIDER, {}, raw_xml="<Event")
         assert not extract_evtx_evidence(record, "Security.evtx")
+
+
+class TestParseUserData:
+    """Reading ``UserData`` fields such as Event ID 1102 ``LogFileCleared``."""
+
+    def test_reads_namespaced_log_file_cleared_fields(self):
+        raw_xml = (
+            '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+            "<System/>"
+            "<UserData>"
+            '<LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog">'
+            "<SubjectUserSid>S-1-5-21-100-500</SubjectUserSid>"
+            "<SubjectUserName>Administrator</SubjectUserName>"
+            "<SubjectDomainName>HOST01</SubjectDomainName>"
+            "<SubjectLogonId>0x3e7</SubjectLogonId>"
+            "</LogFileCleared>"
+            "</UserData></Event>"
+        )
+        record = _record(1102, EVENTLOG_PROVIDER, {}, raw_xml=raw_xml)
+        assert parse_user_data(record) == {
+            "SubjectUserSid": "S-1-5-21-100-500",
+            "SubjectUserName": "Administrator",
+            "SubjectDomainName": "HOST01",
+            "SubjectLogonId": "0x3e7",
+        }
+
+    def test_returns_empty_without_user_data_or_on_bad_xml(self):
+        no_user_data = _record(4688, SECURITY_AUDITING_PROVIDER, _SECURITY_4688_FIELDS)
+        assert not parse_user_data(no_user_data)
+        assert not parse_user_data(_record(1102, EVENTLOG_PROVIDER, {}, raw_xml="<Event"))
