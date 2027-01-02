@@ -8,7 +8,7 @@ from tkinter import ttk
 
 from .layout import after_theme
 from .text import visible
-from .theme import MODES, TEXT_SIZES, Theme
+from .theme import MODES, TEXT_SIZES, WORK, Theme
 
 MODE_NAMES = dict(zip(MODES, ("As in Windows", "Light", "Dark")))
 _CONTRAST = "A contrast theme of Windows is on. It sets the colours."
@@ -54,6 +54,7 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
         self.box.protocol("WM_DELETE_WINDOW", self.close)
         self.box.bind("<Escape>", lambda _: self.close())
         after_theme(self.box, theme, self._refresh)
+        theme.root.bind(WORK, lambda _: self._tell(), add="+")
         self._refresh()
 
     def open(self) -> None:
@@ -84,10 +85,13 @@ class SettingsBox:  # pylint: disable=too-many-instance-attributes
         card.pack(fill="x", pady=(0, self.theme.px(12)))
         return card
 
+    def _tell(self) -> None:
+        self.note.configure(text=visible(self._note()))
+
     def _refresh(self) -> None:
         """The look can also be changed in the menu, by a key, or in Windows."""
         self.size.set(self.theme.text_size)
-        self.note.configure(text=visible(self._note()))
+        self._tell()
         self.box.configure(background=self.theme.colours["bg"])
         for button in self.modes:
             button.state(["disabled" if self.theme.contrast else "!disabled"])

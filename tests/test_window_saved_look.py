@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,7 @@ def _open(root, session, file):
     look = saved_look.SavedLook(file, session.in_evidence)
     window = main_window.MainWindow(root, session, look.mode)
     window.settings_note = look.note
-    look.follow(window.theme)
+    look.follow(window.theme, lambda: window.working)
     window.open_settings()
     root.update()
     return window
@@ -56,10 +58,53 @@ def test_nothing_is_written_into_the_evidence(root, session, case):
     window = _open(root, session, case / "Corrobora" / "window.json")
     before = sorted(case.rglob("*"))
     session.load(case)
+    window.settings._refresh()  # pylint: disable=protected-access
+    assert "are not saved" in window.settings.note.cget("text")  # also before a change
     window.settings.modes[2].invoke()
     root.update()
     assert sorted(case.rglob("*")) == before
-    assert window.theme.dark and "Not saved" in window.settings.note.cget("text")
+    assert window.theme.dark and "are not saved" in window.settings.note.cget("text")
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_a_change_waits_while_a_case_is_loaded(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    root, session, case, tmp_path, monkeypatch, inside
+):
+    """Until then, nobody knows whether the file is evidence."""
+    file = (case if inside else tmp_path / "user") / "window.json"
+    window = _open(root, session, file)
+    goes_on, load = threading.Event(), session.load
+
+    def slow(*values):
+        goes_on.wait(30)  # before the session knows the new evidence
+        return load(*values)
+
+    monkeypatch.setattr(session, "load", slow)
+    window.load(case)
+    window.settings.modes[2].invoke()
+    root.update()
+    assert window.theme.dark and not file.exists()
+    assert "when this has ended" in window.settings.note.cget("text")
+    goes_on.set()
+    end = time.monotonic() + 30
+    while window.working and time.monotonic() < end:
+        root.update()
+        time.sleep(0.002)
+    assert not window.working and file.exists() is not inside
+    assert ("are not saved" in window.settings.note.cget("text")) is inside
+
+
+def test_a_user_without_a_folder(root, session, monkeypatch):
+    """Such as in a container. The window opens all the same."""
+    def fail():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", fail)
+    assert [saved_look.look_file(name, {}) for name in ("win32", "linux", "darwin")] == [None] * 3
+    window = _open(root, session, None)
+    window.settings.modes[2].invoke()
+    root.update()
+    assert window.theme.dark and "no folder" in window.settings.note.cget("text")
 
 
 def test_a_folder_that_cannot_be_made_is_no_reason_to_stop(root, session, tmp_path, caplog):
@@ -68,7 +113,7 @@ def test_a_folder_that_cannot_be_made_is_no_reason_to_stop(root, session, tmp_pa
     window = _open(root, session, tmp_path / "taken" / "window.json")
     window.settings.modes[2].invoke()
     root.update()
-    assert window.theme.dark and "Not saved" in window.settings.note.cget("text")
+    assert window.theme.dark and "are not saved" in window.settings.note.cget("text")
     assert "were not saved" in caplog.text
 
 

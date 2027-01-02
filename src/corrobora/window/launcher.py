@@ -53,7 +53,7 @@ def main() -> int:
     look = SavedLook(look_file(), session.in_evidence)
     window = MainWindow(root, session, look.mode, log)
     window.settings_note = look.note
-    look.follow(window.theme)
+    look.follow(window.theme, lambda: window.working)
 
     def unexpected(
         kind: type[BaseException], error: BaseException, trace: TracebackType | None

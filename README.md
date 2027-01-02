@@ -84,7 +84,8 @@ interpretation to the examiner.
   "Settings" changes the colours and the text size. The window keeps only these
   two for the next time, in `%APPDATA%\Corrobora\window.json` on Windows,
   `~/Library/Application Support/Corrobora` on macOS, and `~/.config/Corrobora`
-  on Linux. If that file is in the open evidence, nothing is saved. To go back to the
+  on Linux. If that file is in the open evidence, nothing is saved. During an analysis
+  or while a case is loaded, a change is saved at the end. To go back to the
   usual look, delete the file.
 - **Chronoscope plugin** -- with
   [Chronoscope](https://github.com/Gear-I/Chronoscope) installed, its

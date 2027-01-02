@@ -30,6 +30,8 @@ MODES = ("system", "light", "dark")
 TEXT_SIZES = (100, 125, 150, 175, 200)  # percent
 # Sent to the window after every change of colours or of the text size.
 CHANGED = "<<CorroboraTheme>>"
+# Sent to the window when it has begun or ended a work in the background.
+WORK = "<<CorroboraWork>>"
 
 _MENU_OPTIONS = MappingProxyType({
     "background": "bg2", "foreground": "text", "activebackground": "accent",

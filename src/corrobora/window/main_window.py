@@ -25,7 +25,7 @@ from .result_pages import LogPage, ResultsPage, StatusPage
 from .session import LoadedCase, Session, SessionError
 from .settings_box import MODE_NAMES, SettingsBox
 from .speech import Speech
-from .theme import TEXT_SIZES, Theme
+from .theme import TEXT_SIZES, WORK, Theme
 from .workflow import STEPS, Outcome, Workflow
 
 _TITLE = "Corrobora"
@@ -498,6 +498,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
         for page in self.pages.values():
             page.lock(True)
         self.refresh_bar()
+        self.root.event_generate(WORK)
         self._job = Job(work)
         self.root.after(_POLL, self._poll, done, failed)
 
@@ -508,6 +509,7 @@ class MainWindow:  # pylint: disable=too-many-instance-attributes
             self.root.after(_POLL, self._poll, done, failed)
             return
         self._job, self.working = None, ""
+        self.root.event_generate(WORK)
         analyzed, self._analyzing = self._analyzing, False
         if job.error is None:
             done(job.result)
